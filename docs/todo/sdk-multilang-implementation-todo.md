@@ -79,4 +79,3 @@ TypeScriptと同じ順で作る。fixtureをそのまま使う。
 - Java/Kotlin・C#・Rust・Ruby・PHP・Swift・Dart（需要が確認できてから。ADR-0152 Decision 3）
 - Operator向けSDK（`sdk/go/operator`・`platformadmin`に相当するもの）
 - Functionのランタイム追加
-- パッケージレジストリへの公開

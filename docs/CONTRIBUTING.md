@@ -400,6 +400,9 @@ cd sdk/typescript && pnpm install --frozen-lockfile && pnpm test && pnpm publish
 cd ../python && uv sync --frozen && uv run pytest && out=$(mktemp -d) && uv build --out-dir "$out" && uv publish "$out"/*
 ```
 
+After upgrading `grpcio-tools` and regenerating, raise the `protobuf>=` floor in
+`sdk/python/pyproject.toml` to the version the `_pb2.py` files validate: `uv.lock` hides a stale floor.
+
 <!-- AUTO-GENERATED:env -->
 ## Environment variables
 
