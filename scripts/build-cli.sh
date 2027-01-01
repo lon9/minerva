@@ -8,14 +8,14 @@
 # 11 章).
 #
 # Usage: scripts/build-cli.sh [version]
-# version defaults to `git describe --tags --always --dirty`, falling back
+# version defaults to `git describe --tags --match 'v*' --always --dirty`, falling back
 # to "dev" outside a git checkout (matches each CLI's own "dev" zero-value
 # default for an unversioned build).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-VERSION="${1:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+VERSION="${1:-$(git describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)}"
 DIST_DIR="dist"
 LDFLAGS="-s -w -X main.version=${VERSION}"
 

@@ -365,6 +365,27 @@ change a `proto/paas/**/*.proto` file that a user-facing service exposes, update
    and `sdk/python/tests/test_rpccoverage.py`. Wrap it, or list it with a reason in `sdk/testdata/rpc-coverage.json`
    (TypeScript and Python) / the `notInSDK` maps in the Go test.
 
+### Releasing the Go SDK
+
+The Go SDK is two modules, `proto/paas` and `sdk/go`, released together under the same version
+([ADR-0192](adr/0192-publish-the-go-sdk-first-as-v0.md)). The tags are `proto/paas/vX.Y.Z` and
+`sdk/go/vX.Y.Z`; they do not start the CLI release (`v*`). A published version cannot be changed or
+reused, so run the check before tagging.
+
+1. Set the `github.com/lon9/minerva/proto/paas` requirement to `vX.Y.Z` in `go.mod`, `sdk/go/go.mod`
+   and `apps/agent-orchestrator/go.mod` (keep the `replace` lines), and run `go mod tidy` in each.
+2. `scripts/check-sdk-go-consumer.sh vX.Y.Z` installs the two modules from a throwaway copy of the
+   working tree into an empty module. Only this sees what a user sees: inside the repository,
+   `replace` and `go.work` hide a wrong requirement. Merge after it passes.
+3. Tag both modules on the same commit of `main` and push the tags together:
+   ```sh
+   git fetch origin
+   git tag proto/paas/vX.Y.Z origin/main && git tag sdk/go/vX.Y.Z origin/main
+   git push origin proto/paas/vX.Y.Z sdk/go/vX.Y.Z
+   ```
+4. From an empty module, `go get github.com/lon9/minerva/sdk/go@vX.Y.Z`. Do not ask for a version
+   before its tags are pushed: the public module proxy may cache the "not found".
+
 <!-- AUTO-GENERATED:env -->
 ## Environment variables
 

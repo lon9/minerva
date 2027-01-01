@@ -15,7 +15,8 @@ index); check there before revisiting a decision that looks arbitrary.
 ## Compatibility policy (pre-release)
 
 minerva is **not released yet**. There are no production users, no deployed
-data, and no external API consumers. Backward compatibility is **not a
+data, and no external API consumers that compatibility is promised to (the Go
+SDK is published as v0.x, ADR-0192). Backward compatibility is **not a
 requirement**; breaking changes are explicitly allowed and preferred over
 compatibility shims.
 
