@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ DEFAULT_WORKLOAD_IDENTITY_TOKEN_PATH = "/var/run/secrets/minerva/workload-identi
 _PROCEDURE = "paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken"
 _REFRESH_MARGIN = 60.0
 _RETRY_INTERVAL = 10.0
+_LOCK_POLL = 0.01
 
 
 class ProjectedTokenNotRotatedError(ConnectError):
@@ -31,7 +33,10 @@ class ProjectedTokenNotRotatedError(ConnectError):
 
 class WorkloadIdentity:
     """Exchanges the projected Kubernetes token for a short-lived access token. A projected token's
-    ``jti`` can be exchanged once, so the cache is required: the same projected token is never sent twice."""
+    ``jti`` can be exchanged once, so the cache is required: the same projected token is never sent twice.
+
+    One instance may be shared by several event loops and threads, as when a threaded server calls
+    ``asyncio.run`` for each request."""
 
     def __init__(
         self,
@@ -48,11 +53,16 @@ class WorkloadIdentity:
         self._expires_at = 0.0
         self._exchanged = ""
         self._retry_at = 0.0
-        self._lock = asyncio.Lock()
+        self._lock = threading.Lock()  # an asyncio.Lock belongs to one event loop
 
     async def token(self) -> str:
-        async with self._lock:
+        # Polling, unlike a thread blocked in acquire(), leaves nothing behind when the caller is cancelled.
+        while not self._lock.acquire(blocking=False):  # noqa: ASYNC110 - held across event loops
+            await asyncio.sleep(_LOCK_POLL)
+        try:
             return await self._resolve()
+        finally:
+            self._lock.release()
 
     async def _resolve(self) -> str:
         now = self._now()

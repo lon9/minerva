@@ -391,13 +391,16 @@ The tags are `proto/paas/vX.Y.Z` and `sdk/go/vX.Y.Z`; they do not start the CLI 
 
 #### TypeScript and Python
 
-Both are `minerva-paas-sdk`, on npm and on PyPI. Set the version in `sdk/typescript/package.json` and
-`sdk/python/pyproject.toml` (then `uv lock`), merge, and publish from a clean checkout of `main` after
-the CI jobs for both SDKs' commands pass:
+Both are `minerva-paas-sdk`, on npm and on PyPI. Their versions are independent of each other, of the
+Go SDK's and of the CLI's: raise and publish only the one that changed. Set the version in
+`sdk/typescript/package.json` or `sdk/python/pyproject.toml` (then `uv lock`), merge, and publish from
+a clean checkout of `main` after the CI job for that SDK passes:
 
 ```sh
-cd sdk/typescript && pnpm install --frozen-lockfile && pnpm test && pnpm publish --access public
-cd ../python && uv sync --frozen && uv run pytest && out=$(mktemp -d) && uv build --out-dir "$out" && uv publish "$out"/*
+# TypeScript
+(cd sdk/typescript && pnpm install --frozen-lockfile && pnpm test && pnpm publish --access public)
+# Python
+(cd sdk/python && uv sync --frozen && uv run pytest && out=$(mktemp -d) && uv build --out-dir "$out" && uv publish "$out"/*)
 ```
 
 After upgrading `grpcio-tools` and regenerating, raise the `protobuf>=` floor in

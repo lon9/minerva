@@ -42,27 +42,30 @@ async def get_service_account_token(
 
 
 class ServiceAccountTokenSource:
-    """Caches a token until shortly before it expires; concurrent callers share one request."""
+    """Caches a token until shortly before it expires; concurrent callers on one event loop share
+    one request."""
 
     def __init__(
         self, cfg: ServiceAccountConfig, *, http: httpx.AsyncClient | None = None, now: Clock = time.time
     ) -> None:
         self._cfg, self._http, self._now = cfg, http, now
         self._cached: OAuthToken | None = None
-        self._inflight: asyncio.Task[OAuthToken] | None = None
+        self._inflight: dict[asyncio.AbstractEventLoop, asyncio.Task[OAuthToken]] = {}
 
     async def token(self) -> str:
         c = self._cached
         if c is not None and (c.expires_at is None or self._now() < c.expires_at - EXPIRY_DELTA):
             return c.access_token
-        if self._inflight is None:
-            self._inflight = asyncio.ensure_future(self._fetch())
+        loop = asyncio.get_running_loop()
+        request = self._inflight.get(loop)
+        if request is None:
+            request = self._inflight[loop] = loop.create_task(self._fetch(loop))
         # shield: one caller's cancellation must not cancel the request the others wait for.
-        return (await asyncio.shield(self._inflight)).access_token
+        return (await asyncio.shield(request)).access_token
 
-    async def _fetch(self) -> OAuthToken:
+    async def _fetch(self, loop: asyncio.AbstractEventLoop) -> OAuthToken:
         try:
             self._cached = await get_service_account_token(self._cfg, http=self._http, now=self._now)
             return self._cached
         finally:
-            self._inflight = None
+            self._inflight.pop(loop, None)

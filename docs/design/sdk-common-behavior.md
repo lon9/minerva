@@ -151,7 +151,8 @@ TypeScriptで確定した挙動（上の各章）をPythonに写すときに、�
 | ページング | `AsyncGenerator` | 同期は`Iterator`、非同期は`AsyncIterator`。「利用者が途中で止めたら次のページを取得しない」は、ジェネレータを閉じたとき（`close()`/`aclose()`）に満たす |
 | 待機の打ち切り（第8章） | `AbortSignal`と締切時刻 | Pythonにはコンテキストに当たるものが無い。`timeout`（秒）と、非同期では`asyncio`のキャンセルで表す。「締切時刻との比較でも判定する」点は同じく必要（クライアント側のタイマーが先に発火するため） |
 | 例外階層（第6章） | Connectのコード付き`ConnectError` | **決定（2026-12-06）**: 独自の階層は作らず、`connectrpc.errors.ConnectError`のコード（`unauthenticated`・`unavailable`・`deadline_exceeded`ほか）をそのまま使う。`asyncio.CancelledError`は握りつぶさず、そのまま伝える |
-| 更新の直列化（第3・5章） | 同一profileのPromiseを共有 | 同じイベントループの中はタスクを共有する。プロセスをまたぐ直列化は4章のロックで、専用のスレッドが持つ（中断されても放すため） |
+| 更新の直列化（第3・5章） | 同一profileのPromiseを共有 | 同じイベントループの中はタスクを共有する。プロセスをまたぐ直列化は4章のロックで、専用のスレッドが持つ（中断されても放すため）。Workload Identityの交換は一度きりなので、イベントループやスレッドをまたいでも1回にする（リクエストごとに`asyncio.run`を呼ぶ同期サーバーのため。`threading.Lock`を、ループを止めずに待つ） |
+| クライアントを作る時期 | 呼び出しより前に作ってよい | 生成クライアントは最初の呼び出しで作る。中のHTTPクライアントは`fork`を越えると応答しなくなり、Functions Framework（gunicorn）は利用者のモジュールをimportした後に`fork`するため |
 | ファイル権限（第4章） | `0600`を読み込み時に検証 | **決定（2026-12-06）**: `os.stat`で同じ検証をする。Windows（`os.name == "nt"`）では検証しない |
 | 既定のタイムアウト（第6章） | unaryは30秒、ストリームは無し | `connect-python`の既定は異なるはずなので、明示的に30秒を設定する。ストリームは設定しない |
 | 依存の制約（第9章） | importの機械検査 | `ast`でimportを走査し、`pkg`・`services`由来のモジュールを拒否するテストを置く |
