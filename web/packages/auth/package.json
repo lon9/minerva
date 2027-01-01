@@ -15,7 +15,7 @@
     "@connectrpc/connect-web": "2.4.2",
     "@minerva/api-client": "workspace:*",
     "@minerva/i18n": "workspace:*",
-    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query": "^5.109.0",
     "jose": "^6.3.1",
     "react": "^19.3.1",
     "react-router-dom": "^7.18.8"
