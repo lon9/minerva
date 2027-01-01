@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar, cast
 
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
@@ -76,6 +76,24 @@ class _Bearer:
             raise ConnectError(Code.UNAUTHENTICATED, f"resolve credentials: {e}") from e
 
 
+class _Deferred:
+    """Builds a generated client on its first use.
+
+    The HTTP client inside it does not survive a fork, and a server may import the application and then fork
+    the process that serves (gunicorn, so the Functions Framework too): a client built during the import
+    would never get an answer there.
+    """
+
+    def __init__(self, build: Callable[[], Any]) -> None:
+        self._build = build
+        self._built: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        if self._built is None:
+            self._built = self._build()
+        return getattr(self._built, name)
+
+
 class Client:
     """Builds typed service clients that share the endpoint, bearer auth and default deadline."""
 
@@ -94,9 +112,13 @@ class Client:
 
     def service(self, client_class: type[C]) -> C:
         """Builds a generated ``XxxServiceClient`` (see ``minerva_paas.gen.paas``)."""
-        client = client_class(self._address, interceptors=self._interceptors)  # type: ignore[call-arg]
-        self._clients.append(client)
-        return client
+
+        def build() -> C:
+            client = client_class(self._address, interceptors=self._interceptors)  # type: ignore[call-arg]
+            self._clients.append(client)
+            return client
+
+        return cast(C, _Deferred(build))
 
     async def aclose(self) -> None:
         for client in self._clients:

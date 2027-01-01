@@ -47,12 +47,13 @@ class Resolver:
     ) -> None:
         self._profile, self._store = profile, store
         self._explicit = service_account
-        self._token_url, self._client_id, self._gateway_url = token_url, device_flow_client_id, gateway_url
+        self._token_url, self._client_id = token_url, device_flow_client_id
         self._wi_path = Path(workload_identity_token_path)
         self._env = os.environ if env is None else env
         self._http, self._now = http, now
         self._sa: tuple[tuple[object, ...], ServiceAccountTokenSource] | None = None
-        self._wi: WorkloadIdentity | None = None
+        # Made here and not on first use: two threads must not each exchange the same projected token.
+        self._wi = WorkloadIdentity(gateway_url, self._wi_path, http=http, now=now) if gateway_url else None
 
     async def token(self) -> str:
         if self._explicit is not None:
@@ -61,10 +62,7 @@ class Resolver:
         sa_secret = self._env.get(ENV_SERVICE_ACCOUNT_CLIENT_SECRET)
         if sa_id and sa_secret:
             return await self._sa_token(self._from_token_url(sa_id, sa_secret))
-        if self._gateway_url and self._wi_path.exists():
-            self._wi = self._wi or WorkloadIdentity(
-                self._gateway_url, self._wi_path, http=self._http, now=self._now
-            )
+        if self._wi is not None and self._wi_path.exists():
             return await self._wi.token()
         if self._store is not None and self._profile:
             try:

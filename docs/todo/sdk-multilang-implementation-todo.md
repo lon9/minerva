@@ -49,7 +49,7 @@
 - [x] ドキュメント: docs-portalへの反映（利用者向けガイドは`web/packages/docs-content/content/sdk-typescript.md`、開発者向けのKind結合テスト手順は`docs/guides/sdk-typescript.md`。2026-12-06）
 - [x] パッケージの公開有無とレジストリの判断（2026-12-06）: OSS化の判断まで公開しない。レジストリ（npm・PyPI）の選定もそのときに行う
 - [x] 公開の判断の更新（2027-01-01、[ADR-0192](../adr/0192-publish-the-sdks-as-v0.md)）: v0.xとして公開する。配布名は`minerva-paas-sdk`（npm・PyPI）、Pythonのimport名は`minerva_paas`、生成コードは`minerva_paas.gen`配下
-- [ ] npm・PyPIへの初回公開と、`proto/paas`・`sdk/go`のタグ（手順は[CONTRIBUTING.md](../CONTRIBUTING.md)の"Releasing the SDKs"）
+- [x] npm・PyPIへの初回公開と、`proto/paas`・`sdk/go`のタグ（2027-01-01、いずれも0.1.0。手順は[CONTRIBUTING.md](../CONTRIBUTING.md)の"Releasing the SDKs"）
 
 ## Phase 5: Phase 2のfixtureの検証とPythonの準備
 
