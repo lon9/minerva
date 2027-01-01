@@ -7,7 +7,7 @@ require (
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/lon9/minerva/proto/paas v0.1.0
 	github.com/lon9/minerva/sdk/go v0.0.0-00010101000000-000000000000
-	github.com/modelcontextprotocol/go-sdk v1.7.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	google.golang.org/grpc v1.86.0
