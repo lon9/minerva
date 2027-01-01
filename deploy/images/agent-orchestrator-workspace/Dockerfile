@@ -7,7 +7,7 @@
 # Built with Docker: apt-get does not work under the platform's rootless BuildKit.
 FROM golang:1.27.5-bookworm AS go
 
-FROM postgres:18-bookworm
+FROM postgres:19-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git python3 \
  && rm -rf /var/lib/apt/lists/* \
