@@ -1,0 +1,88 @@
+# Same image as docker-compose.yml, so local and production run one Hydra.
+image:
+  repository: oryd/hydra
+  tag: v26.2.0
+  # The image's `ory` user; runAsNonRoot needs a numeric uid.
+  runAsUser: 10000
+
+# Each listener is its own Deployment (see the chart description).
+replicas:
+  public: 2
+  admin: 2
+
+# Hydra's Postgres. The DSN carries the password, so it is read from an existing
+# Secret, never a value. The role needs DDL: the migrate Job uses the same DSN.
+# Cap the pool in it (`&max_conns=5&max_idle_conns=5`): Hydra opens up to twice the node's CPUs per
+# Pod, and the public and admin Pods together must fit the Pooler's defaultPoolSize.
+database:
+  dsnSecretRef:
+    name: ""
+    key: ""
+
+# secrets.system (32+ bytes) encrypts Hydra's stored keys. Existing Secret;
+# losing or changing it makes stored data unreadable.
+systemSecretRef:
+  name: ""
+  key: ""
+
+# Hydra refuses plain HTTP unless the request comes from a TLS-terminating proxy
+# in these CIDRs (Traefik and the in-cluster callers, which reach the Admin API
+# over HTTP). Required: set it to the Pod CIDR(s).
+tlsTermination:
+  allowFromCIDRs: []
+
+urls:
+  # The `iss` of every token; must equal the issuer iam-authz verifies against.
+  issuer: ""
+  # Where Hydra sends the browser back to after a login/consent is accepted.
+  # Empty falls back to the issuer; set it when the issuer is not reachable
+  # from the browser (e.g. a cluster-internal name).
+  publicURL: ""
+  # Browser-facing redirect targets served by IAM Admin.
+  login: ""
+  consent: ""
+  logout: ""
+  # The device authorization grant (ADR-0166): the page where the user types the
+  # user_code, and the one shown once the sign-in is done. Both on IAM Admin.
+  deviceVerification: ""
+  deviceSuccess: ""
+
+# Advertised as `registration_endpoint` in the authorization server metadata
+# (RFC 8414) so MCP clients find IAM Admin's registration endpoint (ADR-0165).
+# Hydra's own dynamic client registration is never enabled. Empty omits it.
+clientRegistrationURL: ""
+
+# IAM Admin's token hook; injects principal_type/principal_id into every token
+# (design doc 3).
+tokenHookURL: ""
+
+# Decided posture (design doc 3): jwt tokens verified statelessly via the public
+# JWKS, short TTLs to bound the lack of immediate revocation.
+strategies:
+  accessToken: jwt
+ttl:
+  accessToken: 10m
+  refreshToken: 24h
+
+# Origins the Web/Operator Console may call /oauth2/token from. Empty disables CORS.
+cors:
+  allowedOrigins: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+migrationJob:
+  # Optional: a session-mode DSN for the migrate Job while database.dsnSecretRef points at a
+  # transaction-mode Pooler (hydra migrate sql takes a session advisory lock). Empty = same as database.dsnSecretRef.
+  dsnSecretRef: {}
+  backoffLimit: 3
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

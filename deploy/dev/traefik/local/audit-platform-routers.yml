@@ -1,0 +1,24 @@
+# Local-dev-only copy of ../audit-platform-routers.yml, with audit-admin's
+# AuditPlatformAdminService backend rewritten from its production k8s DNS name to
+# localhost:8088 (AUDIT_ADMIN_PLATFORM_HTTP_ADDR's default) - same pattern as
+# this directory's platform-admin-routers.yml. Loaded on the "internal"
+# entryPoint (traefik-static.yml, :8001), never "web": Operator-only callers
+# must go through this entryPoint locally too, not audit-admin's raw platform
+# listener directly, or ForwardAuth never runs and the is_operator guard has no
+# X-Minerva-Principal-* headers to read.
+
+http:
+  routers:
+    audit-platform-api:
+      rule: "PathPrefix(`/paas.audit.v1.AuditPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: audit-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    audit-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8088"

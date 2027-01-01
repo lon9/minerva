@@ -1,0 +1,94 @@
+# promtool test rules deploy/helm/prometheus/rules/metering-alerts.test.yml
+rule_files:
+  - metering-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a source more than three hours behind fires after a quarter of an hour
+    interval: 1m
+    input_series:
+      - series: 'minerva_metering_collection_lag_seconds{source="build"}'
+        values: '14400x60'
+      - series: 'minerva_metering_collection_lag_seconds{source="storage"}'
+        values: '4000x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MeteringCollectionLagging
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MeteringCollectionLagging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: build
+            exp_annotations:
+              summary: "Metering is behind collecting build"
+              description: "build was last collected 4h 0m 0s ago. See the Metering Service section of docs/guides/RUNBOOK.md."
+  - name: the daily rollup has its own threshold
+    interval: 1m
+    input_series:
+      - series: 'minerva_metering_collection_lag_seconds{source="rollup:daily"}'
+        values: '100000x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: MeteringCollectionLagging
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: MeteringRollupLagging
+        exp_alerts: []
+  - name: failed periods that last an hour fire
+    interval: 1m
+    input_series:
+      - series: 'minerva_metering_collection_failed_periods{source="build"}'
+        values: '2x90'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MeteringCollectionFailing
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: MeteringCollectionFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              source: build
+            exp_annotations:
+              summary: "Metering cannot collect build"
+              description: "2 periods of build are failed. GetCollectorStatus has the latest error."
+  - name: a new gap fires and an old one does not
+    interval: 1m
+    input_series:
+      - series: 'minerva_metering_collection_gap_periods{source="build"}'
+        values: '0x30 1x90'
+      - series: 'minerva_metering_collection_gap_periods{source="storage"}'
+        values: '3x120'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: MeteringCollectionGap
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              source: build
+            exp_annotations:
+              summary: "Metering closed a period of build as a gap"
+              description: "Usage for build is missing for 1 new period(s) and will not be backfilled. Check the source and Prometheus retention (docs/guides/RUNBOOK.md)."
+      - eval_time: 110m
+        alertname: MeteringCollectionGap
+        exp_alerts: []
+  - name: missing metrics fire after half an hour
+    interval: 1m
+    input_series:
+      - series: 'up{job="metering-admin"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MeteringCollectionMetricsMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MeteringCollectionMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "No Metering collection metrics"
+              description: "metering-admin reports no collection lag. It is down, not scraped (job metering-admin), or cannot read its database."

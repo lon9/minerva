@@ -1,0 +1,325 @@
+syntax = "proto3";
+
+package paas.ai.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/ai/v1;aiv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/api/v1/options.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ai-service-design.md chapters 3 and 5. AiService for tenants. It manages LLM
+// credentials (BYOK) in PROJECT / ORGANIZATION scope and resolves which
+// credential a project uses. OPERATOR scope belongs to AiOperatorService (ai_operator.proto).
+//
+// No RPC includes the API key in its response (only a mask and the state). Managing
+// credentials is limited to human operation and is not exposed as MCP tools (no mcp
+// annotation, ai-service-design.md chapter 10). The only ones exposed are the read-only
+// GetEffectiveAiCredential and AnalyzeFailure, which investigates with read-only tools.
+service AiService {
+  // Runs a connectivity check on creation, and does not save the credential if it fails.
+  rpc CreateAiCredential(CreateAiCredentialRequest) returns (AiCredential);
+  // If api_key is empty, the existing key is kept. When the key or a model changes, a
+  // connectivity check runs, and nothing is saved if it fails. Changing base_url also
+  // requires api_key (so that a stored key is not sent to a different endpoint).
+  // resource.etag is required: INVALID_ARGUMENT if missing, ABORTED if stale.
+  rpc UpdateAiCredential(UpdateAiCredentialRequest) returns (AiCredential);
+  rpc DeleteAiCredential(DeleteAiCredentialRequest) returns (DeleteAiCredentialResponse);
+  // Stops / resumes a credential without deleting it.
+  rpc SetAiCredentialEnabled(SetAiCredentialEnabledRequest) returns (AiCredential);
+  rpc GetAiCredential(GetAiCredentialRequest) returns (AiCredential);
+  rpc ListAiCredentials(ListAiCredentialsRequest) returns (ListAiCredentialsResponse);
+  // Runs the connectivity check again with the stored credential and updates last_verify_time / last_error.
+  rpc VerifyAiCredential(VerifyAiCredentialRequest) returns (AiCredential);
+  // Returns where the credential used by the project comes from. The UI uses it to decide whether to show the feature.
+  rpc GetEffectiveAiCredential(GetEffectiveAiCredentialRequest) returns (GetEffectiveAiCredentialResponse) {
+    option (paas.mcp.v1.tool) = { description: "Tells whether AI features are available for a Project and where the LLM credential comes from (PROJECT first, else its ORGANIZATION; the operator credential is never used). Returns available=false when no enabled credential resolves, otherwise the source scope, the provider and the fast/smart model names. Use it before AnalyzeFailure to know whether the analysis can run. It never returns an API key and needs ai.models.use on the Project." };
+  }
+  // Returns the project's token usage by UTC day and feature (for visualization, not billing).
+  // Requires ai.usage.read (tier=reader). It counts only what was recorded in that project,
+  // regardless of where the credential came from (PROJECT / ORGANIZATION).
+  rpc GetAiUsage(GetAiUsageRequest) returns (GetAiUsageResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's LLM token usage by UTC day and feature (ai.usage.read, reader tier). It is for visibility, not billing, and counts only what was recorded in this Project." };
+  }
+  // Investigates the cause of a deployment failure (Build / Release / Application) using only
+  // read-only tools and returns a structured result. Requires ai.use (tier=writer). It calls each
+  // service with the caller's token, so the result is limited to what the caller can read. Fails
+  // with FAILED_PRECONDITION if there is no enabled credential.
+  rpc AnalyzeFailure(AnalyzeFailureRequest) returns (AiRun) {
+    option (paas.mcp.v1.tool) = { description: "Starts an investigation of a failed Build, Release or Application (exactly one of build_id, release_id, application_id, plus project_id and environment_id) and returns the run at once. Wait for it with wait_for_resource on ai_get_ai_run; analysis then holds summary, probable_cause, evidence[] (verbatim excerpts that really appeared in the tool output) and suggestions[]. The investigation only reads, with your own permissions, but it calls the Project's configured LLM, which counts against its daily token limit and can take two minutes. Needs ai.models.use (writer tier); FAILED_PRECONDITION without an enabled AI credential, RESOURCE_EXHAUSTED while too many of your runs are in progress." };
+  }
+  // Answers a question about the project by investigating with read-only tools only. No history is
+  // stored: the caller passes the conversation history in messages every time, and the server
+  // remembers nothing. The response is a stream of progress (tool calls) and the final answer.
+  // Requires ai.use (tier=writer), and calls each service with the caller's token. Fails with
+  // FAILED_PRECONDITION if there is no enabled credential.
+  // Not exposed as an MCP tool because it is a stream.
+  rpc Chat(ChatRequest) returns (stream ChatEvent);
+  // Starts a run that builds a proposed configuration and manifest (sdk/go/manifest, ADR-0130)
+  // from requirements in natural language. It does not apply anything: the user applies the
+  // manifest_yaml output with `minerva apply -f`. Requires ai.use (tier=writer), and reads each
+  // service with the caller's token. plan and valid are not the model's own claim but the result
+  // of the server re-validating after the loop.
+  // Fails with FAILED_PRECONDITION if there is no enabled credential.
+  rpc DesignArchitecture(DesignArchitectureRequest) returns (AiRun) {
+    option (paas.mcp.v1.tool) = { description: "Starts designing an architecture from natural-language requirements in project_id (environment_id is optional) and returns the run at once. Wait for it with wait_for_resource on ai_get_ai_run; design then holds summary, design_notes, manifest_yaml, plan, unsupported, assumptions, valid and errors. Nothing is applied. It calls the Project's configured LLM, which counts against its daily token limit and can take three minutes. Needs ai.models.use (writer tier)." };
+  }
+  // Returns the state and result of a started run. Only the caller who started it can read it. The
+  // result is kept only for a short time, and status remains after the result is gone (ADR-0159).
+  rpc GetAiRun(GetAiRunRequest) returns (AiRun) {
+    option (paas.mcp.v1.tool) = { description: "Returns a run you started with ai_analyze_failure or ai_design_architecture: its status and, once AVAILABLE, the result. Results are kept for one hour; after that status.reason is ResultExpired and the run has to be started again. Only the principal who started a run can read it." };
+  }
+}
+
+enum AiProvider {
+  AI_PROVIDER_UNSPECIFIED = 0;
+  AI_PROVIDER_ANTHROPIC = 1;
+  // Chat Completions compatible endpoint. base_url is required.
+  AI_PROVIDER_OPENAI_COMPATIBLE = 2;
+}
+
+enum AiCredentialScope {
+  AI_CREDENTIAL_SCOPE_UNSPECIFIED = 0;
+  AI_CREDENTIAL_SCOPE_OPERATOR = 1;
+  AI_CREDENTIAL_SCOPE_ORGANIZATION = 2;
+  AI_CREDENTIAL_SCOPE_PROJECT = 3;
+}
+
+// One row of ai_credentials. It does not include the API key.
+message AiCredential {
+  string ai_credential_id = 1;
+  AiCredentialScope scope = 2;
+  // Empty for OPERATOR. Otherwise the Organization / Project ID.
+  string scope_id = 3;
+  AiProvider provider = 4;
+  // Set only for openai_compatible.
+  string base_url = 5;
+  // For showing whether a key is set. It returns no part of the key, not even the last 4 characters.
+  bool api_key_set = 6;
+  // Model names for the two tiers that features choose between.
+  string fast_model = 7;
+  string smart_model = 8;
+  bool enabled = 9;
+  // Time of the last successful connectivity check. Unset if never verified.
+  google.protobuf.Timestamp last_verify_time = 10;
+  // Reason the most recent connectivity check failed. Does not include the key value. Empty on success.
+  string last_error = 11;
+  string created_by = 12;
+  google.protobuf.Timestamp create_time = 13;
+  google.protobuf.Timestamp update_time = 14;
+  // Warnings at registration (for example, the model does not support tool use). The credential can still be saved.
+  repeated string warnings = 15;
+  // Used only as input to the update request. Not included in responses (api_key_set tells whether it is set).
+  string api_key = 16 [(paas.api.v1.input_only) = true];
+  // Opaque string. Required in resource.etag of UpdateAiCredential, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 17;
+}
+
+message CreateAiCredentialRequest {
+  // ORGANIZATION or PROJECT. OPERATOR is created through AiOperatorService.
+  AiCredentialScope scope = 1;
+  string scope_id = 2;
+  AiProvider provider = 3;
+  string base_url = 4;
+  string api_key = 5;
+  string fast_model = 6;
+  string smart_model = 7;
+}
+
+message UpdateAiCredentialRequest {
+  string ai_credential_id = 1;
+  // New values for the fields listed in update_mask. The changeable fields are base_url, api_key,
+  // fast_model and smart_model. Fields not listed keep their current values. When changing
+  // base_url, list api_key in the same mask (so that a stored key is not sent to a new
+  // destination).
+  AiCredential resource = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+message DeleteAiCredentialRequest {
+  string ai_credential_id = 1;
+}
+
+message DeleteAiCredentialResponse {}
+
+message SetAiCredentialEnabledRequest {
+  string ai_credential_id = 1;
+  bool enabled = 2;
+}
+
+message GetAiCredentialRequest {
+  string ai_credential_id = 1;
+}
+
+message ListAiCredentialsRequest {
+  // ORGANIZATION or PROJECT. There is one row per scope, so the result has 0 or 1 entries.
+  AiCredentialScope scope = 1;
+  string scope_id = 2;
+}
+
+message ListAiCredentialsResponse {
+  repeated AiCredential credentials = 1;
+}
+
+message VerifyAiCredentialRequest {
+  string ai_credential_id = 1;
+}
+
+message GetEffectiveAiCredentialRequest {
+  string project_id = 1;
+}
+
+// Result of the resolution (ai-service-design.md chapter 4). available=false if there is no enabled credential.
+message GetEffectiveAiCredentialResponse {
+  bool available = 1;
+  // Set only when available.
+  AiCredentialScope source_scope = 2;
+  AiProvider provider = 3;
+  string fast_model = 4;
+  string smart_model = 5;
+}
+
+message AnalyzeFailureRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  // What to investigate. Exactly one.
+  oneof target {
+    string build_id = 3;
+    string release_id = 4;
+    string application_id = 5;
+  }
+}
+
+// Evidence. source is the resource or tool referred to (for example "build_get_build_logs"), and
+// excerpt is the one to few lines of original text actually seen there.
+message AnalyzeFailureEvidence {
+  string source = 1;
+  string excerpt = 2;
+}
+
+message AnalyzeFailureResult {
+  string summary = 1;
+  // Explanation of the cause, which includes inference. Facts are shown in evidence.
+  string probable_cause = 2;
+  repeated AnalyzeFailureEvidence evidence = 3;
+  repeated string suggestions = 4;
+}
+
+message GetAiRunRequest {
+  string project_id = 1;
+  string ai_run_id = 2;
+}
+
+// AiRun is one started analysis or design.
+message AiRun {
+  string ai_run_id = 1;
+  string project_id = 2;
+  string feature = 3;
+  paas.common.v1.ResourceStatus status = 4;
+  // Set once status.phase is AVAILABLE, while the result is still kept.
+  oneof result {
+    AnalyzeFailureResult analysis = 5;
+    DesignArchitectureResult design = 6;
+  }
+}
+
+message GetAiUsageRequest {
+  string project_id = 1;
+  // Number of most recent days, including today (UTC). 0 means 30; the maximum is 90.
+  int32 days = 2;
+}
+
+// Usage of one feature on one day.
+message AiUsageDay {
+  // 00:00 UTC of that day.
+  google.protobuf.Timestamp day_start_time = 1;
+  string feature = 2;
+  int64 input_tokens = 3;
+  int64 output_tokens = 4;
+  int64 requests = 5;
+}
+
+message GetAiUsageResponse {
+  // Ascending by date, and by feature name within a day. Days without usage are not included.
+  repeated AiUsageDay days = 1;
+}
+
+enum ChatRole {
+  CHAT_ROLE_UNSPECIFIED = 0;
+  CHAT_ROLE_USER = 1;
+  CHAT_ROLE_ASSISTANT = 2;
+}
+
+message ChatMessage {
+  ChatRole role = 1;
+  string text = 2;
+}
+
+message ChatRequest {
+  string project_id = 1;
+  // Conversation history (oldest first). The last entry must be USER.
+  repeated ChatMessage messages = 2;
+}
+
+// Progress and the final answer. Tool arguments and outputs are not included (only the name and whether it succeeded).
+message ChatEvent {
+  oneof event {
+    // Intermediate text from the model attached to a tool call.
+    string text = 1;
+    ChatToolCall tool_call = 2;
+    ChatToolResult tool_result = 3;
+    // The last message, sent once.
+    ChatDone done = 4;
+  }
+}
+
+message ChatToolCall {
+  string tool = 1;
+}
+
+message ChatToolResult {
+  string tool = 1;
+  bool is_error = 2;
+}
+
+message ChatDone {
+  string text = 1;
+  int64 input_tokens = 2;
+  int64 output_tokens = 3;
+}
+
+message DesignArchitectureRequest {
+  string project_id = 1;
+  // Optional. If empty, the design chooses either a new one or an existing one.
+  string environment_id = 2;
+  // Requirements in natural language. Up to 16 KiB. Strings that look like values are masked before being sent to the LLM.
+  string requirements = 3;
+}
+
+// One line of the plan: what happens to one manifest resource when applied.
+message DesignPlanEntry {
+  string kind = 1;
+  string name = 2;
+  // create / update / replace / noop
+  string action = 3;
+}
+
+message DesignArchitectureResult {
+  string summary = 1;
+  // Rationale for the design, and how to fill in values (such as secrets).
+  repeated string design_notes = 2;
+  // Format of sdk/go/manifest. It can be passed to minerva apply -f as is.
+  string manifest_yaml = 3;
+  // Computed by the server re-validating the final manifest. Empty if not valid.
+  repeated DesignPlanEntry plan = 4;
+  // Requirements that cannot be declared in a manifest. They are not silently replaced with another configuration.
+  repeated string unsupported = 5;
+  // Values the model filled in that were not in the requirements. The user should check them.
+  repeated string assumptions = 6;
+  // Whether the final manifest passed validation.
+  bool valid = 7;
+  // Validation errors when valid is false (as is).
+  repeated string errors = 8;
+}

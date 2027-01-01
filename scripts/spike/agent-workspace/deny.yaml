@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: spike-deny}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-all, namespace: spike-deny}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress], ingress: [{}], egress: [{}]}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: workspace-deny, namespace: spike-deny}
+spec:
+  endpointSelector: {matchLabels: {spike/workspace: "true"}}
+  egressDeny: [{toEntities: [all]}]
+  ingressDeny: [{fromEntities: [all]}]

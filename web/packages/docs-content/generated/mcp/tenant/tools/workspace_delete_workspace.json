@@ -1,0 +1,25 @@
+{
+  "name": "workspace_delete_workspace",
+  "description": "Deletes the workspace and every file in it. This cannot be undone; the caller must re-confirm the workspace_id. A workspace is also deleted by itself at expire_time.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "workspace_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

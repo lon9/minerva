@@ -1,0 +1,11 @@
+apiVersion: v2
+name: orchestrator
+description: >-
+  The Orchestrator (Environment/Application/Job reconcilers) for one workload
+  cluster. ADR-0097 runs controllers inside each workload cluster, so install
+  one release per cluster, each with that cluster's own
+  config.appsBaseDomain (ADR-0080 6.). CRDs (the paas-crds chart) and the
+  Traefik/Flagger prerequisites are installed separately and first.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

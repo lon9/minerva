@@ -1,0 +1,13 @@
+hydra:
+  browserURL: https://hydra.__PLATFORM_DOMAIN__
+gateway:
+  endpoint: https://api.__PLATFORM_DOMAIN__
+  # The internal entryPoint is not published: the Operator CLI uses a port-forward (ADR-0096).
+  operatorEndpoint: 127.0.0.1:8001
+login:
+  redirectURL: https://console.__PLATFORM_DOMAIN__/iam/login/callback
+clients:
+  webConsole:
+    clientID: web-console
+    redirectURLs: ["https://console.__PLATFORM_DOMAIN__/auth/callback"]
+    postLogoutRedirectURLs: ["https://console.__PLATFORM_DOMAIN__/login"]

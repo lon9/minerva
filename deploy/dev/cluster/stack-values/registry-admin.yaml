@@ -1,0 +1,46 @@
+image:
+  repository: ghcr.io/minerva/registry-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+zot:
+  url: http://zot.registry.svc.cluster.local:5000
+token:
+  service: minerva-dev-registry
+  # containerd on a node follows this realm on kubelet pulls (node /etc/hosts maps
+  # the name, see stack.sh); build-controller's push token uses the same URL.
+  realm: http://registry-admin.registry.svc.cluster.local:8103/token
+signingKeySecretRef: {name: registry-token-key, key: tls.key}
+hydra:
+  publicURL: http://hydra-public.hydra.svc.cluster.local:4444
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until bootstrap.sh creates the ServiceAccount.
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: registry-admin-hydra-client, key: secret}
+jwt:
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  # hydralogin.GatewayAudience
+  audience: minerva-gateway
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+  sourceService: registry
+storage:
+  platformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+# DeleteTag / DeleteRepository refuse an image a running Release uses.
+application:
+  platformAddr: traefik-internal.traefik.svc.cluster.local:8001
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+  # build-controller fetches its push token straight from the Service.
+  tokenClientNamespaces: [build]
+  # Kubelets follow the zot realm (platform-expose.yaml's token NodePort) from a kind node address.
+  tokenClientCIDRs: [172.16.0.0/12]
+# Kubelet pull path (ADR-0132): the node's credential provider presents a Pod's ServiceAccount
+# token (audience = iam-admin's workloadIdentity.pullAudience) and IAM resolves it to the Project's
+# agent. Needs registry-admin's Hydra client (ResolveProjectAgent is for trusted services only).
+iam:
+  platformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001

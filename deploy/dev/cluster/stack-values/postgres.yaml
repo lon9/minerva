@@ -1,0 +1,31 @@
+# Kind: one instance (no failover) to fit the dev machine; production keeps 3.
+imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+instances: 1
+storage:
+  size: 5Gi
+  storageClassName: standard
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 1Gi}
+# Every service that connects, plus its migration Jobs, lives in one of these namespaces.
+networkPolicy:
+  clientFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: project}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: organization}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: notification}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: metering}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: secret}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: manifest}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: pubsub}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: routing}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: hydra}}
+# WAL archiving and a daily base backup to SeaweedFS with a static key. stack.sh creates the Secret
+# from the key storage.sh keeps in the state dir. Not the STS credentials the Database Service
+# uses: those need IAM and Hydra, which keep their state in this Postgres.
+backup:
+  enabled: true
+  bucket: postgres-backups
+  credentialsSecret: postgres-backup-s3

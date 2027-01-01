@@ -1,0 +1,16 @@
+apiVersion: v2
+name: cloudnative-pg
+description: >-
+  CloudNativePG operator (ADR-0116) for a workload cluster. Wraps the upstream
+  chart so the version checked on Kind (R-16) and the platform's resource settings
+  ship together. Install it once per workload cluster, in cnpg-system (the
+  Orchestrator's default PLATFORM_DATABASE_OPERATOR_NAMESPACE).
+type: application
+version: 0.1.0
+appVersion: "1.31.0"
+dependencies:
+  # Same version as deploy/dev/cluster/versions.env (CNPG_CHART_VERSION), the
+  # one checked on Kind with backups and restores (R-16).
+  - name: cloudnative-pg
+    version: 0.30.0
+    repository: https://cloudnative-pg.github.io/charts

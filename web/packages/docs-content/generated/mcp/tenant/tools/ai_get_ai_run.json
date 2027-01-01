@@ -1,0 +1,17 @@
+{
+  "name": "ai_get_ai_run",
+  "description": "Returns a run you started with ai_analyze_failure or ai_design_architecture: its status and, once AVAILABLE, the result. Results are kept for one hour; after that status.reason is ResultExpired and the run has to be started again. Only the principal who started a run can read it.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "ai_run_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

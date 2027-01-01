@@ -1,0 +1,4 @@
+# release chart namespace — a dedicated Storage cluster (ADR-0149; deploy/helmfile/storage-cluster.yaml.gotmpl).
+# The Kind stack does not read this file (stack.sh storage installs SeaweedFS alone). SeaweedFS and its
+# Secret, cert-manager and the Traefik entrance come first (deploy/infra/vultr/wire/wire.sh prereqs).
+prometheus prometheus monitoring

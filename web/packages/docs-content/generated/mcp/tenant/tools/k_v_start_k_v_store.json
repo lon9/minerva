@@ -1,0 +1,20 @@
+{
+  "name": "k_v_start_k_v_store",
+  "description": "Starts a stopped KVStore, empty. It is AVAILABLE again once its Pod is ready.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "kv_store_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

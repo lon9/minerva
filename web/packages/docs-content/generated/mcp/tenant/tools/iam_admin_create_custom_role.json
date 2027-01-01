@@ -1,0 +1,36 @@
+{
+  "name": "iam_admin_create_custom_role",
+  "description": "Creates a new custom Role scoped to project_id with the given permission_keys. Only custom roles can be created this way; basic and predefined roles are read-only platform-managed roles (see ListRoles).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted.",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "name": {
+        "type": "string",
+        "description": "Human-readable name for the custom Role, unique within the project."
+      },
+      "permission_keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Permission keys (from ListPermissions) the role grants. Must be non-empty."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project the new custom Role is scoped to."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

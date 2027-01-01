@@ -1,0 +1,14 @@
+{
+  "name": "project_platform_admin_get_environment_placement",
+  "description": "Resolves one Environment id to its owning Project id and the workload cluster that Project is placed on. Read-only. Returns only project_id and cluster_id. An unknown or deleted environment_id is NOT_FOUND.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

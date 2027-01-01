@@ -1,0 +1,38 @@
+# Image is built and pushed outside this chart (make image-database-backup-credentials);
+# nothing has a default so a release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# StoragePlatformAdminService, as host:port (not a URL).
+storagePlatformAdminAddr: ""
+
+# database-admin's trusted system service. The bucket is named after the verified service name
+# (ADR-0092 Decision 3), so any other identity would reach a different bucket.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# Must equal the Orchestrator's database.backup.objectStore / credentialsSecret: the Orchestrator
+# creates the ObjectStore of this name, which reads the Secret of this name.
+backup:
+  objectStore: ""
+  credentialsSecret: ""
+
+healthPort: 8081
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Workload-only cluster: the ConfigMap (key ca.crt) in the release Namespace holding the server CA of
+# the Platform's workload entryPoint (deploy/infra/vultr/wire/wire.sh creates it). When set, the
+# connections to the Platform use TLS and trust it. Empty keeps in-cluster plaintext.
+platformCA:
+  configMapName: ""

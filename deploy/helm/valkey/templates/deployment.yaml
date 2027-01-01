@@ -1,0 +1,86 @@
+{{- include "valkey.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: valkey
+spec:
+  # A single cache instance: a second replica would be a second, cold cache.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: valkey
+  template:
+    metadata:
+      labels:
+        app: valkey
+        app.kubernetes.io/name: valkey
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: valkey
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          {{- with .Values.auth.users }}
+          env:
+            {{- range $i, $u := . }}
+            - name: PASSWORD_{{ $i }}
+              valueFrom: {secretKeyRef: {name: {{ $u.passwordSecretName }}, key: password}}
+            {{- end }}
+          # The ACL file is written at start so that no password is rendered by Helm
+          # or passed as an argument. The default user can only answer the probes.
+          command:
+            - sh
+            - -ec
+            - |
+              hash() { printf %s "$1" | sha256sum | cut -d' ' -f1; }
+              {
+                echo 'user default on nopass -@all +ping'
+                {{- range $i, $u := . }}
+                printf 'user {{ $u.name }} on #%s resetkeys{{ range $u.keys }} ~{{ . }}{{ end }} resetchannels {{ $u.commands }}\n' "$(hash "$PASSWORD_{{ $i }}")"
+                {{- end }}
+              } > /data/users.acl
+              exec "$0" "$@"
+          {{- end }}
+          args:
+            - valkey-server
+            {{- if .Values.auth.users }}
+            - --aclfile
+            - /data/users.acl
+            {{- end }}
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - {{ .Values.maxmemory | quote }}
+            - --maxmemory-policy
+            - allkeys-lru
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: redis, containerPort: 6379}
+          readinessProbe:
+            exec:
+              command: [valkey-cli, ping]
+          livenessProbe:
+            exec:
+              command: [valkey-cli, ping]
+            initialDelaySeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          emptyDir: {}

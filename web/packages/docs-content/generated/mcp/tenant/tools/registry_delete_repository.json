@@ -1,0 +1,23 @@
+{
+  "name": "registry_delete_repository",
+  "description": "Permanently deletes every tag of the repository; image data is reclaimed later by garbage collection. This cannot be undone and Releases that reference these images by digest will fail to pull; the caller must re-confirm the repository name. Fails with NOT_FOUND if the repository does not exist.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the repository."
+      },
+      "repository_name": {
+        "type": "string",
+        "description": "Name of the repository to delete, relative to the Project."
+      }
+    },
+    "required": [
+      "project_id",
+      "repository_name"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

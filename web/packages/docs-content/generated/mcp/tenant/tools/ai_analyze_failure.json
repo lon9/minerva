@@ -1,0 +1,26 @@
+{
+  "name": "ai_analyze_failure",
+  "description": "Starts an investigation of a failed Build, Release or Application (exactly one of build_id, release_id, application_id, plus project_id and environment_id) and returns the run at once. Wait for it with wait_for_resource on ai_get_ai_run; analysis then holds summary, probable_cause, evidence[] (verbatim excerpts that really appeared in the tool output) and suggestions[]. The investigation only reads, with your own permissions, but it calls the Project's configured LLM, which counts against its daily token limit and can take two minutes. Needs ai.models.use (writer tier); FAILED_PRECONDITION without an enabled AI credential, RESOURCE_EXHAUSTED while too many of your runs are in progress.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string"
+      },
+      "build_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "release_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

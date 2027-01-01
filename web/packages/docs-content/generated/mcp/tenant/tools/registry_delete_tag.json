@@ -1,0 +1,27 @@
+{
+  "name": "registry_delete_tag",
+  "description": "Permanently deletes one tag of the repository. This cannot be undone; the caller must re-confirm the tag name. Image content that other tags still reference is kept. Fails with NOT_FOUND if the repository or tag does not exist.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the repository."
+      },
+      "repository_name": {
+        "type": "string",
+        "description": "Repository name relative to the Project."
+      },
+      "tag_name": {
+        "type": "string",
+        "description": "Name of the tag to delete."
+      }
+    },
+    "required": [
+      "project_id",
+      "tag_name"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

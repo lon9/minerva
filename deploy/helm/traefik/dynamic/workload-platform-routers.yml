@@ -1,0 +1,311 @@
+# Traefik dynamic configuration (file provider) for the Platform's externally
+# reachable entryPoint for workload clusters (ADR-0097). Guarded by
+# workload_platform_routers_test.go.
+#
+# Controllers in a workload cluster (orchestrator, build-controller) call the
+# Platform from another cluster. The internal entryPoint (loopback/VPN, ADR-0096)
+# and *.svc.cluster.local names are unreachable from there, so these routers
+# live on a dedicated "workload" entryPoint instead. Never add "web" or
+# "internal" to entryPoints below, and never merge these routers into
+# routers.yml or the other platform files: the point of the separate entryPoint
+# is that exposing it to the workload clusters' networks (firewall / allow-list)
+# exposes only the surfaces below.
+#
+# Only the RPCs workload-cluster controllers actually call are routed:
+#   - StoragePlatformAdminService (build-controller: system buckets for logs).
+#     Behind ForwardAuth, which verifies the token locally and sets the
+#     X-Minerva-Principal-* headers the handler's trusted-service guard reads.
+#   - ApplicationPlatformService (build-controller: MintGitHubInstallationToken
+#     for github-app GitCredentials). Behind ForwardAuth; the Operator-only
+#     ApplicationPlatformAdminService is not routed.
+#   - NotificationIngestService (orchestrator: deploy notifications). The worker
+#     verifies the token itself (ADR-0050: ingest-only audience plus the
+#     trusted_system_service claim), which ForwardAuth's gateway audience would
+#     refuse, so only the principal-header strip is applied.
+#   - AuditIngestService (orchestrator: the Namespace, RoleBinding and NetworkPolicy changes it
+#     records). audit-writer verifies its own ingest audience the same way.
+#   - PubSubService, three methods only (function-trigger-dispatcher, an ordinary subscriber of
+#     each Project, ADR-0110): ListTopics, ListSubscriptions and IssueCredentials. Behind
+#     ForwardAuth like the web route. Messages go over the tenant NATS, not this entryPoint.
+#   - SeaweedFS S3 (Database WAL, log archive, build artifacts), SigV4-signed,
+#     with its own per-IP limit above the public route's.
+# The registry token endpoint and zot are already public (registry-ingress-
+# routers.yml) and Hydra's token endpoint is exposed separately.
+#
+# Which cluster a call came from is identified by its credential: each workload
+# cluster gets its own Hydra client / trusted system ServiceAccount (and so its
+# own service_name), registered through the trusted-service registry
+# (ADR-0025). See docs/guides/RUNBOOK.md.
+
+http:
+  routers:
+    workload-storage-platform-api:
+      rule: "PathPrefix(`/paas.storage.v1.StoragePlatformAdminService/`)"
+      entryPoints:
+        - workload
+      service: workload-storage-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+    workload-notification-ingest-api:
+      rule: "PathPrefix(`/paas.notification.v1.NotificationIngestService/`)"
+      entryPoints:
+        - workload
+      service: workload-notification-ingest
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-notification-ingest-ratelimit
+
+    # audit-writer verifies the ingest-audience token itself (ADR-0050), like notification ingest,
+    # so no ForwardAuth. Only the ingest service: the query API is audit-admin's.
+    workload-audit-ingest-api:
+      rule: "PathPrefix(`/paas.audit.v1.AuditIngestService/`)"
+      entryPoints:
+        - workload
+      service: workload-audit-ingest
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-audit-ingest-ratelimit
+
+    # build-controller mints one-repository GitHub installation tokens for
+    # github-app GitCredentials (trusted system services only). Behind
+    # ForwardAuth like the storage RPC. Only ApplicationPlatformService is
+    # routed: ApplicationPlatformAdminService (Operator-only) shares the backend
+    # listener and stays on the internal entryPoint.
+    workload-application-platform-api:
+      rule: "PathPrefix(`/paas.application.v1.ApplicationPlatformService/`)"
+      entryPoints:
+        - workload
+      service: workload-application-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # build-controller removes the tag a deleted Build pushed. Exact method path: the rest of
+    # RegistryService is the tenants' API on the web entryPoint.
+    workload-registry-delete-tag-api:
+      rule: "Path(`/paas.registry.v1.RegistryService/DeleteTag`)"
+      entryPoints:
+        - workload
+      service: workload-registry
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # The trigger dispatcher resolves a trigger's Topic and Subscription and mints its
+    # short-lived SUBSCRIBER credential. Exact method paths: managing Topics and Subscriptions
+    # and publishing stay on the web entryPoint.
+    workload-pubsub-api:
+      rule: "Path(`/paas.pubsub.v1.PubSubService/ListTopics`) || Path(`/paas.pubsub.v1.PubSubService/ListSubscriptions`) || Path(`/paas.pubsub.v1.PubSubService/IssueCredentials`)"
+      entryPoints:
+        - workload
+      service: workload-pubsub
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Database WAL, log archives and build artifacts go straight to SeaweedFS.
+    # SigV4 at SeaweedFS is the authentication, so no ForwardAuth and no
+    # buffering. Host must match the endpoint the controllers are given.
+    workload-storage-s3:
+      rule: "Host(`s3.minerva.example`)"
+      entryPoints:
+        - workload
+      service: workload-storage-s3
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-storage-s3-ratelimit
+
+    # workload-auth in a workload cluster verifies Application tokens against
+    # this key set. Exact path only: Hydra's token, introspection and admin
+    # endpoints stay unreachable from other clusters. The keys are public, so no
+    # ForwardAuth.
+    workload-hydra-jwks:
+      rule: "Path(`/.well-known/jwks.json`)"
+      entryPoints:
+        - workload
+      service: workload-hydra-jwks
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-hydra-jwks-ratelimit
+
+    # Controllers in workload clusters fetch their access tokens here
+    # (client_credentials; the client secret authenticates, so no ForwardAuth).
+    # Host and exact path: introspection, revocation and the admin API stay
+    # unreachable. The host must match each cluster's hydraTokenURL
+    # (docs/todo/multi-cluster-helm-implementation-todo.md, public names). Production
+    # only: the host-run dev stack reaches Hydra directly.
+    workload-hydra-token:
+      rule: "Host(`hydra.minerva.example`) && Path(`/oauth2/token`)"
+      entryPoints:
+        - workload
+      service: workload-hydra-jwks
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-hydra-token-ratelimit
+
+    # The workload clusters' iam-nodeagent asks IAM Authz for decisions over
+    # gRPC. IAM Authz has no caller authentication and cannot sit behind
+    # ForwardAuth (it is the decision point), so this route is mutual TLS: the
+    # TLS option below accepts only a client certificate signed by the
+    # Platform's workload-client CA (one certificate per cluster, issued by
+    # bootstrap). The Authorization header is not used. Production only: the
+    # host-run dev stack reaches IAM Authz directly.
+    # Only the two methods a workload cluster needs, as exact paths: the node
+    # agent's upstream checks (CheckPermission, CheckPermissions). The other two
+    # IamAuthzService methods, ListEffectivePermissions and
+    # CheckPermissionForPrincipals, query any principal's permissions; their
+    # only service caller (notification fan-out) runs in the Platform cluster.
+    workload-iam-authz:
+      rule: "Host(`iam-authz.minerva.example`) && (Path(`/paas.iam.v1.IamAuthzService/CheckPermission`) || Path(`/paas.iam.v1.IamAuthzService/CheckPermissions`))"
+      entryPoints:
+        - workload
+      service: workload-iam-authz
+      tls:
+        options: traefik-workload-iam-authz-mtls@kubernetescrd
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-iam-authz-ratelimit
+
+    # Workload clusters' controllers and Traefik export traces straight to the
+    # Platform's otel-collector (ADR-0131). Only the trace export RPC is routed
+    # (no metrics/logs). Mutual TLS with the same workload-client CA as
+    # iam-authz; the exporter cannot answer a ForwardAuth challenge.
+    workload-otlp:
+      rule: "Host(`otlp.minerva.example`) && PathPrefix(`/opentelemetry.proto.collector.trace.v1.TraceService/`)"
+      entryPoints:
+        - workload
+      service: workload-otlp
+      tls:
+        options: traefik-workload-otlp-mtls@kubernetescrd
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-otlp-ratelimit
+
+  middlewares:
+    # Per source IP; spans are batched, so a cluster sends few requests.
+    # Starting point, tune against real load (counted per Traefik replica).
+    workload-otlp-ratelimit:
+      rateLimit:
+        average: 200
+        period: 1s
+        burst: 400
+
+    # Per source IP; the node agent's L1 cache absorbs most checks, so this is a
+    # ceiling above the steady miss rate of a cluster's nodes. Starting point,
+    # tune against real load (counted per Traefik replica).
+    workload-iam-authz-ratelimit:
+      rateLimit:
+        average: 500
+        period: 1s
+        burst: 1000
+
+    # Per source IP, deliberately above the public route (100 req/s): a workload
+    # cluster egresses from few NAT addresses. The Authorization header cannot
+    # be the key (the SigV4 signature differs per request). The cap stays below
+    # the ~5,000 req/s measured backend saturation (scalability-implementation-todo.md 5).
+    # Counted per Traefik replica; starting point, tune against real load.
+    workload-storage-s3-ratelimit:
+      rateLimit:
+        average: 2000
+        period: 1s
+        burst: 4000
+
+    # Keyed on the bearer token: every workload cluster has its own Hydra
+    # client, so this is a per-cluster bucket (counted per Traefik replica).
+    # The ForwardAuth chain's principal limit does not apply here because the
+    # worker verifies the token itself. Starting point, tune against real load.
+    workload-notification-ingest-ratelimit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+        sourceCriterion:
+          requestHeaderName: Authorization
+
+    # Per source IP. Controllers cache a token until it expires, so this is a
+    # ceiling against secret guessing, not a throughput limit.
+    workload-hydra-token-ratelimit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 40
+
+    # Keyed on the bearer token, so one bucket per cluster (counted per Traefik replica). Events
+    # are batched; a starting point, tune against real load.
+    workload-audit-ingest-ratelimit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+        sourceCriterion:
+          requestHeaderName: Authorization
+
+    # Per source IP; workload-auth caches the key set, so this is a ceiling only.
+    workload-hydra-jwks-ratelimit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+
+  services:
+    # iam-authz's gRPC listener (:9095), plaintext inside the Platform cluster.
+    workload-iam-authz:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://iam-authz.iam.svc.cluster.local:9095"
+    # otel-collector's OTLP/gRPC receiver (:4317), plaintext inside the Platform cluster.
+    workload-otlp:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://otel-collector.monitoring.svc.cluster.local:4317"
+    workload-hydra-jwks:
+      loadBalancer:
+        servers:
+          - url: "http://hydra-public.hydra.svc.cluster.local:4444"
+    # "h2c://": callers are real HTTP/2 gRPC clients.
+    # storage-admin's internal-only listener (:8102); only the
+    # StoragePlatformAdminService path prefix is routed to it from here.
+    workload-storage-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://storage-admin.storage.svc.cluster.local:8102"
+    # notification-worker's ingest gRPC listener (:9097).
+    workload-notification-ingest:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://notification-worker.notification.svc.cluster.local:9097"
+    # audit-writer's ingest gRPC listener (:9096).
+    workload-audit-ingest:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://audit-writer.audit.svc.cluster.local:9096"
+    # registry-admin's gRPC listener (:8105).
+    workload-registry:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://registry-admin.registry.svc.cluster.local:8105"
+    # application-admin's internal-only listener (:8096).
+    workload-application-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://application-admin.application.svc.cluster.local:8096"
+    # pubsub-admin's public listener (:8113), the one the web entryPoint's PubSubService router uses.
+    workload-pubsub:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://pubsub-admin.pubsub.svc.cluster.local:8113"
+    workload-storage-s3:
+      loadBalancer:
+        servers:
+          - url: "http://seaweedfs-s3.paas-storage.svc.cluster.local:8333"
+
+# No tls: block here on purpose. The mTLS routers above name chart-managed TLSOptions
+# (templates/workload-mtls.yaml) and the server certificate sits in the default TLSStore
+# (templates/apps.yaml); Traefik watches those Secrets, whereas a certFile/caFiles path in this file
+# would be read once and keep the old certificate after cert-manager rotates it.

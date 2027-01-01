@@ -1,0 +1,28 @@
+# Values for deploy/helm/nats-tenant when it is the only workload of a dedicated NATS cluster
+# (docs/design/tenant-nats-cluster-separation-design.md, ADR-0150: a load balancer in front, no Traefik).
+# Install:  helm install nats-tenant deploy/helm/nats-tenant -n nats-tenant -f nats-tenant-values.yaml \
+#             --set image.repository=... --set image.tag=... --set authSecretName=nats-tenant-auth \
+#             --set storage.size=... --set storage.storageClassName=... --set tls.secretName=... \
+#             --set reloader.image.repository=... --set reloader.image.tag=... \
+#             --set 'service.loadBalancerSourceRanges={<workload cluster egress CIDR>,<Platform egress CIDR>}'
+# The auth Secret is written here by `scripts/pubsub-dev-nats -production -tenant-kube-context <this cluster>`.
+# The TLS Secret must cover nats.<domain> (the host in pubsub-admin's publicNATSURL).
+service:
+  # The provider's annotations (internal scheme, health check) go in service.annotations.
+  type: LoadBalancer
+networkPolicy:
+  enabled: true
+  # pubsub-admin runs in the Platform, not here: its connections arrive through the load balancer like
+  # any client's. With no pod peers, only clientFrom opens the client port (ipBlock of the load
+  # balancer's source range, or the node CIDR on a provider that preserves no client address).
+  adminFrom: []
+  clientFrom: []
+  # Who may scrape the exporter's port (the NATS cluster's own Prometheus).
+  metricsFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+# The exporter's series are federated to the Platform (prometheus-values.yaml). Prometheus lives in the
+# monitoring namespace; the image is set at install (metrics.image.repository / metrics.image.tag).
+metrics:
+  enabled: true

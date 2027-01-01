@@ -1,0 +1,49 @@
+{
+  "name": "manifest_apply_manifest",
+  "description": "Creates and updates the resources of a declarative manifest (or a registered template) in project_id, as the caller. A declared release is created and promoted, so it takes the Application's traffic. plan_hash must be the one manifest_plan_manifest returned for the same input; if anything changed since, nothing is written (ABORTED), so plan again. It never deletes or replaces a resource. A manifest may create ServiceAccounts, custom roles and bindings between what it declares, giving no permission the caller lacks. Returns every progress message; a run that did not finish can be completed by planning and applying again.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment": {
+        "type": "string",
+        "description": "Same as in PlanManifest."
+      },
+      "manifest": {
+        "type": "string",
+        "description": "Same as in PlanManifest."
+      },
+      "plan_hash": {
+        "type": "string",
+        "description": "plan_hash returned by PlanManifest."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Same as in PlanManifest."
+      },
+      "template": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "description": "Same as in PlanManifest."
+      }
+    },
+    "required": [
+      "project_id",
+      "plan_hash"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

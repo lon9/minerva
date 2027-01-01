@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  labels:
+    app: prometheus
+{{- if or .Values.cadvisor.enabled .Values.iamNodeAgent.enabled .Values.knativeFunctions.enabled .Values.cloudnativePG.enabled .Values.orchestrator.enabled .Values.traefik.enabled .Values.annotatedPods.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus
+  labels:
+    app: prometheus
+rules:
+  {{- if .Values.cadvisor.enabled }}
+  # role: node discovery for the kubelet scrape.
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  # The kubelet authorizes /metrics/cadvisor as nodes/metrics.
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+  {{- end }}
+  {{- if or .Values.iamNodeAgent.enabled .Values.knativeFunctions.enabled .Values.cloudnativePG.enabled .Values.orchestrator.enabled .Values.traefik.enabled .Values.annotatedPods.enabled }}
+  # role: pod discovery for the iam-nodeagent, Knative queue-proxy, CloudNativePG exporter and Orchestrator and Traefik scrapes and the annotated-pods job.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus
+  labels:
+    app: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: {{ .Release.Namespace }}
+{{- end }}

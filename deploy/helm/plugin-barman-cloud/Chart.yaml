@@ -1,0 +1,17 @@
+apiVersion: v2
+name: plugin-barman-cloud
+description: >-
+  Barman Cloud plugin (ADR-0118) for a workload cluster: WAL archiving, base
+  backups and point-in-time recovery of CloudNativePG Clusters to S3. Install
+  it next to the operator (deploy/helm/cloudnative-pg), in cnpg-system, after
+  cert-manager: the operator and the plugin authenticate each other with
+  cert-manager-issued certificates.
+type: application
+version: 0.1.0
+appVersion: "v0.16.0"
+dependencies:
+  # Same version as deploy/dev/cluster/versions.env
+  # (BARMAN_PLUGIN_CHART_VERSION), the one checked on Kind with backups and restores (R-16).
+  - name: plugin-barman-cloud
+    version: 0.9.0
+    repository: https://cloudnative-pg.github.io/charts

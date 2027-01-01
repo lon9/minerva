@@ -1,0 +1,44 @@
+{{- if .Values.tenantPublicIngress.enabled }}
+# SEC-018: lets tenant Pods reach what their own cluster publishes on 80 and 443. Cilium matches no
+# ipBlock against the cluster's own nodes, so the standard NetworkPolicies (egressPortLimits among
+# them) cannot open this. Two rules are needed:
+#   - the nodes' TCP 80 and 443, by entity. This is every node, private addresses included, so enable
+#     it only where nothing but the public ingress listens there (RUNBOOK).
+#   - the Traefik Pods' apps and appshttp container ports (deploy/helm/traefik/values.yaml). A
+#     hostPort on the client's own node is judged against the backend Pod, not the node. These two
+#     ports and no others: the Pods' ingress policy admits further ports from anywhere.
+# enableDefaultDeny is off so that the policy only adds to what a Pod may do; the label also sits on
+# Namespaces that hold no Environment.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: tenant-public-ingress-egress
+spec:
+  enableDefaultDeny:
+    egress: false
+    ingress: false
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.cilium.k8s.namespace.labels.paas.dev/project-id
+        operator: Exists
+      # Workspaces get none of the Environment's allowances (ADR-0161).
+      - key: k8s:paas.dev/workload-kind
+        operator: NotIn
+        values: [workspace]
+  egress:
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - {port: "80", protocol: TCP}
+            - {port: "443", protocol: TCP}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ required "tenantPublicIngress.traefikNamespace must name the Namespace Traefik runs in" .Values.tenantPublicIngress.traefikNamespace }}
+            k8s:app.kubernetes.io/name: traefik
+      toPorts:
+        - ports:
+            - {port: "9443", protocol: TCP}
+            - {port: "9080", protocol: TCP}
+{{- end }}

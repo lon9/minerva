@@ -1,0 +1,56 @@
+{{- $ns := .Release.Namespace -}}
+{{- $replicas := int .Values.replicas -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-tenant
+  namespace: {{ $ns }}
+data:
+  nats.conf: |
+    server_name: $SERVER_NAME
+    port: 4222
+    http: 8222
+
+    # Operator, system account and the preloaded system Account JWT.
+    include "../nats-auth/auth.conf"
+
+    resolver {
+      type: full
+      dir: /data/jwt
+      # PurgeProject removes Accounts (ADR-0106).
+      allow_delete: true
+      interval: "2m"
+    }
+
+    jetstream {
+      store_dir: /data/js
+      # The default (every 2 minutes) lets acknowledged messages be lost on a
+      # crash (nats-server#7564); ADR-0045 Decision 2 requires "always".
+      sync_interval: always
+    }
+{{- if gt $replicas 1 }}
+
+    cluster {
+      name: nats-tenant
+      port: 6222
+      routes: [
+{{- range $i := until $replicas }}
+        nats://nats-tenant-{{ $i }}.nats-tenant-headless.{{ $ns }}.svc:6222
+{{- end }}
+      ]
+    }
+{{- end }}
+{{- if .Values.tls.secretName }}
+
+    # Read by the reloader sidecar.
+    pid_file: "/var/run/nats/nats.pid"
+
+    tls {
+      cert_file: /etc/nats-tls/tls.crt
+      key_file: /etc/nats-tls/tls.key
+      # Tenant clients arrive through Traefik's SNI router (ADR-0046 Decision 6)
+      # and must open with TLS first; auto still serves INFO-first clients
+      # inside the cluster (pubsub-admin).
+      handshake_first: auto
+    }
+{{- end }}

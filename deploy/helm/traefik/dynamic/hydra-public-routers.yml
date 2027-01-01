@@ -1,0 +1,32 @@
+# Hydra's public listener on the web entryPoint: the browser's OAuth2 flows and
+# the CLI's token refresh, on the host hydra.<publicDomain>. Only these paths;
+# the admin API is another listener (4445) and stays unrouted. No ForwardAuth:
+# Hydra is what issues the tokens.
+
+http:
+  routers:
+    hydra-public:
+      rule: "Host(`hydra.minerva.example`) && (PathPrefix(`/oauth2/`) || PathPrefix(`/.well-known/`) || Path(`/userinfo`))"
+      entryPoints:
+        - web
+      service: hydra-public-web
+      priority: 1000
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+    # The device grant's endpoints are reachable without any token, so they
+    # share the login flow's per-client-IP limit (ADR-0166, SEC-016).
+    hydra-device:
+      rule: "Host(`hydra.minerva.example`) && PathPrefix(`/oauth2/device/`)"
+      entryPoints:
+        - web
+      service: hydra-public-web
+      priority: 1001
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-login-ratelimit
+
+  services:
+    hydra-public-web:
+      loadBalancer:
+        servers:
+          - url: "http://hydra-public.hydra.svc.cluster.local:4444"

@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package paas.notification.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/notification/v1;notificationv1";
+
+// Enumerations used by both notification events and destinations. They are placed here so that
+// notification.proto and notification_destination.proto do not import each other (the generated Go
+// types and package do not change).
+
+// Breadth of delivery of an event as declared by the sending service (design doc section 3.3 and chapter 4).
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  SCOPE_PRINCIPAL = 1;
+  SCOPE_PROJECT = 2;
+  SCOPE_GLOBAL = 3;
+  SCOPE_OPERATOR = 4;
+}
+
+// Severity declared by the sending service. Like scope, it is a required self-declared field, and
+// the worker does not validate the meaning of the value (treated as in section 3.3, like
+// event_type). Only three levels (no CRITICAL, decided on 2026-09-24).
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_INFO = 1;
+  SEVERITY_WARNING = 2;
+  SEVERITY_ERROR = 3;
+}

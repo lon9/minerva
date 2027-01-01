@@ -1,0 +1,18 @@
+# The fninternal gateway of deploy/helm/traefik/templates/function-gateway.yaml for the
+# dev cluster's plain traefik/traefik release (ADR-0108, S9). Each Function's ExternalName
+# Service points at traefik-fn-internal.traefik.svc; ClusterIP only, never a public entryPoint.
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-fn-internal
+  namespace: traefik
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: traefik-traefik
+  ports:
+    - name: fninternal
+      port: 80
+      targetPort: fninternal
+      protocol: TCP

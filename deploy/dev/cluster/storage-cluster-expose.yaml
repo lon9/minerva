@@ -1,0 +1,23 @@
+# SPIKE (spike/storage-separate-cluster): SeaweedFS runs on a separate Storage cluster (here wl2)
+# and the Platform dials its S3/STS gateway at minerva-dev-wl2-control-plane:30833. The reverse of
+# platform-expose.yaml (which exposes the Platform's SeaweedFS to workload clusters). Production
+# would front this with Traefik / a load balancer on the Storage cluster. kind-only: the Cilium
+# policy admits the "world" identity the SNATed NodePort traffic carries
+# (platform-expose-policy.yaml explains why a standard ipBlock never matches).
+apiVersion: v1
+kind: Service
+metadata: {name: storage-cluster-expose, namespace: paas-storage}
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: seaweedfs-filer}
+  ports:
+    - {name: s3, port: 8333, targetPort: 8333, nodePort: 30833}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: storage-cluster-expose-s3, namespace: paas-storage}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: seaweedfs-filer}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "8333", protocol: TCP}]}]

@@ -1,0 +1,76 @@
+# Traefik dynamic configuration (file provider) for IAM Admin's browser login
+# flow: Hydra (urls.login / consent / logout) redirects the browser to
+# /iam/login, /iam/consent and /iam/logout on the public origin, and the IdP
+# comes back to /iam/login/callback. The pages of Hydra's device authorization grant
+# (ADR-0166: code entry, done page, the CLI's connection settings) live under
+# /iam/device and are likewise reached before any token exists.
+#
+# No ForwardAuth: the browser has no token yet, the login flow is what issues
+# one. IAM Admin authenticates each step itself (login_challenge / state cookie).
+#
+# The rule lists the browser paths only. /iam/token-hook is called by Hydra
+# inside the cluster and must never be reachable from the web entryPoint, so a
+# broad PathPrefix(`/iam/`) is deliberately not used.
+
+http:
+  routers:
+    iam-login-flow:
+      rule: "PathPrefix(`/iam/login`) || PathPrefix(`/iam/device`) || Path(`/iam/consent`) || Path(`/iam/logout`)"
+      entryPoints:
+        - web
+      service: iam-admin-login
+      middlewares:
+        - minerva-login-ratelimit
+      # Must outrank the static catch-all (web-console-static), which would
+      # otherwise answer these paths with the SPA's index.html.
+      priority: 100
+
+    # RFC 7591 registration for MCP clients (ADR-0165). Unauthenticated by design
+    # (MCP clients register before any user is involved), so it has its own, much
+    # tighter limit than the login flow, and a body cap in front of the handler.
+    iam-register:
+      rule: "Path(`/iam/register`)"
+      entryPoints:
+        - web
+      service: iam-admin-login
+      middlewares:
+        - minerva-register-ratelimit
+        - minerva-register-bodylimit
+      priority: 100
+
+  middlewares:
+    # One registration is one request, so a client IP needs few of them. Counted
+    # per Traefik replica; clients that do not complete a consent are removed by
+    # the cleanup (ADR-0165 decision 5).
+    minerva-register-ratelimit:
+      rateLimit:
+        # minerva:web-client-ip
+        average: 10
+        period: 1m
+        burst: 5
+    minerva-register-bodylimit:
+      buffering:
+        maxRequestBodyBytes: 16384
+
+    # Per-client-IP brake on a route family that is reachable before any
+    # token exists (user_code guessing, Hydra/IdP load). Keyed on the client
+    # IP Traefik sees - never a client-supplied header (behind an HTTP proxy,
+    # the address that proxy appended: webClientIPDepth). Behind a load balancer
+    # that hides the client address, set the entryPoint's
+    # forwardedHeaders.trustedIPs / externalTrafficPolicy so this is the real
+    # client and not the balancer. One interactive login is a few requests and
+    # the CLI polls every 5s, so these are generous for people and tight for
+    # scripts. Counted per Traefik replica.
+    minerva-login-ratelimit:
+      rateLimit:
+        # minerva:web-client-ip
+        average: 5
+        period: 1s
+        burst: 20
+
+  services:
+    # Plain HTTP: these are ordinary redirect handlers, not gRPC.
+    iam-admin-login:
+      loadBalancer:
+        servers:
+          - url: "http://iam-admin.iam.svc.cluster.local"

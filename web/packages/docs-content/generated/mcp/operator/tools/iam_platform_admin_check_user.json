@@ -1,0 +1,14 @@
+{
+  "name": "iam_platform_admin_check_user",
+  "description": "Reports whether a principal id belongs to a user. Organization Service calls it before adding an owner. Trusted system services only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "principal_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

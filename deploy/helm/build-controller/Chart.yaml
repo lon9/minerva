@@ -1,0 +1,10 @@
+apiVersion: v2
+name: build-controller
+description: >-
+  The Build controller (BuildReconciler and AutoReleaseReconciler) for one
+  workload cluster. ADR-0097 runs controllers inside each workload cluster, so
+  install one release per cluster. CRDs (config/crd/bases) are installed
+  separately and first.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

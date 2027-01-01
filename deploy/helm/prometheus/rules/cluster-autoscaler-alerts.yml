@@ -1,0 +1,31 @@
+# A node pool at its maximum (ADR-0146 section 4, design section 7). Loaded only where a
+# Cluster Autoscaler runs and is scraped (values.clusterAutoscaler.enabled): without one nothing
+# exports the pool's size or limit. The per-node-group gauges need the autoscaler's
+# --emit-per-nodegroup-metrics flag. The cluster is named by the external label minerva_cluster,
+# in the summary because alertmanager-bridge forwards only that.
+#
+# Pods that cannot be scheduled are ClusterPodsUnschedulable (cluster-physical-alerts.yml); this
+# alert says why: the pool that would take them cannot grow.
+groups:
+  - name: cluster-autoscaler
+    rules:
+      - alert: ClusterNodePoolAtMaximum
+        expr: |
+          (
+            cluster_autoscaler_node_group_target_count >= cluster_autoscaler_node_group_max_count
+          )
+          and on() (sum(cluster_autoscaler_unschedulable_pods_count) > 0)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cluster {{ $externalLabels.minerva_cluster }}: node group {{ $labels.node_group }} is at its maximum of {{ with printf `cluster_autoscaler_node_group_max_count{node_group=%q}` $labels.node_group | query }}{{ . | first | value }}{{ end }} node(s) with Pods waiting"
+          description: "{{ $labels.node_group }} cannot grow past {{ with printf `cluster_autoscaler_node_group_max_count{node_group=%q}` $labels.node_group | query }}{{ . | first | value }}{{ end }} node(s) and {{ with query \"sum(cluster_autoscaler_unschedulable_pods_count)\" }}{{ . | first | value }}{{ end }} Pod(s) cannot be scheduled. Raise the maximum, or set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      - alert: ClusterAutoscalerMetricsMissing
+        expr: absent(up{job="cluster-autoscaler"} == 1)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cluster {{ $externalLabels.minerva_cluster }}: the node autoscaler's metrics are missing"
+          description: "Cluster Autoscaler is enabled for this cluster but its metrics have not been scraped for 10 minutes, so ClusterNodePoolAtMaximum cannot fire. Check the cluster-autoscaler Pod and that it runs with --emit-per-nodegroup-metrics."

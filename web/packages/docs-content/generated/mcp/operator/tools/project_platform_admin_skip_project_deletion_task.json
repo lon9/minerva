@@ -1,0 +1,23 @@
+{
+  "name": "project_platform_admin_skip_project_deletion_task",
+  "description": "Marks one FAILED Project deletion task as SKIPPED so the deletion can finish without that service cleaning up. The cleanup it was meant to do is not performed, so leftover resources may remain; use it only when the task cannot succeed. reason is required and is recorded in the audit log. Fails with FAILED_PRECONDITION unless the task is FAILED. The caller must re-confirm the project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "service_name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,17 @@
+{
+  "name": "ai_get_ai_usage",
+  "description": "Returns the Project's LLM token usage by UTC day and feature (ai.usage.read, reader tier). It is for visibility, not billing, and counts only what was recorded in this Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "type": "integer"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_revoke_trusted_system_service",
+  "description": "Removes a ServiceAccount from the trusted system service registry, so the trusted-system-service guards stop accepting it. Idempotent: an id that is not registered succeeds without effect. Operator only. The caller must re-confirm the service_account_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "service_account_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "service_account_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,36 @@
+# The alerting path itself (OPS-04). Alertmanager's alert-delivery depends on these three:
+# one that is always firing (the heartbeat), one for a receiver that rejects what is sent, and
+# one for a Prometheus that is not connected to any Alertmanager.
+groups:
+  - name: alerting-path
+    rules:
+      # Always firing. Alertmanager sends it to the direct receiver on its own interval
+      # (values.alertmanager.heartbeat), so the heartbeat stops arriving when Prometheus or
+      # Alertmanager is down. It is not an incident: routed to a separate receiver and titled so.
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Heartbeat: Prometheus and Alertmanager are alive"
+          description: "This alert always fires. If it stops arriving at the direct receiver, alerting is down."
+      # The webhook is revoked, rate-limited or unreachable: Alertmanager receives the alerts and
+      # cannot send them. Prometheus sees it, but the person it concerns does not, so this alert
+      # can only be read on the Alerts page. It is the reason to look there when the heartbeat stops.
+      - alert: AlertmanagerNotificationsFailing
+        expr: sum by (integration) (rate(alertmanager_notifications_failed_total[10m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager cannot deliver {{ $labels.integration }} notifications"
+          description: "Notifications to {{ $labels.integration }} have been failing for 10 minutes. Check the webhook Secret (revoked or rate-limited?) and the egress to the receiver."
+      # Prometheus fires into the void when no Alertmanager is discovered.
+      - alert: PrometheusNotConnectedToAlertmanagers
+        expr: prometheus_notifications_alertmanagers_discovered < 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus has no Alertmanager"
+          description: "Prometheus discovers no Alertmanager, so no alert reaches anyone. Check the alerting block of prometheus.yml and the alertmanager Service."

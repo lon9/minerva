@@ -1,0 +1,46 @@
+# Traefik dynamic configuration (file provider) for
+# IamWorkloadIdentityService.ExchangeWorkloadIdentityToken (ADR-0063/0067).
+#
+# Unlike every other IAM router, Traefik does *not* apply
+# minerva-forwardauth-chain here: this RPC is how a workload Pod obtains its
+# first Bearer token, so it has none to present. The projected
+# ServiceAccountToken in the request body is the credential, and IAM Admin
+# verifies it itself (signature, alg allow-list, iss/aud/exp, binding).
+#
+# The rule is the single procedure path, not the service prefix, so nothing
+# else can ride this unauthenticated route. It is served by iam-admin's public
+# listener (IAM_ADMIN_HTTP_ADDR), never the internal platform listener.
+
+http:
+  routers:
+    workload-identity-exchange-api:
+      rule: "Path(`/paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken`)"
+      entryPoints:
+        - web
+      service: iam-admin-workload-identity
+      # No ForwardAuth (see above); only edge throttling, since every request
+      # costs a DB lookup and a Hydra call. Limits are per source IP and are a
+      # starting point to tune against real workload counts.
+      middlewares:
+        - workload-identity-exchange-ratelimit
+        - workload-identity-exchange-inflight
+      priority: 100
+
+  middlewares:
+    workload-identity-exchange-ratelimit:
+      rateLimit:
+        # minerva:web-client-ip
+        average: 20
+        period: 1s
+        burst: 40
+    workload-identity-exchange-inflight:
+      inFlightReq:
+        amount: 50
+
+  services:
+    # "h2c://" for the same reason as routers.yml's iam-admin service.
+    iam-admin-workload-identity:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://iam-admin.iam.svc.cluster.local"

@@ -1,0 +1,10 @@
+{
+  "name": "iam_platform_admin_list_identity_providers",
+  "description": "Lists every login identity provider (generic OIDC or GitHub) with its id, type, display name, issuer or base URL, client id, scopes, enabled flag and source (config = seeded at startup and not editable, api = managed here). Takes no parameters. The client secret is write-only and is never returned. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

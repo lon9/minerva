@@ -1,0 +1,30 @@
+{
+  "name": "git_hub_app_complete_git_hub_installation",
+  "description": "Links the GitHub App installation GitHub redirected back with to the Project. The caller must be the principal that requested the URL. The platform verifies, through the user's own OAuth code, that this user really has access to the installation; an installation already linked to another Project is refused with ALREADY_EXISTS, unless that Project is deletion reserved: then the link moves here, and restoring that Project does not bring it back.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "description": "code query parameter of GitHub's redirect (single use)."
+      },
+      "github_installation_id": {
+        "type": "string",
+        "description": "installation_id query parameter of GitHub's redirect."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project the state was issued for."
+      },
+      "state": {
+        "type": "string",
+        "description": "state query parameter of GitHub's redirect, unchanged."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,5 @@
+# Leader-elected Platform controllers with a standby (OPS-01). Chart default: 1 replica.
+# The Lease is in the release namespace. For routing-controller and storage-controller.
+# The orchestrator and build-controller run in workload clusters: their `replicas: 2`
+# is in ../workload-cluster/.
+replicas: 2

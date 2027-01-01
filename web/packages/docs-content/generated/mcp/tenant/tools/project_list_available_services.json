@@ -1,0 +1,18 @@
+{
+  "name": "project_list_available_services",
+  "description": "Lists the Control Plane services that project_id can enable with EnableService, with each service's description and the other enableable services it depends on.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose enableable services to list."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

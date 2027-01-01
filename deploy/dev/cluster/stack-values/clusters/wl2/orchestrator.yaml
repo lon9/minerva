@@ -1,0 +1,29 @@
+# wl2 is workload-only: the Platform is minerva-dev, reached on platform-expose.yaml's NodePorts.
+config:
+  # Under the Platform's apps.localtest.me, which routing-admin reserves with everything below it.
+  appsBaseDomain: wl2.apps.localtest.me
+  # MINERVA_API_URL of every Application/Function here. wl2 has no iam-admin, so its own Traefik 502s on the
+  # workload-identity exchange; the Platform's Traefik web NodePort (platform-expose.yaml) serves it.
+  gatewayURL: http://minerva-dev-control-plane:30800
+  # This cluster's own Pod/Service CIDRs (up.sh gives every non-default cluster 10.245/10.97 so they
+  # differ from the Platform's kind defaults), plus the docker network.
+  egressDenyCIDRs: [10.245.0.0/16, 10.97.0.0/16, 172.16.0.0/12]
+  # workload-rbac runs wl2 with platformIdentity.mode=oidcUser: the Platform's admin services are Users,
+  # the build-controller stays a ServiceAccount (it runs inside this cluster).
+  secretReaders:
+    config-admin: {kind: User, namespace: null, name: "platform:system:serviceaccount:config:config-admin"}
+    database-admin: {kind: User, namespace: null, name: "platform:system:serviceaccount:database:database-admin"}
+    kv-admin: {kind: User, namespace: null, name: "platform:system:serviceaccount:kv:kv-admin"}
+# Deploy notifications go to the Platform's notification-worker on the workload entryPoint. The Hydra
+# client is this cluster's own (bootstrap.sh bootstrap_workload_sa registers orchestrator-wl2 in the
+# service group `orchestrator`); hydraClientID is a placeholder that its overlay replaces.
+notification:
+  workerAddr: minerva-dev-control-plane:30802
+  hydraTokenURL: http://minerva-dev-control-plane:30444/oauth2/token
+  hydraClientID: bootstrap-pending
+  hydraClientSecretRef:
+    name: orchestrator-notification-hydra-client
+    key: secret
+database:
+  backup:
+    endpointURL: http://minerva-dev-control-plane:30833

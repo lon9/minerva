@@ -1,0 +1,20 @@
+{
+  "name": "pub_sub_platform_admin_suspend_account",
+  "description": "Suspends the Pub/Sub Account of project_id, by pushing an Account JWT with a connection limit of 0 so every connection drops, and refuses to issue credentials until ResumeAccount. Topics, Subscriptions and retained messages stay. reason is required and goes to the audit log. Idempotent: while suspended, the first reason is kept. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

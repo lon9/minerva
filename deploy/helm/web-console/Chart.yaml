@@ -1,0 +1,10 @@
+apiVersion: v2
+name: web-console
+description: >-
+  Web Console (Tenant Console) delivery Deployment/Service
+  (web-console-implementation-todo.md, Phase 5). Serves the static SPA
+  built by deploy/images/web-console/Dockerfile behind Traefik's same-origin
+  routing (docs/design/web-console-design.md 4.1章, deploy/helm/traefik/dynamic/routers.yml).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

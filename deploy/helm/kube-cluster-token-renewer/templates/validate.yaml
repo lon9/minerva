@@ -1,0 +1,3 @@
+{{- if not (and .Values.image.repository .Values.image.tag) }}{{ fail "image.repository and image.tag are required" }}{{ end }}
+{{- if not .Values.clusters }}{{ fail "clusters must list at least one workload cluster" }}{{ end }}
+{{- if not .Values.targets }}{{ fail "targets must list at least one Platform service Secret" }}{{ end }}

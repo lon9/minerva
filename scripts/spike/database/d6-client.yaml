@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: d6-client
+  namespace: spike-db
+  labels: {paas.minerva.dev/workload: "true"}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: c
+    image: ghcr.io/cloudnative-pg/postgresql:17
+    command: [sleep, "600"]
+    volumeMounts: [{name: ca, mountPath: /ca}, {name: sql, mountPath: /sql}]
+  volumes: [{name: ca, configMap: {name: d6-ca}}, {name: sql, configMap: {name: d6-sql}}]

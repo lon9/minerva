@@ -1,0 +1,27 @@
+{
+  "name": "function_get_function",
+  "description": "Returns the Function identified by function_id in the given Environment, including its hostname, the version currently receiving traffic and its Ready/Degraded conditions. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function to fetch."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

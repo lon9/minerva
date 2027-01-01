@@ -1,0 +1,57 @@
+# release chart namespace — the Platform cluster of a multi-cluster installation, which runs no
+# tenant workloads (deploy/helmfile/platform-cluster.yaml.gotmpl). releases.tsv without the
+# workload-only controllers, in the same order (TestPlatformOnlyManifestIsTheStackWithoutThe
+# WorkloadOnlyControllers). The Kind stack does not read this file. paas-crds and workload-rbac
+# stay: storage-controller reconciles Bucket resources in the Platform's own cluster.
+cloudnative-pg cloudnative-pg cnpg-system
+plugin-barman-cloud plugin-barman-cloud cnpg-system
+postgres postgres postgres
+valkey valkey valkey
+nats nats nats
+clickhouse clickhouse clickhouse
+jaeger jaeger monitoring
+otel-collector otel-collector monitoring
+hydra hydra hydra
+iam-network-policies iam-network-policies hydra
+iam-nodeagent iam-nodeagent iam
+iam-authz iam-authz iam
+iam-admin iam-admin iam
+notification-admin notification-admin notification
+notification-worker notification-worker notification
+organization-admin organization-admin organization
+project-admin project-admin project
+audit-admin audit-admin audit
+audit-writer audit-writer audit
+audit-network-policies audit-network-policies audit
+workload-rbac workload-rbac paas-system
+storage-admin storage-admin storage
+storage-controller storage-controller storage
+paas-crds paas-crds paas-system
+storage-cell storage-cell paas-system
+traefik traefik traefik
+kube-state-metrics kube-state-metrics kube-system
+prometheus prometheus monitoring
+alertmanager-bridge alertmanager-bridge monitoring
+victorialogs victorialogs monitoring
+log-collector log-collector monitoring
+zot zot registry
+registry-admin registry-admin registry
+config-admin config-admin config
+application-admin application-admin application
+application-webhook application-webhook paas-system
+release-admin release-admin release
+build-admin build-admin build
+workloadobs-admin workloadobs-admin workloadobs
+database-admin database-admin database
+kv-admin kv-admin kv
+workspace-admin workspace-admin workspace
+metering-admin metering-admin metering
+ai-admin ai-admin ai
+secret-admin secret-admin secret
+manifest-admin manifest-admin manifest
+nats-tenant nats-tenant nats-tenant
+pubsub-admin pubsub-admin pubsub
+function function function
+routing-admin routing-admin routing
+web-console web-console web
+mcp-adapter mcp-adapter mcp-adapter

@@ -1,0 +1,26 @@
+{
+  "name": "iam_platform_admin_register_permission",
+  "description": "Registers one permission_key under a service in IAM's permission catalog, with the PermissionTier (reader, writer or admin) that decides which basic roles receive it. The call is idempotent, and IAM recalculates the basic roles' permission sets as a side effect. Services normally register their own keys at startup or during migration through InitializeServiceCatalog; an Operator uses this only to seed or repair a single entry by hand. Also callable by a trusted system service. Writes the permission catalog, so it is not read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "permission_key": {
+        "type": "string"
+      },
+      "service": {
+        "type": "string"
+      },
+      "tier": {
+        "type": "string",
+        "enum": [
+          "PERMISSION_TIER_UNSPECIFIED",
+          "PERMISSION_TIER_READER",
+          "PERMISSION_TIER_WRITER",
+          "PERMISSION_TIER_ADMIN"
+        ]
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

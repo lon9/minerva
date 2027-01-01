@@ -1,0 +1,97 @@
+{
+  "name": "config_create_config_revision",
+  "description": "Creates the next immutable revision of the named config in the Environment identified by environment_id under project_id. The revision number is assigned by the server (one more than the config's latest). `data` holds non-secret values, which are returned by later reads. `secret_refs` exposes versions of Secret Service secrets by name; you cannot read their values, and need secret.versions.access on the Project to reference them. `database_refs` and `kv_refs` expose Database credentials and KVStore connection values by reference. An environment variable name may be used only once across the four. To change a config, create a new revision and point a new Release's config_ref at the returned name; existing revisions are never modified. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "config_name": {
+        "type": "string",
+        "description": "Config name: a DNS label of at most 40 characters. A new name starts at revision 1."
+      },
+      "data": {
+        "type": "object",
+        "description": "Non-secret key/value pairs. Keys must be valid environment variable names.",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "database_refs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "database_id": {
+              "type": "string",
+              "description": "Id of a Database in the same Environment."
+            },
+            "key": {
+              "type": "string",
+              "description": "Which value to expose: one of uri, host, port, dbname, user, password, ca.crt."
+            },
+            "name": {
+              "type": "string",
+              "description": "Environment variable the value is exposed as; must be a valid environment variable name and not also appear in data or secret_refs."
+            }
+          }
+        },
+        "description": "Database credentials to expose as environment variables by reference. Each database_id must be a Database in this same Environment (otherwise INVALID_ARGUMENT); the Pod reads the value from the Database's own Secret when a Release or FunctionVersion that pins this revision runs. A name may appear in only one of data, secret_refs and database_refs."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the config belongs to."
+      },
+      "kv_refs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "Which value to expose: one of uri, host, port, password, ca.crt."
+            },
+            "kv_store_id": {
+              "type": "string",
+              "description": "Id of a KVStore in the same Environment."
+            },
+            "name": {
+              "type": "string",
+              "description": "Environment variable the value is exposed as; must be a valid environment variable name and not also appear in data, secret_refs or database_refs."
+            }
+          }
+        },
+        "description": "KVStore connection values to expose as environment variables by reference. Each kv_store_id must be a KVStore in this same Environment (otherwise INVALID_ARGUMENT); the Pod reads the value from the KVStore's connection Secret when a Release or FunctionVersion that pins this revision runs. A name may appear in only one of data, secret_refs, database_refs and kv_refs. A KVStore's contents are lost when it restarts or its password is rotated, and a running Pod keeps the password it started with."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "secret_refs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Environment variable the value is exposed as; must be a valid environment variable name and not also appear in data, database_refs or kv_refs."
+            },
+            "secret": {
+              "type": "string",
+              "description": "Name of a secret in the same Project."
+            },
+            "version": {
+              "type": "integer",
+              "description": "Version number, 1 or greater. The latest version cannot be referenced."
+            }
+          }
+        },
+        "description": "Secrets to expose as environment variables, at most 50. The caller needs secret.versions.access on the Project (otherwise PERMISSION_DENIED); a version that does not exist is INVALID_ARGUMENT and a disabled or destroyed one is FAILED_PRECONDITION. If any one cannot be read, nothing is created. Values must be UTF-8 text without NUL bytes."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

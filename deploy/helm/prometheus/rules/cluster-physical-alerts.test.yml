@@ -1,0 +1,82 @@
+# promtool test rules deploy/helm/prometheus/rules/cluster-physical-alerts.test.yml
+rule_files:
+  - cluster-physical-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Pods that cannot be scheduled for a quarter of an hour fire once per cluster
+    interval: 1m
+    external_labels:
+      minerva_cluster: w1
+    input_series:
+      - series: 'kube_pod_status_unschedulable{namespace="env-a",pod="web-1"}'
+        values: '1x60'
+      - series: 'kube_pod_status_unschedulable{namespace="env-b",pod="web-2"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClusterPodsUnschedulable
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterPodsUnschedulable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Cluster w1: 2 Pod(s) cannot be scheduled"
+              description: "2 Pod(s) have been unschedulable for 15 minutes. If no node can be added, set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+  - name: no unschedulable Pod is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_allocatable{node="n1",resource="pods"}'
+        values: '110x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ClusterPodsUnschedulable
+        exp_alerts: []
+  - name: running Pods above 80 percent of what the nodes can run fire
+    interval: 1m
+    external_labels:
+      minerva_cluster: w1
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="p1",phase="Running"}'
+        values: '1x60'
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="p2",phase="Running"}'
+        values: '1x60'
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="p3",phase="Running"}'
+        values: '1x60'
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="p4",phase="Running"}'
+        values: '1x60'
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="p5",phase="Running"}'
+        values: '1x60'
+      - series: 'kube_node_status_allocatable{node="n1",resource="pods"}'
+        values: '3x60'
+      - series: 'kube_node_status_allocatable{node="n2",resource="pods"}'
+        values: '3x60'
+      # Other resources of a node must not count as Pod room.
+      - series: 'kube_node_status_allocatable{node="n1",resource="cpu"}'
+        values: '64x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClusterPodCountNearLimit
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterPodCountNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Cluster w1: running Pods use 83.33% of the Pod limit"
+              description: "Running Pods use 83.33% of what the nodes can run. Add nodes, or set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+  - name: half full is quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="p1",phase="Running"}'
+        values: '1x60'
+      - series: 'kube_node_status_allocatable{node="n1",resource="pods"}'
+        values: '110x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ClusterPodCountNearLimit
+        exp_alerts: []

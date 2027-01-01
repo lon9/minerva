@@ -1,0 +1,69 @@
+{{- $ns := .Release.Namespace -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-volume
+  namespace: {{ $ns }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: seaweedfs-volume
+  ports:
+    - {name: http, port: 8080}
+    - {name: grpc, port: 18080}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: seaweedfs-volume
+  namespace: {{ $ns }}
+spec:
+  serviceName: seaweedfs-volume
+  replicas: {{ .Values.volume.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs-volume
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seaweedfs-volume
+        app: seaweedfs-volume
+      annotations:
+        # annotated-pods scrape job (deploy/helm/prometheus): the volume server's disk gauges
+        # feed the SeaweedFSVolumeDiskNearFull alert.
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: {{ .Values.volume.metricsPort | quote }}
+    spec:
+      affinity:
+        {{- include "seaweedfs.podAntiAffinity" (dict "mode" .Values.podAntiAffinity "labels" (dict "app.kubernetes.io/name" "seaweedfs-volume")) | nindent 8 }}
+      securityContext:
+        {{- include "seaweedfs.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: volume
+          image: {{ include "seaweedfs.image" . }}
+          args:
+            - volume
+            - -port=8080
+            - -dir=/data
+            - -max=100
+            - -mserver={{ include "seaweedfs.masters" . }}
+            - -ip=$(POD_NAME).seaweedfs-volume.{{ $ns }}.svc
+            - -ip.bind=0.0.0.0
+            - -metricsPort={{ .Values.volume.metricsPort }}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: grpc, containerPort: 18080}
+            - {name: metrics, containerPort: {{ .Values.volume.metricsPort }}}
+          readinessProbe:
+            httpGet: {path: /status, port: http}
+          resources:
+            {{- toYaml .Values.volume.resources | nindent 12 }}
+          securityContext:
+            {{- include "seaweedfs.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    {{- include "seaweedfs.claim" .Values.volume.storage | nindent 4 }}

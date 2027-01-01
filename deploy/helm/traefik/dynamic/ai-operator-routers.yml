@@ -1,0 +1,25 @@
+# AiOperatorService (docs/design/ai-service-design.md 5.2), the Operator-only surface of ai-admin
+# (platform-level AI credentials). Internal entryPoint only, behind ForwardAuth: the handler admits
+# an Operator (is_operator claim) and nobody else. It is mounted on ai-admin's main listener
+# (:8125) next to the tenant AiService, so this router's separate file and entryPoint are the only
+# thing keeping it off the public "web" entryPoint. Never add "web" to entryPoints below and never
+# merge this router into routers.yml (ai_routers_test.go guards both). The tenant AiService has its
+# own router in routers.yml.
+
+http:
+  routers:
+    ai-operator-api:
+      rule: "PathPrefix(`/paas.ai.v1.AiOperatorService/`)"
+      entryPoints:
+        - internal
+      service: ai-operator
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - real HTTP/2 gRPC traffic (CLI/SDK callers), not just Connect-JSON.
+    ai-operator:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://ai-admin.ai.svc.cluster.local:8125"

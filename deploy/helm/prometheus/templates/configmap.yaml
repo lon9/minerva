@@ -1,0 +1,405 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  labels:
+    app: prometheus
+data:
+  prometheus.yml: |
+    # Rendered from values.scrapeTargets - each entry becomes its own
+    # scrape_configs job.
+    global:
+      scrape_interval: 15s
+      # Sent with every alert, so a channel shared by several clusters says which one fired.
+      external_labels:
+        minerva_cluster: {{ required "clusterID is required: it names the cluster in every alert" .Values.clusterID | quote }}
+
+    rule_files:
+      - /etc/prometheus/rules/*.yml
+    {{- if .Values.alertmanager.enabled }}
+
+    # Firing alerts go to the Alertmanager of this chart (OPS-04).
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: [{{ printf "%s:%v" .Values.alertmanager.service.name .Values.alertmanager.service.port | quote }}]
+    {{- end }}
+
+    scrape_configs:
+      {{- range .Values.scrapeTargets }}
+      - job_name: {{ .job | quote }}
+        {{- if .interval }}
+        scrape_interval: {{ .interval | quote }}
+        {{- end }}
+        static_configs:
+          - targets: [{{ .target | quote }}]
+        {{- if or .keepMetrics .dropSeries }}
+        metric_relabel_configs:
+          {{- if .keepMetrics }}
+          - source_labels: [__name__]
+            regex: {{ .keepMetrics | quote }}
+            action: keep
+          {{- end }}
+          {{- range .dropSeries }}
+          - source_labels: {{ toJson .sourceLabels }}
+            regex: {{ .regex | quote }}
+            action: drop
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- range .Values.federations }}
+      # Series another cluster's Prometheus already holds (a dedicated Storage cluster, design 4.5).
+      # honor_labels keeps that cluster's own job/instance/minerva_cluster labels.
+      - job_name: {{ .job | quote }}
+        metrics_path: /federate
+        honor_labels: true
+        scheme: {{ .scheme | default "https" | quote }}
+        {{- if .interval }}
+        scrape_interval: {{ .interval | quote }}
+        {{- end }}
+        params:
+          "match[]":
+            {{- range .match }}
+            - {{ . | quote }}
+            {{- end }}
+        static_configs:
+          - targets: [{{ .target | quote }}]
+      {{- end }}
+      {{- if .Values.alertmanager.enabled }}
+      # Alertmanager's own metrics: AlertmanagerNotificationsFailing reads them.
+      - job_name: alertmanager
+        static_configs:
+          - targets: [{{ printf "%s:%v" .Values.alertmanager.service.name .Values.alertmanager.service.port | quote }}]
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "alertmanager_notifications_(total|failed_total)"
+            action: keep
+      {{- end }}
+      {{- if .Values.etcd.enabled }}
+      # etcd's own metrics (ADR-0082), read by rules/etcd-quota-alerts.yml.
+      - job_name: etcd
+        static_configs:
+          - targets: [{{ .Values.etcd.target | quote }}]
+      {{- end }}
+      {{- if .Values.clusterAutoscaler.enabled }}
+      # The node autoscaler's metrics, read by rules/cluster-autoscaler-alerts.yml.
+      - job_name: cluster-autoscaler
+        static_configs:
+          - targets: [{{ .Values.clusterAutoscaler.target | quote }}]
+      {{- end }}
+      {{- if .Values.cadvisor.enabled }}
+      # cAdvisor, served by each kubelet behind the API's authn (ADR-0099 3.).
+      # Only the CPU usage and working-set series of the Pod-level cgroup (empty
+      # image) in tenant Environment namespaces (env-<id>) are kept: workloadobs
+      # sums exactly those, and everything else cAdvisor emits scales with Pods.
+      # Per-container series are dropped because gVisor (runsc) Pods have none,
+      # only the Pod cgroup and the pause sandbox.
+      - job_name: kubelet-cadvisor
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          {{- if .Values.cadvisor.insecureSkipVerify }}
+          insecure_skip_verify: true
+          {{- else }}
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          {{- end }}
+        kubernetes_sd_configs:
+          - role: node
+        {{- if .Values.cadvisor.interval }}
+        scrape_interval: {{ .Values.cadvisor.interval | quote }}
+        {{- end }}
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "container_(cpu_usage_seconds_total|memory_working_set_bytes)"
+            action: keep
+          - source_labels: [namespace]
+            regex: "env-.+"
+            action: keep
+          - source_labels: [image]
+            regex: ""
+            action: keep
+      {{- end }}
+      {{- if .Values.iamNodeAgent.enabled }}
+      # The iam-nodeagent DaemonSet, discovered per Pod (it has no Service). Only
+      # its metrics port (8085) is scraped, and the node name is copied on as the
+      # node label so a single agent can be told apart.
+      - job_name: iam-nodeagent
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: "iam"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: "iam-nodeagent"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "8085"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+      {{- end }}
+      {{- if .Values.knativeFunctions.enabled }}
+      # The Knative queue-proxy of every Function Pod (docs/design/function-design.md 8章).
+      # Its kn_serving_invocation_duration_seconds_* series carry no Function
+      # label, so the Pod's namespace and paas.dev/workload-id are copied on
+      # as the namespace and workload_id labels services/workloadobs/query.go
+      # filters by. Only Function Pods of tenant Environment namespaces are
+      # discovered, on the queue-proxy's metrics port (9091, which needs
+      # metrics-protocol/request-metrics-protocol: prometheus, see
+      # deploy/cluster/knative/config-observability.yaml). Only the bucket and count
+      # families workloadobs reads are kept; the rest scales with Pods.
+      - job_name: knative-queue-proxy
+        kubernetes_sd_configs:
+          - role: pod
+        {{- if .Values.knativeFunctions.interval }}
+        scrape_interval: {{ .Values.knativeFunctions.interval | quote }}
+        {{- end }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: "env-.+"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_paas_dev_workload_kind]
+            regex: "function"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "9091"
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_label_paas_dev_workload_id]
+            target_label: workload_id
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "kn_serving_invocation_duration_seconds_(bucket|count)"
+            action: keep
+      {{- end }}
+      {{- if .Values.traefik.enabled }}
+      # Every Traefik Pod, discovered individually (OPS-07): a Service address would send each
+      # scrape to one replica and make the per-Pod counters flip. Only the metrics port is kept,
+      # and the series keep the few families Flagger and workloadobs read (values.traefik).
+      - job_name: traefik
+        kubernetes_sd_configs:
+          - role: pod
+        {{- if .Values.traefik.interval }}
+        scrape_interval: {{ .Values.traefik.interval | quote }}
+        {{- end }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: {{ .Values.traefik.namespace | quote }}
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: "traefik"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "9100"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        {{- if .Values.traefik.keepMetrics }}
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: {{ .Values.traefik.keepMetrics | quote }}
+            action: keep
+        {{- end }}
+      {{- end }}
+      {{- if .Values.orchestrator.enabled }}
+      # The Orchestrator's metrics port (ORCHESTRATOR_METRICS_ADDR, default :9091). It has no
+      # Service, so it is discovered per Pod. Only paas_crd_objects{kind} is kept: it sizes etcd
+      # and, for a Function, flags leaked Revisions (rules/function-revision-alerts.yml).
+      - job_name: orchestrator
+        kubernetes_sd_configs:
+          - role: pod
+        {{- if .Values.orchestrator.interval }}
+        scrape_interval: {{ .Values.orchestrator.interval | quote }}
+        {{- end }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: {{ .Values.orchestrator.namespace | quote }}
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: "orchestrator"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "9091"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "paas_crd_objects"
+            action: keep
+      {{- end }}
+      {{- if .Values.cloudnativePG.enabled }}
+      # The CloudNativePG exporter of every Database Pod (docs/design/database-service-design.md
+      # 8章, GetUsage). The series carry no Database label, so the Pod's namespace, its
+      # cnpg.io/cluster label (the Database id) and its cnpg.io/instanceRole label are
+      # copied on as namespace, database_id and role, which
+      # services/database/usage_prometheus.go filters by. Only instance Pods of tenant
+      # Environment namespaces are discovered, on the exporter port (9187; each
+      # Database's NetworkPolicy admits this Prometheus on it). Only the two families
+      # GetUsage reads are kept: the exporter emits hundreds of series per Pod.
+      - job_name: cnpg-postgres
+        kubernetes_sd_configs:
+          - role: pod
+        {{- if .Values.cloudnativePG.interval }}
+        scrape_interval: {{ .Values.cloudnativePG.interval | quote }}
+        {{- end }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: "env-.+"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole]
+            regex: "instance"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "9187"
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+            target_label: database_id
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_instanceRole]
+            target_label: role
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "cnpg_(pg_database_size_bytes|backends_total)"
+            action: keep
+      # The platform's own Postgres Clusters (their namespaces are not env-*, so the job above skips them):
+      # only the backup-freshness series rules/platform-health-alerts.yml reads (OPS-04). The
+      # barman_* series come from the Barman Cloud plugin through the same exporter.
+      - job_name: platform-postgres
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: {{ toJson .Values.cloudnativePG.platformNamespaces }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: {{ join "|" .Values.cloudnativePG.platformNamespaces | quote }}
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole]
+            regex: "instance"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "9187"
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "barman_cloud_cloudnative_pg_io_(last_available|last_failed)_backup_timestamp|cnpg_pg_stat_archiver_(last_archived|last_failed)_time"
+            action: keep
+      {{- end }}
+      {{- if .Values.cloudnativePG.enabled }}
+      # The PgBouncer Pods in front of those Clusters, on their own exporter (9127): only whether
+      # clients wait for a connection (PlatformPostgresPoolerWaiting).
+      - job_name: platform-postgres-pooler
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: {{ toJson .Values.cloudnativePG.platformNamespaces }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: {{ join "|" .Values.cloudnativePG.platformNamespaces | quote }}
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole]
+            regex: "pooler"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "9127"
+            action: keep
+          # A finished Pod would sit at up == 0 and keep ScrapeTargetDown firing.
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: "Running"
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: "cnpg_pgbouncer_pools_(maxwait|cl_waiting)"
+            action: keep
+      {{- end }}
+      {{- if .Values.annotatedPods.enabled }}
+      # Every Pod that opts in with paas.dev/scrape: "true", on the port in its
+      # paas.dev/scrape-port annotation (always /metrics). minerva's own keys, not the
+      # prometheus.io/* convention: cert-manager, Traefik, Flagger and Cilium already carry
+      # that one, and following it would scrape them again without their keepMetrics filter. It covers the services without a
+      # scrapeTargets entry, so ScrapeTargetDown (rules/target-down-alerts.yml) sees them too.
+      # job is the app label so each service keeps its own job; finished Pods are skipped
+      # because they would sit at up == 0.
+      - job_name: annotated-pods
+        kubernetes_sd_configs:
+          - role: pod
+        {{- if .Values.annotatedPods.interval }}
+        scrape_interval: {{ .Values.annotatedPods.interval | quote }}
+        {{- end }}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_paas_dev_scrape]
+            regex: "true"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: "Running"
+            action: keep
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_paas_dev_scrape_port]
+            regex: "([^:]+)(?::\\d+)?;(\\d+)"
+            replacement: "$1:$2"
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: job
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+      {{- end }}
+  project-usage-rules.yml: |
+{{ .Files.Get "rules/project-usage-rules.yml" | indent 4 }}
+  orphan-resource-alerts.yml: |
+{{ .Files.Get "rules/orphan-resource-alerts.yml" | indent 4 }}
+  etcd-quota-alerts.yml: |
+{{ .Files.Get "rules/etcd-quota-alerts.yml" | indent 4 }}
+{{- if .Values.clusterAutoscaler.enabled }}
+  cluster-autoscaler-alerts.yml: |
+{{ .Files.Get "rules/cluster-autoscaler-alerts.yml" | indent 4 }}
+{{- end }}
+  victorialogs-disk-alerts.yml: |
+{{ .Files.Get "rules/victorialogs-disk-alerts.yml" | indent 4 }}
+  seaweedfs-disk-alerts.yml: |
+{{ .Files.Get "rules/seaweedfs-disk-alerts.yml" | indent 4 }}
+  tenant-nats-storage-alerts.yml: |
+{{ .Files.Get "rules/tenant-nats-storage-alerts.yml" | indent 4 }}
+  routing-alerts.yml: |
+{{ .Files.Get "rules/routing-alerts.yml" | indent 4 }}
+  target-down-alerts.yml: |
+{{ .Files.Get "rules/target-down-alerts.yml" | indent 4 }}
+  function-revision-alerts.yml: |
+{{ .Files.Get "rules/function-revision-alerts.yml" | indent 4 }}
+  alertmanager-alerts.yml: |
+{{ .Files.Get "rules/alertmanager-alerts.yml" | indent 4 }}
+  platform-health-alerts.yml: |
+{{ .Files.Get "rules/platform-health-alerts.yml" | indent 4 }}
+  cluster-physical-alerts.yml: |
+{{ .Files.Get "rules/cluster-physical-alerts.yml" | indent 4 }}
+{{- if .Values.backupJobAlerts.etcdSnapshot }}
+  etcd-snapshot-missing-alerts.yml: |
+{{ .Files.Get "rules/etcd-snapshot-missing-alerts.yml" | indent 4 }}
+{{- end }}
+{{- if and .Values.platformAlerts.enabled .Values.backupJobAlerts.replicator }}
+  backup-replicator-missing-alerts.yml: |
+{{ .Files.Get "rules/backup-replicator-missing-alerts.yml" | indent 4 }}
+{{- end }}
+{{- if .Values.platformAlerts.enabled }}
+  metering-alerts.yml: |
+{{ .Files.Get "rules/metering-alerts.yml" | indent 4 }}
+  cluster-capacity-alerts.yml: |
+{{ .Files.Get "rules/cluster-capacity-alerts.yml" | indent 4 }}
+{{- end }}

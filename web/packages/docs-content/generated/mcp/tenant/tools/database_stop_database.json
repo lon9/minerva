@@ -1,0 +1,20 @@
+{
+  "name": "database_stop_database",
+  "description": "Hibernates the Database: its Pods are removed and connections are refused, but its volumes and data stay. Use StartDatabase to resume it.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

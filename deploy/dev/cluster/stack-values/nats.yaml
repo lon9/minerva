@@ -1,0 +1,14 @@
+# Kind: one node, no quorum, to fit the dev machine; production keeps 3 (ADR-0045).
+image:
+  repository: nats
+  tag: 2.15-alpine
+replicas: 1
+storage:
+  size: 1Gi
+  storageClassName: standard
+networkPolicy:
+  clientFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+      podSelector: {matchLabels: {app: iam-admin}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: project}}
+      podSelector: {matchLabels: {app: project-admin}}

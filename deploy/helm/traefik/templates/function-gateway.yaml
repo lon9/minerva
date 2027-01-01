@@ -1,0 +1,26 @@
+{{- /*
+Function gateway (ADR-0108, S9). Each Function gets an ExternalName Service
+"<function-id>" in its env Namespace that points here, so
+http://<function-id>.<ns>.svc reaches the fninternal entryPoint, where the
+Orchestrator's per-Function IngressRoute matches on that Host. ClusterIP only
+and fninternal only: this Service must never carry a public entryPoint.
+The Orchestrator addresses it by this fixed name in the "traefik" Namespace.
+*/}}
+{{- if ne .Release.Namespace "traefik" }}
+{{- fail "the traefik chart must be installed in the \"traefik\" Namespace: the Orchestrator's ExternalName Services point at traefik-fn-internal.traefik.svc" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-fn-internal
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: {{ .Release.Name }}-{{ .Release.Namespace }}
+  ports:
+    - name: fninternal
+      port: 80
+      targetPort: fninternal
+      protocol: TCP

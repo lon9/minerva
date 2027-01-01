@@ -1,0 +1,7 @@
+{{- /* Fail closed: a plaintext Tenant NATS needs an explicit opt-out, not an omission. */ -}}
+{{- if and .Values.tls.secretName .Values.tls.allowInsecure }}
+{{- fail "tls.secretName and tls.allowInsecure are mutually exclusive" }}
+{{- end }}
+{{- if not (or .Values.tls.secretName .Values.tls.allowInsecure) }}
+{{- required "tls.secretName is required (set tls.allowInsecure=true only for a local stack without certificates)" .Values.tls.secretName }}
+{{- end }}

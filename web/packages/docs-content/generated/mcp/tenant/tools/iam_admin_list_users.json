@@ -1,0 +1,23 @@
+{
+  "name": "iam_admin_list_users",
+  "description": "Lists the users who are members of organization_id, paginated via page_size/page_token. The caller must itself be a member of that Organization, otherwise the call is refused with PERMISSION_DENIED, so this never enumerates users in other Organizations. Returns each user's id, email and create_time. Read-only; platform-wide user lookup is Operator-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string",
+        "description": "Id of the Organization whose members to list. Required, and the caller must be a member of it."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of users to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

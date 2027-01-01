@@ -1,0 +1,47 @@
+# Local-dev-only copy of ../registry-ingress-routers.yml: Host rewritten to the
+# registry.localtest.me wildcard-DNS name (always resolves to 127.0.0.1) and the
+# backends to localhost (registry-admin's token listener :8103, a locally run
+# zot on :5000). Same rule as production: no ForwardAuth on these routers -
+# docker's token flow authenticates against registry-admin / zot directly
+# (guarded by ../registry_ingress_test.go). Loaded on the "web" entryPoint
+# (:8000), so `docker login registry.localtest.me:8000` reaches it; the zot
+# realm (deploy/helm/zot) and REGISTRY_ADMIN_TOKEN_REALM must use the same
+# host:port.
+
+http:
+  routers:
+    registry-token:
+      rule: "Host(`registry.localtest.me`) && Path(`/token`)"
+      priority: 200
+      entryPoints:
+        - web
+      service: registry-token
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-registry-ratelimit
+
+    registry-zot:
+      rule: "Host(`registry.localtest.me`)"
+      entryPoints:
+        - web
+      service: registry-zot
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-registry-ratelimit
+
+  middlewares:
+    minerva-registry-ratelimit:
+      rateLimit:
+        average: 100
+        burst: 200
+
+  services:
+    registry-token:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:8103"
+
+    registry-zot:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:5000"

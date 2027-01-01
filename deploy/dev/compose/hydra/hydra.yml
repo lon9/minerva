@@ -1,0 +1,43 @@
+# Ory Hydra server configuration for minerva's IAM service
+# (docs/design/iam-service-design.md, 3章「認証（AuthN）: トークン管理」).
+#
+# docker-compose.yml mounts this file for local dev. Production runs from
+# deploy/helm/hydra, which renders the same posture (jwt strategy, TTLs, token
+# hook) from values; keep the two in step. config_test.go guards this file and
+# deploy/helm/hydra/chart_test.go guards the chart.
+
+strategies:
+  # jwt (not opaque): lets the Gateway verify access tokens statelessly via
+  # Hydra's public JWKS endpoint, without a new network path to Hydra Admin
+  # API's introspect endpoint (which stays closed off to IAM Admin's pod
+  # label only, per design doc 7).
+  access_token: jwt
+
+ttl:
+  # Short TTL bounds the exposure window from JWT access tokens' known
+  # trade-off: they cannot be immediately revoked, since the Gateway never
+  # checks back with Hydra once a token is issued (design doc 3, "既知のト
+  # レードオフ: 即時失効ができない").
+  access_token: 10m
+  # Deliberately shortened on a separate axis from access_token: bounds how
+  # long a leaked ServiceAccount client_secret or a stopped User's session
+  # can keep minting fresh access tokens after Hydra's OAuth2 client is
+  # disabled (design doc 3, "両方を意識的に短くする").
+  refresh_token: 24h
+  # How long a device sign-in waits for its user_code (ADR-0166).
+  device_user_code: 10m
+
+oauth2:
+  # Upper-case letters and digits without look-alikes, so the code is easy to
+  # type; the approval page upper-cases what is typed.
+  device_authorization:
+    user_code:
+      length: 8
+      character_set: BCDFGHJKLMNPQRSTVWXZ23456789
+  token_hook:
+    # Calls IAM Admin's TokenHookHandler (services/iam/admin/hydralogin)
+    # before every token issuance to inject principal_type/principal_id
+    # into the access token, since Hydra's own `sub` claim defaults to the
+    # OAuth2 client_id for the Client Credentials grant and is not reliably
+    # an internal Principal id on its own (design doc 3).
+    url: http://iam-admin.iam.svc.cluster.local/iam/token-hook

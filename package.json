@@ -1,0 +1,19 @@
+{
+  "name": "minerva-codegen-tools",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "description": "Root-level JS tooling for buf-generated TypeScript clients (proto/paas -> web/console/src/gen). Not an application package.",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@bufbuild/protobuf": "2.17.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@connectrpc/connect": "2.4.2",
+    "typescript": "7.1.2"
+  },
+  "scripts": {
+    "lint:web": "biome check",
+    "fmt:web": "biome check --write",
+    "debug:ui": "pnpm --parallel --filter @minerva/web-console --filter @minerva/operator-console dev:mock",
+    "test:ui-mock": "pnpm -C web/e2e exec playwright test -c playwright.mock.config.ts"
+  }
+}

@@ -1,0 +1,139 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: membership state lives in its own Postgres. Startup migrations take
+# a golang-migrate advisory lock, so replicas starting together are safe.
+replicas: 2
+
+# organization's own Postgres database (db/organization). The URL is read from
+# an existing Secret, never a value.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# The platform listener verifies every caller's bearer token itself (ADR-0049
+# Decision 3): no ForwardAuth sits in front of it. These are required, and
+# jwt.audience must equal hydralogin.GatewayAudience ("minerva-gateway"), the
+# audience every first-party trusted-ServiceAccount token already carries.
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+config:
+  # Platform-scope Project that Organization audit events are recorded under
+  # (ADR-0058). Empty keeps the seeded default.
+  internalProjectID: ""
+  shutdownTimeout: ""
+  databaseMaxConns: 0
+
+# Organization's own trusted ServiceAccount, used only for its outbound audit
+# and notification sends (ingest audience, ADR-0050). Required, together with
+# both fields below it, only when audit.writerAddr, notification.workerAddr or
+# iam.platformAddr is set. The secret is read from an existing Secret, never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# IamPlatformAdminService (iam-admin's platform listener, reached through
+# Traefik's internal entryPoint). When set, excluding a member also removes their
+# RoleBindings from the Organization's Projects (ADR-0139). Needs the hydra block
+# above. Empty leaves an excluded member's Project access in place.
+iam:
+  platformAddr: ""
+
+# Audit recording. Off unless writerAddr is set; sourceService must equal the
+# service_name the sender was registered under (empty keeps "organization").
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# Notification publishing. Off unless workerAddr is set; sourceService as for
+# audit.
+notification:
+  workerAddr: ""
+  sourceService: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` is the public listener behind Traefik. `platform` serves
+# OrganizationPlatformAdminService and must never sit behind the public
+# entryPoint: Project Service dials it directly.
+service:
+  httpPort: 80
+  platformPort: 8094
+
+# Container ports the process binds. The Service maps onto these; its http
+# port is 80 because deploy/helm/traefik/dynamic/routers.yml dials the bare host.
+listen:
+  httpPort: 8093
+  platformPort: 8094
+
+# Required. With traefikNamespace, ingress to the tenant port is admitted from
+# Traefik only. platformCallerNamespaces lists the namespaces that may reach the
+# platform port (Project Service's namespace, and IAM Admin's if it sets
+# IAM_ADMIN_ORGANIZATION_PLATFORM_ADMIN_ADDR). That port stays closed to Traefik
+# on purpose. Egress is left open (Hydra, audit-writer, notification-worker).
+networkPolicy:
+  traefikNamespace: ""
+  # Admits the /metrics scrape on the tenant port from Prometheus. No effect without traefikNamespace.
+  prometheusNamespace: ""
+  platformCallerNamespaces: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# Runs `organization-admin migrate` as a pre-install/pre-upgrade hook (ADR-0143).
+# databaseUrlSecretRef gives the Job a DDL-capable, session-mode URL of its own
+# (golang-migrate takes a session advisory lock, so it must not use a
+# transaction-mode Pooler); empty falls back to the runtime database Secret.
+migrationJob:
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

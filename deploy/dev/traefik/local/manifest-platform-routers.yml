@@ -1,0 +1,18 @@
+# Local-dev-only route for ManifestPlatformAdminService, with its backend at localhost:8135
+# (MANIFEST_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default). "internal" entryPoint only, never "web".
+
+http:
+  routers:
+    manifest-platform-api:
+      rule: "PathPrefix(`/paas.manifest.v1.ManifestPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: manifest-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    manifest-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8135"

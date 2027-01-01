@@ -1,0 +1,11 @@
+apiVersion: v2
+name: notification-worker
+description: >-
+  notification-worker (Notification Service's ingest, NotificationIngestService,
+  with PROJECT/OPERATOR recipient fan-out and the ServiceOperatorService that
+  self-grants its own RoleBinding on each new Project) for the Platform cluster.
+  It does not migrate the `notification` database: notification-admin owns the
+  schema, so install notification-admin first.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

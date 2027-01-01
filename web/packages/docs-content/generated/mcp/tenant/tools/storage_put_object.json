@@ -1,0 +1,41 @@
+{
+  "name": "storage_put_object",
+  "description": "Writes a small object (at most 256 KiB) to a bucket of the Project: set text for text, or data for binary content. Use it to save a result or a report so that it outlives the work: keep it in a bucket created without task_id, because a Task's buckets are deleted with it. Writing an existing key replaces it; the previous version is kept by the bucket but cannot be read with these tools. For larger files use get_storage_credentials and an S3 client. Never put a secret in an object's key: keys are recorded in the audit log.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "bucket_name": {
+        "type": "string",
+        "description": "Name of the bucket."
+      },
+      "content_type": {
+        "type": "string",
+        "description": "Optional media type. Defaults to text/plain; charset=utf-8 for text and application/octet-stream for data."
+      },
+      "data": {
+        "type": "string",
+        "description": "Binary content, base64 encoded. Set either text or data.",
+        "contentEncoding": "base64"
+      },
+      "key": {
+        "type": "string",
+        "description": "Key of the object, such as reports/result.md: at most 1024 bytes, no leading or trailing slash, no control characters, no empty, \".\" or \"..\" segment, and no directory named \".uploads\" or ending in \".versions\"."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the bucket."
+      },
+      "text": {
+        "type": "string",
+        "description": "Text content. Set either text or data."
+      }
+    },
+    "required": [
+      "project_id",
+      "bucket_name",
+      "key"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

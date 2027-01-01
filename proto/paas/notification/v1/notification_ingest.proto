@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package paas.notification.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/notification/v1;notificationv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/notification/v1/notification_common.proto";
+
+// notification-service-design.md chapter 3, ADR-0053. Internal-only ingest exposed by
+// cmd/notification-worker. It is not exposed externally and does not go through Traefik. Senders
+// (pkg/platformevents) connect directly with the same mechanism as ADR-0050 (local verification of
+// the access token plus the trusted system service claim). IAM CheckPermission is not used.
+service NotificationIngestService {
+  // Senders send in batches (unary). At-least-once. Handled idempotently by event ID
+  // (section 3.2). event_type is not checked against a catalog (section 3.3).
+  rpc PublishEvents(PublishEventsRequest) returns (PublishEventsResponse);
+}
+
+message PublishEventsRequest {
+  repeated NotificationEvent events = 1;
+}
+
+// Input envelope dedicated to ingest (section 3.1). It is separate from Notification so that it
+// does not carry query-only fields such as read_at.
+message NotificationEvent {
+  // ULID. Idempotency key.
+  string notification_event_id = 1;
+  string event_type = 2;
+  Scope scope = 3;
+  // Required for scope=PROJECT.
+  string project_id = 4;
+  // Required for scope=PRINCIPAL.
+  string principal_id = 5;
+  google.protobuf.Timestamp occur_time = 6;
+  string payload = 7;
+  // source_service is not included in the request. It is determined from the authenticated peer
+  // (same as audit-writer, section 3.2).
+  Severity severity = 8;
+}
+
+// Returns one result per event, in the same order and number as events.
+message PublishEventsResponse {
+  repeated EventResult results = 1;
+}
+
+message EventResult {
+  // Same as NotificationEvent.id of the request.
+  string notification_event_id = 1;
+  EventStatus status = 2;
+  // Human-readable reason for REJECTED_* (for logs and diagnosis).
+  string reason = 3;
+}
+
+enum EventStatus {
+  EVENT_STATUS_UNSPECIFIED = 0;
+  // The write to Postgres succeeded (including recipient resolution).
+  EVENT_STATUS_ACCEPTED = 1;
+  // Validation failed. Resending would not succeed, so the sender does not resend.
+  EVENT_STATUS_REJECTED_VALIDATION = 2;
+}

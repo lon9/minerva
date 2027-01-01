@@ -1,0 +1,20 @@
+# Passed through to the upstream cloudnative-pg chart.
+cloudnative-pg:
+  # One replica: the operator is leader-elected, and a restart only delays
+  # reconciliation; running Clusters keep serving without it. Raise to 2 for a
+  # faster failover of the control loop.
+  replicaCount: 1
+  # Measured 57MiB with 20 Clusters (spike D10). The informer caches every
+  # Cluster, Pod, Secret and PVC it owns, so memory grows with the Database
+  # count: re-measure at the target count (capacity plan, Phase 6) and raise
+  # the limit before it.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  # The platform scrapes with plain Prometheus (deploy/helm/prometheus), not the
+  # Prometheus Operator, so there is no PodMonitor CRD to install into.
+  monitoring:
+    podMonitorEnabled: false

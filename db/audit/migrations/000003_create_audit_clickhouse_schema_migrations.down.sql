@@ -1,0 +1,1 @@
+DROP TABLE audit_clickhouse_schema_migrations;

@@ -1,0 +1,61 @@
+# Metering Service alerts (metering-service-design.md 運用, ADR-0123).
+#
+# minerva_metering_collection_* come from metering-admin, one series per
+# source (`<source>/cluster:<id>` for a per-cluster collector, `rollup:daily`
+# for the daily rollup), derived from the last 7 days of collector_runs.
+# The OTel gauge with unit "s" is exported with the _seconds suffix.
+groups:
+  - name: metering
+    rules:
+      # An hour is collected once it ends, so a healthy collector trails by a bit
+      # over an hour at most (one tick). Three hours is the late-data window:
+      # past it the leader is stopped, cannot reach the source, or the source
+      # keeps failing, and hours are about to be closed as gaps.
+      - alert: MeteringCollectionLagging
+        expr: minerva_metering_collection_lag_seconds{source!="rollup:daily"} > 3 * 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Metering is behind collecting {{ $labels.source }}"
+          description: "{{ $labels.source }} was last collected {{ $value | humanizeDuration }} ago. See the Metering Service section of docs/guides/RUNBOOK.md."
+      # A day is rolled up after it ends plus the late window, so the rollup
+      # normally trails by 27 hours; two days means it is not running.
+      - alert: MeteringRollupLagging
+        expr: minerva_metering_collection_lag_seconds{source="rollup:daily"} > 2 * 24 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Metering daily rollup is behind"
+          description: "The daily rollup last completed {{ $value | humanizeDuration }} ago; usage_daily (and everything read from it) is stale."
+      # Failed periods are retried every tick, so one that survives an hour is
+      # not transient.
+      - alert: MeteringCollectionFailing
+        expr: minerva_metering_collection_failed_periods > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Metering cannot collect {{ $labels.source }}"
+          description: "{{ $value }} periods of {{ $labels.source }} are failed. GetCollectorStatus has the latest error."
+      # A gap is data that will never be collected (the source could not answer
+      # until the late window closed): billing-relevant, so it always needs a
+      # look. The gauge covers 7 days, so alert on a new one instead of "> 0".
+      - alert: MeteringCollectionGap
+        expr: delta(minerva_metering_collection_gap_periods[1h]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Metering closed a period of {{ $labels.source }} as a gap"
+          description: "Usage for {{ $labels.source }} is missing for {{ $value }} new period(s) and will not be backfilled. Check the source and Prometheus retention (docs/guides/RUNBOOK.md)."
+      # No series at all: metering-admin is down or unscrapeable, or cannot read
+      # collector_runs (the gauge then reports nothing rather than zeros).
+      - alert: MeteringCollectionMetricsMissing
+        expr: absent(minerva_metering_collection_lag_seconds)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No Metering collection metrics"
+          description: "metering-admin reports no collection lag. It is down, not scraped (job metering-admin), or cannot read its database."

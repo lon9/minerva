@@ -1,0 +1,20 @@
+{
+  "name": "database_trigger_backup",
+  "description": "Starts a base backup now, in addition to the daily one. Fails with FAILED_PRECONDITION if one is already running or the Database is stopped or being deleted. Follow it with ListBackups.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

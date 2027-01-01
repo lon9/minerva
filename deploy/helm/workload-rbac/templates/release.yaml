@@ -1,0 +1,55 @@
+{{- if .Values.components.release }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for release-admin (Release RPCs and the auto-release path, ADR-0084).
+#
+# It only touches CRDs, through a direct (uncached) client, so get/list/create
+# are enough and there is no watch:
+#   - Release: create, read, and a status write (CreateRelease marks a Release
+#     Failed when its Build was GC'd mid-create).
+#   - Application: read, and a merge patch of spec.activeReleaseRef (Promote,
+#     Rollback, auto-activate).
+#   - Build: read, a status patch (AutoReleased condition), and an annotation patch.
+#   - Environment: read-only (autoActivate, existence checks).
+# It never touches Secrets, ConfigRevisions or workload objects.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-admin
+  namespace: {{ .Values.releaseNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: release-admin
+rules:
+  - apiGroups: [paas.dev]
+    resources: [releases]
+    verbs: [get, list, create]
+  - apiGroups: [paas.dev]
+    resources: [releases/status]
+    verbs: [get, update]
+  - apiGroups: [paas.dev]
+    resources: [applications]
+    verbs: [get, list, patch]
+  - apiGroups: [paas.dev]
+    resources: [builds]
+    verbs: [get, list, patch]
+  - apiGroups: [paas.dev]
+    resources: [builds/status]
+    verbs: [get, patch]
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: release-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: release-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "release-admin" "namespace" .Values.releaseNamespace) | nindent 2 }}
+{{- end }}

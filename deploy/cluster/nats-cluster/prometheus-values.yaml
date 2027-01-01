@@ -1,0 +1,26 @@
+# Values for deploy/helm/prometheus in a dedicated NATS cluster (design 4.7, D5: federation).
+# This Prometheus scrapes the nats-tenant pods (annotated, port from metrics.port) and sends its alerts
+# itself through its own Alertmanager, so a stuck NATS reaches the same channel as the Platform's alerts
+# without depending on the Platform being up. The Platform pulls the series it wants over /federate
+# (its values.federations; see README).
+# Install:  helm install prometheus deploy/helm/prometheus -n monitoring -f prometheus-values.yaml \
+#             --set alertmanager.receiver.type=discord --set alertmanager.receiver.webhookSecret.name=<secret>
+# The webhook Secret is the same one the Platform uses, created in this namespace by the operator.
+clusterID: nats
+platformAlerts:
+  enabled: false
+# kube-state-metrics is not installed here, so the CronJob would always look missing.
+backupJobAlerts:
+  etcdSnapshot: false
+# Nothing the default scrapeTargets name (cert-manager, kube-state-metrics, ...) is installed here, and
+# a target that never comes up would sit at up == 0 for good.
+scrapeTargets: []
+cadvisor:
+  enabled: false
+iamNodeAgent:
+  enabled: false
+# The Platform pulls this Prometheus's series over /federate through the cluster's own Traefik.
+networkPolicy:
+  prometheusFrom:
+    - {namespace: traefik, podLabels: {app.kubernetes.io/name: traefik}}
+    - podLabels: {app: prometheus}

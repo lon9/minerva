@@ -1,0 +1,11 @@
+apiVersion: v2
+name: hydra
+description: >-
+  Ory Hydra, the OAuth2/OIDC authorization server behind IAM (design doc 3).
+  The public listener (authorize/token/JWKS) and the Admin API run as separate
+  Deployments so the Admin API can be restricted to IAM Admin alone
+  (iam-network-policies). A pre-install/pre-upgrade Job applies Hydra's SQL
+  migrations.
+type: application
+version: 0.1.0
+appVersion: "v26.2.0"

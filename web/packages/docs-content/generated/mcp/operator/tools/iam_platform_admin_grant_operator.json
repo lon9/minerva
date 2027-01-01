@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_grant_operator",
+  "description": "Makes the user identified by user_id a platform Operator, who then passes every Operator guard and can reach every tool on this listener. Only an existing Operator can do this. Look up the id with ListAllUsers first. Operator only. The caller must re-confirm the user_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "user_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "user_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

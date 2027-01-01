@@ -1,0 +1,20 @@
+{
+  "name": "database_get_usage",
+  "description": "Reports how much of the provisioned storage the Database uses, how many client connections it has, and its last successful backup. Storage and connections are absent while the Database is stopped or has not been measured yet.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

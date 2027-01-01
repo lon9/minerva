@@ -1,0 +1,32 @@
+name: minerva-outside
+services:
+  proxy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    ports: ["443:443"]
+    volumes: ["./:/config-in:ro"]
+    command: [caddy, run, --config, /config-in/Caddyfile, --adapter, caddyfile]
+    depends_on: [seaweedfs, gatus]
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.59
+    restart: unless-stopped
+    # 40 volumes of 1 GB at most, on a disk of 80 GB.
+    command: [server, -ip=seaweedfs, -ip.bind=0.0.0.0, -dir=/data, -s3, -s3.config=/config-in/s3.json, -volume.max=40, -master.volumeSizeLimitMB=1024]
+    volumes: ["./:/config-in:ro", "data:/data"]
+
+  gatus:
+    image: twinproduction/gatus:v5.38.0
+    restart: unless-stopped
+    environment: {GATUS_CONFIG_PATH: /config-in/gatus.yaml}
+    volumes: ["./:/config-in:ro"]
+
+  # Run by install.sh, not by `up`.
+  buckets:
+    image: amazon/aws-cli:2.44.8
+    profiles: [setup]
+    entrypoint: [bash, /config-in/buckets.sh]
+    volumes: ["./:/config-in:ro"]
+
+volumes:
+  data: {}

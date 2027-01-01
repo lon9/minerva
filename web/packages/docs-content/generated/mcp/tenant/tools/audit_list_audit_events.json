@@ -1,0 +1,72 @@
+{
+  "name": "audit_list_audit_events",
+  "description": "Lists audit log events for project_id, optionally filtered by time range (from/to), actor_id, actor_type, action, resource_type, resource_id, and outcome. Paginated via page_size/page_token. Events written in the last few seconds may not yet appear due to replication lag.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "Filter to events with this exact action string (e.g. \"project.delete\"). Omit to match any action."
+      },
+      "actor_id": {
+        "type": "string",
+        "description": "Filter to events performed by this actor id. Omit to match any actor."
+      },
+      "actor_type": {
+        "type": "string",
+        "description": "Filter to events performed by this actor type (e.g. user vs service account). Omit to match any actor type.",
+        "enum": [
+          "ACTOR_TYPE_UNSPECIFIED",
+          "ACTOR_TYPE_USER",
+          "ACTOR_TYPE_SERVICE_ACCOUNT",
+          "ACTOR_TYPE_OPERATOR"
+        ]
+      },
+      "end_time": {
+        "type": "string",
+        "description": "Exclusive upper bound on occur_time. Omit for no upper bound.",
+        "format": "date-time"
+      },
+      "outcome": {
+        "type": "string",
+        "description": "Filter to events with this outcome (e.g. success vs failure). Omit to match any outcome.",
+        "enum": [
+          "OUTCOME_UNSPECIFIED",
+          "OUTCOME_SUCCESS",
+          "OUTCOME_DENIED",
+          "OUTCOME_ERROR"
+        ]
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of events to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project to query audit events for. Required - audit events are never returned unscoped."
+      },
+      "resource_id": {
+        "type": "string",
+        "description": "Filter to events acting on this specific resource id. Omit to match any resource."
+      },
+      "resource_type": {
+        "type": "string",
+        "description": "Filter to events acting on this resource type. Omit to match any resource type."
+      },
+      "start_time": {
+        "type": "string",
+        "description": "Inclusive lower bound on occur_time. Omit for no lower bound.",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: iam-nodeagent
+  labels:
+    app: iam-nodeagent
+spec:
+  selector:
+    matchLabels:
+      app: iam-nodeagent
+  template:
+    metadata:
+      labels:
+        app: iam-nodeagent
+        app.kubernetes.io/name: iam-nodeagent
+    spec:
+      # Owns the socket file the Node Agent creates in the hostPath volume
+      # below, at the GID client pods add to their own securityContext
+      # (design doc 6.4).
+      securityContext:
+        fsGroup: {{ .Values.socketGID }}
+      containers:
+        - name: iam-nodeagent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Root only to bind in the root-owned hostPath directory; the primary
+          # group makes the socket file group-owned by socketGID, and no
+          # capability is kept.
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: {{ .Values.socketGID }}
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            # Required by cmd/iam-nodeagent: the iam-authz gRPC address it
+            # falls back to on an L1 cache miss.
+            - name: IAM_NODEAGENT_BACKEND_ADDR
+              value: {{ required "backendAddr is required: the Node Agent exits at startup without it" .Values.backendAddr | quote }}
+            # Inside the hostPath mount, where clients look for it
+            # (their IAM_NODEAGENT_SOCKET_PATH is socketDir/authz.sock).
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" .Values.socketDir | quote }}
+            {{- with .Values.backendTLS.secretName }}
+            # mTLS to the Platform's IAM Authz through the Traefik workload
+            # entryPoint (workload clusters only; see values.yaml).
+            - name: IAM_NODEAGENT_BACKEND_TLS_CERT_FILE
+              value: /etc/minerva/backend-tls/tls.crt
+            - name: IAM_NODEAGENT_BACKEND_TLS_KEY_FILE
+              value: /etc/minerva/backend-tls/tls.key
+            - name: IAM_NODEAGENT_BACKEND_TLS_CA_FILE
+              value: /etc/minerva/backend-tls/ca.crt
+            - name: IAM_NODEAGENT_BACKEND_TLS_SERVER_NAME
+              value: {{ required "backendTLS.serverName is required with backendTLS.secretName: it is the name on the entryPoint certificate" $.Values.backendTLS.serverName | quote }}
+            {{- end }}
+          ports:
+            # /metrics listener (IAM_NODEAGENT_METRICS_ADDR default :8085).
+            # Declared so Prometheus's Pod discovery can find it; never a
+            # hostPort (design doc 6.4).
+            - name: metrics
+              containerPort: 8085
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            # Read-write: this is the producer that creates the UDS
+            # listener socket file here. Client pods (other control-plane
+            # services) mount the same hostPath read-only instead.
+            - name: authz-socket-dir
+              mountPath: {{ .Values.socketDir }}
+            {{- if .Values.backendTLS.secretName }}
+            - name: backend-tls
+              mountPath: /etc/minerva/backend-tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ .Values.socketDir }}
+            # Kubernetes creates the directory on the node if it doesn't
+            # already exist, since the Node Agent (not an operator) owns
+            # its lifecycle.
+            type: DirectoryOrCreate
+        {{- if .Values.backendTLS.secretName }}
+        - name: backend-tls
+          secret:
+            secretName: {{ .Values.backendTLS.secretName | quote }}
+        {{- end }}

@@ -1,0 +1,94 @@
+# Kind: no LoadBalancer implementation, so the Service is ClusterIP and the web
+# entryPoint is reached through a port-forward / extraPortMappings. The tenant
+# entryPoints keep the production port layout (443/80).
+traefik:
+  service:
+    spec:
+      type: ClusterIP
+  ports:
+    workload:
+      # Production terminates TLS on this entryPoint; the dev stack reaches it over plaintext
+      # NodePorts (30802 and friends), with mTLS only on the two routers that set tls.options.
+      http:
+        tls:
+          enabled: false
+  # Edge spans go to the otel-collector release (monitoring), so a trace starts at Traefik.
+  tracing:
+    otlp:
+      enabled: true
+      grpc:
+        enabled: true
+        endpoint: otel-collector.monitoring.svc.cluster.local:4317
+        insecure: true
+# Kind has no TLS in front of web; the dev stack reaches it over a port-forward.
+webTLS:
+  terminatedUpstream: true
+networkPolicy:
+  # Services that dial the internal entryPoint (platform RPCs, ADR-0096).
+  internalFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: project}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: organization}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: notification}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: storage}}
+    # backup-replicator's Job lists the audit archives (deploy/infra/vultr/wire/offcluster.sh).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: paas-storage}}
+      podSelector: {matchLabels: {app: backup-replicator}}
+    # Execution platform: orchestrator/webhook, the admin services, registry-admin.
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: paas-system}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: application}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: build}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: config}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: release}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: registry}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: workloadobs}}
+    # Database Service: database-admin (ServiceOperatorService, quota, usage).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: database}}
+    # Workspace Service: workspace-admin (ServiceOperatorService).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: workspace}}
+    # KV Service: kv-admin (ServiceOperatorService, quota).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kv}}
+    # Metering Service: metering-admin (usage sources, platform RPCs).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: metering}}
+    # AI Service: ai-admin (ServiceOperatorService, platform RPCs).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai}}
+    # PubSub Service: pubsub-admin (ServiceOperatorService, quota).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: pubsub}}
+    # Secret Service: secret-admin (ServiceOperatorService, platform RPCs).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: secret}}
+    # Routing Service: routing-admin (ServiceOperatorService, platform RPCs).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: routing}}
+    # Function Service: function-admin (ServiceOperatorService, platform RPCs).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: function}}
+    # Manifest Service: manifest-admin (the Project lookup behind template publishing, ADR-0179).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: manifest}}
+    # MCP adapter: the Operator listener calls IamPlatformAdminService here (ADR-0036).
+    # The pod also serves tenants; every call here still needs an Operator's token.
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mcp-adapter}}
+      podSelector: {matchLabels: {app: mcp-adapter}}
+    # Alertmanager bridge (ADR-0135 Decision 10): SendNotification as a platform-automation
+    # ServiceAccount. Pod-scoped: the rest of the monitoring namespace has no business here.
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      podSelector: {matchLabels: {app: alertmanager-bridge}}
+  # The prometheus release (Flagger's metrics) lives in the monitoring namespace.
+  metricsFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+# The browser reaches the Storage Service's public S3 endpoint (storage-admin.yaml
+# publicS3Endpoint) through the :8000 port-forward. The production router is bound to
+# s3.minerva.example, so this adds the local Host; the middlewares and the service come
+# from dynamic/storage-s3-ingress-routers.yml (same provider). No ForwardAuth: S3
+# requests are SigV4-signed (ADR-0101). Guarded by console_csp_test.go.
+extraDynamicConfig:
+  storage-s3-kind.yml: |
+    http:
+      routers:
+        storage-s3-kind:
+          rule: "Host(`s3.localtest.me`)"
+          entryPoints:
+            - web
+          service: storage-s3
+          middlewares:
+            - minerva-strip-forwarded-principal-headers
+            - minerva-storage-s3-ratelimit
+            - minerva-storage-s3-headers

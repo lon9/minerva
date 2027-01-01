@@ -1,0 +1,35 @@
+# ADR-0084: only a Build started by a verified Git push is released
+# automatically, and that is decided by the `paas.dev/trigger: webhook`
+# annotation. Only application-webhook (after checking the push signature) may
+# set it, so a tenant with Build write access cannot get a Build auto-released.
+# The check runs only when the annotation is being set or changed: other writers
+# (build-controller stamping `paas.dev/auto-release`) leave it untouched.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: restrict-build-trigger
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["paas.dev"]
+        apiVersions: ["v1beta1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["builds"]
+  variables:
+    - name: newTrigger
+      expression: "has(object.metadata.annotations) && 'paas.dev/trigger' in object.metadata.annotations ? object.metadata.annotations['paas.dev/trigger'] : ''"
+    - name: oldTrigger
+      expression: "request.operation == 'UPDATE' && oldObject != null && has(oldObject.metadata.annotations) && 'paas.dev/trigger' in oldObject.metadata.annotations ? oldObject.metadata.annotations['paas.dev/trigger'] : ''"
+  validations:
+    - expression: "variables.newTrigger != 'webhook' || variables.oldTrigger == 'webhook' || request.userInfo.username == '{{ include "workload-rbac.platformUser" (dict "root" . "name" "application-webhook" "namespace" .Values.namespace) }}'"
+      message: "annotation paas.dev/trigger=webhook may only be set by the application-webhook service account (ADR-0084)"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: restrict-build-trigger
+spec:
+  policyName: restrict-build-trigger
+  validationActions: [Deny]

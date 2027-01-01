@@ -1,0 +1,32 @@
+{
+  "name": "metering_platform_admin_get_organization_usage",
+  "description": "Returns one Organization's usage totals per meter over a time window, plus a per-Project breakdown of the same totals. Totals are summed across services and clusters. A meter with no complete day in the window has no quantity (not zero), and incomplete_hours says how many hours were missing, so a low figure may be incomplete. The window is capped at 400 days. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "end_time": {
+        "type": "string",
+        "description": "Window end (exclusive); rounded up to a UTC day boundary. The window may span at most 400 days.",
+        "format": "date-time"
+      },
+      "meters": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Meter names to total; omit for every meter (see ListMeters)."
+      },
+      "organization_id": {
+        "type": "string",
+        "description": "Id of the Organization to total."
+      },
+      "start_time": {
+        "type": "string",
+        "description": "Window start (inclusive); rounded down to a UTC day boundary.",
+        "format": "date-time"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

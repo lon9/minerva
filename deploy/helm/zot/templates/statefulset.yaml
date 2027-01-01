@@ -1,0 +1,22 @@
+{{- if gt (int .Values.replicas) 1 }}
+# More than one replica: zot shards repositories over cluster.members by a
+# hash of the repository path, so each instance needs a stable DNS name
+# (zot-<n>.zot-headless). State is the same emptyDir as the single replica;
+# nothing here is per-Pod durable.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: zot
+spec:
+  replicas: {{ int .Values.replicas }}
+  serviceName: zot-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zot
+  template:
+    {{- include "zot.podTemplate" . | nindent 4 }}
+{{- end }}

@@ -1,0 +1,249 @@
+# promtool test rules deploy/helm/prometheus/rules/platform-health-alerts.test.yml
+# (docker: run promtool from the prom/prometheus image with --entrypoint promtool).
+rule_files:
+  - platform-health-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # 10 requests/s, 2/s of them 502: 20%, over the floor.
+      - series: 'traefik_service_requests_total{service="iam-admin-login@file",protocol="http",code="200"}'
+        values: '0+480x40'
+      - series: 'traefik_service_requests_total{service="iam-admin-login@file",protocol="http",code="502"}'
+        values: '0+120x40'
+      # A tenant router with the same error rate is not the platform's alert.
+      - series: 'traefik_service_requests_total{service="env-1-app-x@kubernetescrd",protocol="http",code="200"}'
+        values: '0+480x40'
+      - series: 'traefik_service_requests_total{service="env-1-app-x@kubernetescrd",protocol="http",code="500"}'
+        values: '0+120x40'
+      - series: 'rpc_server_call_duration_seconds_count{job="iam-authz",rpc_response_status_code="UNKNOWN"}'
+        values: '0+6x40'
+      - series: 'rpc_server_call_duration_seconds_count{job="iam-authz",rpc_response_status_code="PERMISSION_DENIED"}'
+        values: '0+600x40'
+      - series: 'minerva_audit_client_queue_length{job="iam-admin"}'
+        values: '3x40'
+      - series: 'minerva_audit_client_queue_length{job="project-admin"}'
+        values: '0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3 0 3'
+      - series: 'minerva_notification_client_queue_length{job="iam-admin"}'
+        values: '0x40'
+      - series: 'minerva_eventbus_consumer_pending{consumer="c1",stream="S",job="iam-admin"}'
+        values: '5x40'
+      - series: 'minerva_eventbus_consumer_last_ack_timestamp_seconds{consumer="c1",stream="S",job="iam-admin"}'
+        values: '0x40'
+      - series: 'minerva_eventbus_consumer_pending{consumer="idle",stream="S",job="iam-admin"}'
+        values: '0x40'
+      - series: 'minerva_eventbus_consumer_last_ack_timestamp_seconds{consumer="idle",stream="S",job="iam-admin"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PlatformServer5xxRate
+        exp_alerts:
+          - exp_labels: {severity: critical, service: "iam-admin-login@file"}
+            exp_annotations:
+              summary: "iam-admin-login@file answers more than 5% of requests with 5xx"
+              description: "Traefik reports 20% 5xx on iam-admin-login@file over 5 minutes. For iam-admin-login this includes Hydra being unreachable."
+      - eval_time: 30m
+        alertname: IamServerErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, job: iam-authz}
+            exp_annotations:
+              summary: "iam-authz is returning server errors"
+              description: "iam-authz has returned 100m server-side gRPC errors per second for 10 minutes."
+      # Never empty for 15 minutes fires; a queue that empties between samples does not.
+      - eval_time: 20m
+        alertname: AuditEventsNotDraining
+        exp_alerts:
+          - exp_labels: {severity: critical, job: iam-admin}
+            exp_annotations:
+              summary: "iam-admin has not delivered audit events for 15 minutes"
+              description: "The audit client queue of iam-admin has not been empty for 15 minutes (3 waiting). Check audit-writer and the ingest route."
+      - eval_time: 20m
+        alertname: NotificationEventsNotDraining
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: EventbusConsumerStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, consumer: c1, stream: S, job: iam-admin}
+            exp_annotations:
+              summary: "Consumer c1 of S has stalled"
+              description: "c1 has 5 message(s) waiting and has not acknowledged one for 15 minutes. Check iam-admin."
+  # OPS-11: a FAILED deletion task fires after 5 minutes; a healthy deletion (0) does not.
+  - interval: 1m
+    input_series:
+      - series: 'minerva_project_deletion_failed_tasks{job="project-admin"}'
+        values: '0x5 2x30'
+      - series: 'minerva_project_deletion_oldest_in_progress_seconds{job="project-admin"}'
+        values: '0x5 18000x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ProjectDeletionTaskFailed
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ProjectDeletionTaskSlow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ProjectDeletionTaskFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, job: project-admin}
+            exp_annotations:
+              summary: "A Project deletion is stuck on 2 failed task(s)"
+              description: "2 deletion task(s) are FAILED and will not be retried. Run `minerva-operator projects deletions list`, then `projects deletions get <project-id>` to find the service, and retry or skip it (docs/guides/RUNBOOK.md, \"Project deletion does not progress\")."
+      - eval_time: 20m
+        alertname: ProjectDeletionTaskSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: project-admin}
+            exp_annotations:
+              summary: "A Project deletion task has been IN_PROGRESS for over 4 hours"
+              description: "The oldest deletion task has answered IN_PROGRESS for 5h 0m 0s. It is failed at 6 hours. Run `minerva-operator projects deletions list` to find the service."
+  # PXV-03: a Build log that cannot be archived fires after 15 minutes; a recovered one clears.
+  - interval: 1m
+    input_series:
+      - series: 'paas_build_log_archive_failing{job="build-controller"}'
+        values: '0x2 3x25 0x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BuildLogArchiveFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: BuildLogArchiveFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: build-controller}
+            exp_annotations:
+              summary: "3 Build log(s) cannot be archived"
+              description: "3 finished Build(s) have a LogsArchived=False condition and the controller keeps retrying. Their logs are lost once the Pods are cleaned up. Check the log bucket and the Storage Service, then `kubectl get builds -A -o json | jq '.items[] | select(.status.conditions[]? | .type==\"LogsArchived\" and .status==\"False\") | .metadata.name'`."
+      - eval_time: 36m
+        alertname: BuildLogArchiveFailing
+        exp_alerts: []
+  # OPS-03 / OPS-04: backup freshness. The etcd snapshot stopped at t=0 (hourly job, so 3h of
+  # silence fires); the replicator's last success moves with the clock (healthy); a replicator
+  # whose last success is 27h old fires.
+  - interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="kube-system",cronjob="etcd-snapshot"}'
+        values: '0x400'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="paas-storage",cronjob="backup-replicator"}'
+        values: '0+60x1700'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="paas-storage",cronjob="backup-replicator-2"}'
+        values: '0x1700'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: EtcdSnapshotStale
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: EtcdSnapshotStale
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: kube-system, cronjob: etcd-snapshot}
+            exp_annotations:
+              summary: "No etcd snapshot has been uploaded for 4h 0m 0s"
+              description: "The etcd-snapshot CronJob in kube-system last succeeded 4h 0m 0s ago; it runs hourly (ADR-0137 etcd RPO 1h). Check `kubectl -n kube-system get jobs -l app=etcd-snapshot` and the off-cluster destination."
+      - eval_time: 24h
+        alertname: BackupReplicationStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupReplicationStale
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: paas-storage, cronjob: backup-replicator-2}
+            exp_annotations:
+              summary: "Backups have not been replicated off-cluster for 1d 3h 0m 0s"
+              description: "The backup-replicator-2 CronJob in paas-storage last succeeded 1d 3h 0m 0s ago; it runs daily (ADR-0137). The off-cluster copy is falling behind: check the job's logs and the destination."
+
+  # Platform Postgres backups (OPS-04): a stale base backup and a failing WAL archive.
+  - interval: 1m
+    input_series:
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{job="platform-postgres",namespace="postgres",pod="postgres-1"}'
+        values: '1x2400'
+      - series: 'cnpg_pg_stat_archiver_last_archived_time{job="platform-postgres",namespace="postgres",pod="postgres-1"}'
+        values: '0x60 3600x120'
+      - series: 'cnpg_pg_stat_archiver_last_failed_time{job="platform-postgres",namespace="postgres",pod="postgres-1"}'
+        values: '0x120 7200x60'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: PlatformPostgresBackupStale
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: PlatformPostgresBackupStale
+        exp_alerts:
+          - exp_labels: {severity: critical, job: platform-postgres, namespace: postgres, pod: postgres-1}
+            exp_annotations:
+              summary: "The Platform Postgres base backup is 1d 12h 59m 59s old"
+              description: "The last successful base backup of postgres-1 in postgres finished 1d 12h 59m 59s ago; it runs daily (ADR-0137). Check `kubectl -n postgres get backups` and the object store."
+      # Archived at 3600s (minute 61), failed at 7200s (minute 121): the last attempt failed. Not yet 15 minutes at 125m.
+      - eval_time: 125m
+        alertname: PlatformPostgresWALArchiveFailing
+        exp_alerts: []
+      - eval_time: 140m
+        alertname: PlatformPostgresWALArchiveFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: platform-postgres, namespace: postgres, pod: postgres-1}
+            exp_annotations:
+              summary: "Platform Postgres cannot archive WAL"
+              description: "The last WAL archive attempt of postgres-1 in postgres failed after the last success. Point-in-time recovery is losing coverage: check the archiver logs and the object store."
+  # REL-015: one lost message fires, although the counter went from 0 to 1 only once; a consumer
+  # that lost nothing stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'minerva_eventbus_consumer_delivery_exhausted_total{consumer="lost",stream="S",job="iam-admin"}'
+        values: '0x5 1x30'
+      - series: 'minerva_eventbus_consumer_delivery_exhausted_total{consumer="fine",stream="S",job="iam-admin"}'
+        values: '0x35'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EventbusDeliveryExhausted
+        exp_alerts:
+          - exp_labels: {severity: warning, consumer: lost, stream: S, job: iam-admin}
+            exp_annotations:
+              summary: "Consumer lost of S gave up on a message"
+              description: "lost failed every delivery of a message and will not receive it again. Check the handler errors in iam-admin, then have the event republished."
+  # The exporter reports 0 while no base backup exists: that is "none", not "20,000 days old".
+  - interval: 1m
+    input_series:
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{job="platform-postgres",namespace="postgres",pod="postgres-1"}'
+        values: '0x2400'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{job="platform-postgres",namespace="postgres",pod="postgres-2"}'
+        values: '0x2400'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PlatformPostgresBackupMissing
+        exp_alerts: []
+      - eval_time: 38h
+        alertname: PlatformPostgresBackupStale
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: PlatformPostgresBackupMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: platform-postgres, namespace: postgres}
+            exp_annotations:
+              summary: "The Platform Postgres in postgres has no base backup"
+              description: "No base backup has completed for an hour, so the archived WAL cannot be restored from. A failed first backup is not retried before the next daily run: check `kubectl -n postgres get backups`, fix the cause, and create a `Backup` by hand."
+  # Clients queue in PgBouncer: the oldest has waited longer than a short burst explains.
+  - interval: 1m
+    input_series:
+      - series: 'cnpg_pgbouncer_pools_maxwait{job="platform-postgres-pooler",namespace="postgres",pod="pooler-1",database="hydra",user="hydra"}'
+        values: '0x10 30x30'
+      - series: 'cnpg_pgbouncer_pools_maxwait{job="platform-postgres-pooler",namespace="postgres",pod="pooler-1",database="iam",user="iam"}'
+        values: '0x10 6 0x30'
+      # The clients time out after 20 seconds and queue again: every other sample is low.
+      - series: 'cnpg_pgbouncer_pools_maxwait{job="platform-postgres-pooler",namespace="postgres",pod="pooler-1",database="project",user="project"}'
+        values: '0x30 18 1 18 1 18 1 18 1 18 1 18 1'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PlatformPostgresPoolerWaiting
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PlatformPostgresPoolerWaiting
+        exp_alerts:
+          - exp_labels: {severity: critical, job: platform-postgres-pooler, namespace: postgres, pod: pooler-1, database: hydra}
+            exp_annotations:
+              summary: "Connections to the hydra database are waiting in pooler-1"
+              description: "The oldest waited 30s for a server connection: every connection of the pool is taken. Requests of the service that owns hydra are timing out. Compare the clients' connection limits with `pooler.defaultPoolSize` (deploy/helm/postgres), and look for a node that just stopped."
+      - eval_time: 38m
+        alertname: PlatformPostgresPoolerWaiting
+        exp_alerts:
+          - exp_labels: {severity: critical, job: platform-postgres-pooler, namespace: postgres, pod: pooler-1, database: hydra}
+            exp_annotations:
+              summary: "Connections to the hydra database are waiting in pooler-1"
+              description: "The oldest waited 30s for a server connection: every connection of the pool is taken. Requests of the service that owns hydra are timing out. Compare the clients' connection limits with `pooler.defaultPoolSize` (deploy/helm/postgres), and look for a node that just stopped."
+          - exp_labels: {severity: critical, job: platform-postgres-pooler, namespace: postgres, pod: pooler-1, database: project}
+            exp_annotations:
+              summary: "Connections to the project database are waiting in pooler-1"
+              description: "The oldest waited 18s for a server connection: every connection of the pool is taken. Requests of the service that owns project are timing out. Compare the clients' connection limits with `pooler.defaultPoolSize` (deploy/helm/postgres), and look for a node that just stopped."

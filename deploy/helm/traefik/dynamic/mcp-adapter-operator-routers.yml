@@ -1,0 +1,44 @@
+# Traefik dynamic configuration (file provider) for the MCP Adapter's
+# Operator listener (ADR-0036): a deliberately *separate* file from
+# mcp-adapter-routers.yml so this Tenant+Operator-tool surface never shares
+# that file's public "web" entryPoint even by accident - the same pattern
+# platform-admin-routers.yml uses for IamPlatformAdminService (ADR-0022).
+# Load this file only on Traefik static config's internal-only entryPoint
+# (e.g. "internal", bound to a loopback/VPN-only interface, never the public
+# listener "web" is bound to) - never add "web" to entryPoints below, and
+# never merge this router into mcp-adapter-routers.yml
+# (mcp_adapter_operator_routers_test.go's
+# TestMCPAdapterOperatorRouters_PublicFileNeverReferencesOperatorListenerPort
+# guards the latter).
+#
+# Unlike platform-admin-routers.yml, this router carries no
+# minerva-forwardauth-chain middleware: cmd/mcp-adapter's Operator listener
+# is its own OAuth 2.1 Resource Server exactly like its Tenant listener
+# (ADR-0034 Decision 4 - see mcp-adapter-routers.yml's file-level comment),
+# not a ForwardAuth-fronted Connect/gRPC service. It verifies the Bearer
+# token itself and returns the MCP-spec-mandated 401 + WWW-Authenticate
+# response on failure; this router's only job is TLS termination and
+# reverse-proxying, and its only real protection is that "internal" is
+# unreachable from outside the deployment's internal network/VPN (ADR-0022's
+# network-boundary pattern, applied here to Tenant+Operator MCP tools rather
+# than to IamPlatformAdminService directly).
+
+http:
+  routers:
+    mcp-adapter-operator-api:
+      # Not a catch-all: other services share this entryPoint, and a misaddressed call must get a
+      # 404, not the adapter's 403. MCP is served at "/" (MCP_ADAPTER_OPERATOR_SELF_URL).
+      rule: "Path(`/`) || PathPrefix(`/.well-known/oauth-protected-resource`)"
+      # Below every other router here: by default the longer rule wins, and Host-only routers share
+      # this entryPoint (usage-source-routers.yml).
+      priority: 1
+      entryPoints:
+        - internal
+      service: mcp-adapter-operator
+      # No middlewares: see the file-level comment above.
+
+  services:
+    mcp-adapter-operator:
+      loadBalancer:
+        servers:
+          - url: "http://mcp-adapter.mcp-adapter.svc.cluster.local:8444"

@@ -1,0 +1,96 @@
+{{- if .Values.alertmanager.enabled }}
+{{- $am := .Values.alertmanager }}
+{{- $secret := required "alertmanager.receiver.webhookSecret.name is required when alertmanager.enabled (the Secret that holds the webhook URL)" $am.receiver.webhookSecret.name }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  labels:
+    app: alertmanager
+spec:
+  # One instance: silences and the notification log are local to it, and two would each send.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/alertmanager-config.yaml") . | sha256sum }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: alertmanager
+          image: "{{ $am.image.repository }}:{{ $am.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+          resources:
+            {{- toYaml $am.resources | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $am.service.port }}
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager/alertmanager.yml
+              subPath: alertmanager.yml
+              readOnly: true
+            - name: webhook
+              mountPath: /etc/alertmanager/webhook
+              readOnly: true
+            {{- if $am.heartbeat.externalSecret.name }}
+            - name: heartbeat-url
+              mountPath: /etc/alertmanager/heartbeat
+              readOnly: true
+            {{- end }}
+            {{- if $am.bridge.enabled }}
+            - name: bridge-token
+              mountPath: /etc/alertmanager/bridge
+              readOnly: true
+            {{- end }}
+            - name: data
+              mountPath: /alertmanager
+      volumes:
+        - name: config
+          configMap:
+            name: alertmanager-config
+        - name: webhook
+          secret:
+            secretName: {{ $secret }}
+        {{- if $am.heartbeat.externalSecret.name }}
+        - name: heartbeat-url
+          secret:
+            secretName: {{ $am.heartbeat.externalSecret.name }}
+        {{- end }}
+        {{- if $am.bridge.enabled }}
+        - name: bridge-token
+          secret:
+            secretName: {{ $am.bridge.tokenSecret.name }}
+        {{- end }}
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $am.service.name }}
+  labels:
+    app: alertmanager
+spec:
+  selector:
+    app: alertmanager
+  ports:
+    - name: http
+      port: {{ $am.service.port }}
+      targetPort: {{ $am.service.port }}
+{{- end }}

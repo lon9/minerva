@@ -1,0 +1,57 @@
+# Name of the cluster this etcd belongs to; the first path segment in the bucket.
+clusterName: ""
+
+# The off-cluster destination (ADR-0137 Decision 1). Enable object lock on the bucket with a
+# default retention at least as long as `retention` so a stolen key cannot delete history.
+destination:
+  endpointURL: ""
+  # The bucket's region, e.g. ap-northeast-1. AWS refuses a request signed for another one, and without
+  # it requests are signed for us-east-1. Most other S3 servers do not care: leave it empty.
+  region: ""
+  bucket: ""
+  # An existing Secret created out of band (never through values) with the keys
+  #   ACCESS_KEY_ID, ACCESS_SECRET_KEY  the S3 static key (no STS: IAM and Hydra need Postgres)
+  #   ENCRYPTION_KEY                    the passphrase the snapshot is encrypted with; keep a copy
+  #                                     outside the cluster, a snapshot cannot be read without it
+  credentialsSecret: ""
+
+# ADR-0137: etcd RPO is 1 hour.
+schedule: "0 * * * *"
+# Snapshots older than this are deleted after each upload (7 days in ADR-0137).
+retention: 7d
+
+etcd:
+  # kubeadm and k3s serve etcd on the node's loopback, hence hostNetwork.
+  endpoint: https://127.0.0.1:2379
+  # etcd's certificates: a directory on the node, mounted read-only, and the names in it. These are
+  # kubeadm's; deploy/examples/platform/etcd-snapshot.yaml has k3s's.
+  pki:
+    hostPath: /etc/kubernetes/pki/etcd
+    ca: ca.crt
+    cert: server.crt
+    key: server.key
+  image:
+    repository: registry.k8s.io/etcd
+    # Keep in step with the cluster's etcd; etcdctl must not be older than the server.
+    tag: 3.7.5-0
+
+uploader:
+  image:
+    repository: docker.io/rclone/rclone
+    tag: 1.76.1
+
+# kubeadm labels a control-plane node with an empty value, k3s with "true".
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
+
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 256Mi}
+
+successfulJobsHistoryLimit: 1
+failedJobsHistoryLimit: 3

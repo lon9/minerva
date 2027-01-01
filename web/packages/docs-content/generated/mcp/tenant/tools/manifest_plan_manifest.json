@@ -1,0 +1,44 @@
+{
+  "name": "manifest_plan_manifest",
+  "description": "Reports what applying a declarative manifest (or a registered template) to project_id would do, without changing anything: one entry per resource with its action, the services the Project has not enabled, and the Secret versions that are missing. Returns plan_hash, which manifest_apply_manifest requires. The manifest is multi-document YAML; see the manifest reference for the kinds. For the IAM kinds (ServiceAccount, Role, RoleBinding, WorkloadIdentityBinding) the warnings list the access that applying would give: show them to the user. With a template, also returns the expanded manifest.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment": {
+        "type": "string",
+        "description": "Optional Environment name that overrides metadata.environment in every document."
+      },
+      "manifest": {
+        "type": "string",
+        "description": "Multi-document YAML manifest, at most 256 KiB and 100 resources. Give this or template."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project to apply to. The manifest may not name another one."
+      },
+      "template": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "description": "Registered template to apply instead of a manifest."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

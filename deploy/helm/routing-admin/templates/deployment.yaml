@@ -1,0 +1,217 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $a := .Values.audit -}}
+{{- $n := .Values.notification -}}
+{{- $k := .Values.kubeClusters -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $mount := "/etc/minerva/kubeconfigs" -}}
+{{- /* ADR-0147: one token per workload cluster, each with its own audience; "default" is this cluster. */ -}}
+{{- $tokenClusters := list -}}
+{{- if and $k.tokenAudiencePrefix $k.tokenClusterIDs -}}
+{{- $tokenClusters = without ($k.tokenClusterIDs | uniq | sortAlpha) "default" -}}
+{{- end -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "config.databaseURLSecretRef.name" $c.databaseURLSecretRef.name "config.databaseURLSecretRef.key" $c.databaseURLSecretRef.key "config.iamPlatformAdminAddr" $c.iamPlatformAdminAddr "config.projectAddr" $c.projectAddr "config.appsBaseDomain" $c.appsBaseDomain "config.dnsResolvers" $c.dnsResolvers "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "routing-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $k.tokenClusterIDs -}}
+{{- include "routing-admin.requireNonEmpty" (dict "name" "kubeClusters.secretName (kubeClusters.tokenClusterIDs is set)" "value" $k.secretName) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: routing-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: routing-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: routing-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.httpPort }}"
+      labels:
+        app: routing-admin
+    spec:
+      serviceAccountName: routing-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: routing-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: routing-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: routing-admin
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: ROUTING_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: ROUTING_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: ROUTING_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: ROUTING_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.httpPort) | quote }}
+            - name: ROUTING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.serviceOperatorPort) | quote }}
+            - name: ROUTING_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $c.databaseURLSecretRef.name | quote }}
+                  key: {{ $c.databaseURLSecretRef.key | quote }}
+            - name: ROUTING_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $c.iamPlatformAdminAddr | quote }}
+            - name: ROUTING_ADMIN_PROJECT_ADDR
+              value: {{ $c.projectAddr | quote }}
+            - name: PLATFORM_APPS_BASE_DOMAIN
+              value: {{ $c.appsBaseDomain | quote }}
+            - name: ROUTING_DNS_RESOLVERS
+              value: {{ join "," $c.dnsResolvers | quote }}
+            {{- if $c.reservedDomains }}
+            - name: ROUTING_RESERVED_DOMAINS
+              value: {{ join "," $c.reservedDomains | quote }}
+            {{- end }}
+            {{- if $c.issuerAllowedCAA }}
+            - name: ROUTING_ISSUER_ALLOWED_CAA
+              value: {{ $c.issuerAllowedCAA | quote }}
+            {{- end }}
+            {{- if $c.verifyInterval }}
+            - name: ROUTING_ADMIN_VERIFY_INTERVAL
+              value: {{ $c.verifyInterval | quote }}
+            {{- end }}
+            {{- if $c.syncInterval }}
+            - name: ROUTING_ADMIN_SYNC_INTERVAL
+              value: {{ $c.syncInterval | quote }}
+            {{- end }}
+            {{- if $c.sweepInterval }}
+            - name: ROUTING_ADMIN_SWEEP_INTERVAL
+              value: {{ $c.sweepInterval | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: ROUTING_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | int | quote }}
+            {{- end }}
+            {{- if .Values.config.projectPlatformAdminAddr }}
+            - name: ROUTING_ADMIN_PROJECT_PLATFORM_ADMIN_ADDR
+              value: {{ .Values.config.projectPlatformAdminAddr | quote }}
+            {{- end }}
+            - name: ROUTING_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: ROUTING_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: ROUTING_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: ROUTING_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: ROUTING_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: ROUTING_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: ROUTING_ADMIN_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: ROUTING_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $k.secretName }}
+            - name: PLATFORM_KUBE_CLUSTERS_DIR
+              value: {{ $mount | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if $k.secretName }}
+            - name: kubeconfigs
+              mountPath: {{ $mount }}
+              readOnly: true
+            {{- if $tokenClusters }}
+            - name: workload-token
+              mountPath: /var/run/secrets/minerva-workload
+              readOnly: true
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- if $k.secretName }}
+        - name: kubeconfigs
+          secret:
+            secretName: {{ $k.secretName | quote }}
+        {{- if $tokenClusters }}
+        - name: workload-token
+          projected:
+            sources:
+              {{- range $id := $tokenClusters }}
+              - serviceAccountToken:
+                  audience: {{ printf "%s-%s" $k.tokenAudiencePrefix $id | quote }}
+                  expirationSeconds: {{ $k.tokenExpirationSeconds }}
+                  path: {{ printf "%s/token" $id | quote }}
+              {{- end }}
+        {{- end }}
+        {{- end }}

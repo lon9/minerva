@@ -1,0 +1,35 @@
+[
+  {
+    "name": "outsiders-and-members-swapped",
+    "what": "members get NOT_FOUND and outsiders learn that the id exists",
+    "edits": [
+      {
+        "file": "services/ai/connect_server.go",
+        "old": "!s.seesScope(ctx",
+        "new": "s.seesScope(ctx"
+      }
+    ]
+  },
+  {
+    "name": "asks-for-the-wrong-permission",
+    "what": "a reader without the write permission gets NOT_FOUND",
+    "edits": [
+      {
+        "file": "services/ai/connect_server.go",
+        "old": "\"ai\", scopeID, PermissionCredentialsRead)",
+        "new": "\"ai\", scopeID, PermissionCredentialsWrite)"
+      }
+    ]
+  },
+  {
+    "name": "failure-reveals",
+    "what": "if the role cannot be read, the caller counts as a member",
+    "edits": [
+      {
+        "file": "services/ai/connect_server.go",
+        "old": "return err == nil && role != \"\"",
+        "new": "return err != nil || role != \"\""
+      }
+    ]
+  }
+]

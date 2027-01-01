@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package paas.application.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/application/v1;applicationv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0176. A Volume is persistent storage that belongs to an Environment. It is backed by a Volume
+// CRD in the Environment's Namespace (which converges to a PVC) and is served by the same process
+// as Application (application-admin). With access_mode READ_WRITE_ONCE it can be mounted only by
+// Applications and Jobs. READ_WRITE_MANY can be created only when the platform has RWX enabled,
+// and can also be shared with Workspaces. No backups are provided. For database use,
+// use DatabaseService. Every RPC takes project_id and environment_id, and authorization is decided by project_id.
+
+service VolumeService {
+  rpc CreateVolume(CreateVolumeRequest) returns (Volume) {
+    option (paas.mcp.v1.tool) = { description: "Creates a persistent Volume in the Environment identified by environment_id under project_id and returns it with its newly assigned volume_id. name must be unique among the Volumes of the Environment (ALREADY_EXISTS otherwise). By default (access_mode READ_WRITE_ONCE) a Volume is a single-writer disk: it can be mounted by one Application (which then runs exactly one replica and cannot use canary or blue/green rollouts) or by Jobs that never overlap. With access_mode READ_WRITE_MANY it is a shared filesystem that several Workspaces and one Application (which may then run several replicas, if it mounts no READ_WRITE_ONCE Volume) can use at the same time; this needs the platform to have RWX enabled (FAILED_PRECONDITION otherwise, and it cannot be changed later). Changes are visible to the other mounts within tens of milliseconds, but file locks (flock, fcntl) do NOT work across Workspaces or replicas, so do not rely on them (use atomic rename or one writer per file); never use a shared Volume to run a database. It survives stopping the Application and is deleted only by DeleteVolume or when the Environment is deleted; there is NO backup, so do not keep the only copy of important data on it, and do not use it to run a database (use DatabaseService). size_gb is at most 10 per Volume and 50 per Environment. The Volume shows status PENDING until a Pod first uses it; that is normal. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetVolume(GetVolumeRequest) returns (Volume) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Volume identified by volume_id in the given Environment. status.phase PENDING with reason WaitingForFirstConsumer means no Pod has used it yet and is not an error; FAILED means provisioning failed. used_by lists the Applications and Jobs that mount it." };
+  }
+  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Volumes in the given Environment, paginated via page_size/page_token. Set name to return only the Volume with that name." };
+  }
+  rpc UpdateVolume(UpdateVolumeRequest) returns (Volume) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: displayName, sizeGb or deletionProtection (paths are lowerCamelCase). sizeGb can only grow (INVALID_ARGUMENT when smaller) and only works when the platform's StorageClass allows expansion (otherwise the Volume keeps its size and status.reason says ResizeFailed); the Environment's total stays at most 50 GiB. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Volume. An update without it is refused (INVALID_ARGUMENT); if the Volume changed since that read it fails with ABORTED, so read it again and retry." };
+  }
+  rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "volume_id", description: "Permanently deletes the Volume identified by volume_id and ALL data on it. This cannot be undone and there is no backup; the caller must re-confirm the volume_id. Fails with FAILED_PRECONDITION while deletion_protection is true (turn it off with UpdateVolume first) or while an Application or Job still mounts the Volume (remove the mount first)." };
+  }
+}
+
+message Volume {
+  string volume_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  // Name unique within the Environment (DNS-1035 label, up to 40 characters). It cannot be changed after creation.
+  string name = 4 [(paas.api.v1.immutable) = true];
+  string display_name = 5 [(paas.mcp.v1.field) = { description: "Human-readable name, 1-128 characters." }];
+  // GiB. It can only be increased.
+  int32 size_gb = 6 [(paas.mcp.v1.field) = { description: "Capacity in GiB, 1-10. Can only be increased." }];
+  bool deletion_protection = 7 [(paas.mcp.v1.field) = { description: "While true DeleteVolume is refused. Defaults to true on creation." }];
+  // Capacity the PVC has actually reached. Smaller than size_gb while expanding.
+  int32 capacity_gb = 8;
+  // Derived from the Volume's conditions. PENDING/WaitingForFirstConsumer is normal until a Pod uses it.
+  paas.common.v1.ResourceStatus status = 9;
+  // IDs of the Applications and Jobs that mount this Volume.
+  repeated string used_by = 10;
+  google.protobuf.Timestamp create_time = 11;
+  // Opaque version. Required by UpdateVolume.
+  string etag = 12;
+  // Cannot be changed after creation.
+  VolumeAccessMode access_mode = 13 [(paas.api.v1.immutable) = true, (paas.mcp.v1.field) = { description: "READ_WRITE_ONCE (default) or READ_WRITE_MANY. Cannot be changed after creation." }];
+  // The Task that owns the Volume (ADR-0157, ADR-0176): it is deleted when the Task expires or is closed. Empty for a Volume no Task owns. Output only.
+  string task_id = 14;
+}
+
+// VolumeAccessMode is how many mounts may write at once (ADR-0176).
+enum VolumeAccessMode {
+  VOLUME_ACCESS_MODE_UNSPECIFIED = 0;
+  // Written by one Application, or by Jobs that do not overlap.
+  VOLUME_ACCESS_MODE_READ_WRITE_ONCE = 1;
+  // Written by multiple Workspaces and one Application at the same time. Can be created only when the platform has RWX enabled.
+  VOLUME_ACCESS_MODE_READ_WRITE_MANY = 2;
+}
+
+message CreateVolumeRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to create the Volume in.", required: true }];
+  string name = 3 [(paas.mcp.v1.field) = { description: "Unique name of the Volume in the Environment: a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. Cannot be changed later." }];
+  string display_name = 4 [(paas.mcp.v1.field) = { description: "Human-readable name, 1-128 characters; defaults to name." }];
+  int32 size_gb = 5 [(paas.mcp.v1.field) = { description: "Capacity in GiB, 1-10.", required: true }];
+  // Unset means protected, so the data is not lost by an accidental delete.
+  optional bool deletion_protection = 6 [(paas.mcp.v1.field) = { description: "Defaults to true: DeleteVolume is refused until it is turned off with UpdateVolume." }];
+  VolumeAccessMode access_mode = 7 [(paas.mcp.v1.field) = { description: "READ_WRITE_ONCE (default): one Application or non-overlapping Jobs. READ_WRITE_MANY: shared by several Workspaces and one Application; file locks do not work across Workspaces, and it fails with FAILED_PRECONDITION when the platform has not enabled RWX. Cannot be changed later." }];
+  string task_id = 8 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that will own the Volume. The Volume and its data are permanently deleted when the Task expires or is closed, unless deletion_protection is on (then the Task stays open and reports why). Needs the permission to delete Volumes too. Ownership cannot be changed later." }];
+}
+
+message GetVolumeRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Volume lives in.", required: true }];
+  string volume_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Volume to fetch." }];
+}
+
+message ListVolumesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose Volumes to list.", required: true }];
+  int32 page_size = 3 [(paas.mcp.v1.field) = { description: "Maximum number of Volumes to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 4 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 5 [(paas.mcp.v1.field) = { description: "Return only the Volume with this name; omit to list all." }];
+}
+
+message ListVolumesResponse {
+  repeated Volume volumes = 1;
+  string next_page_token = 2;
+}
+
+message UpdateVolumeRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Volume lives in.", required: true }];
+  string volume_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Volume to update." }];
+  Volume resource = 4 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 5 [(paas.mcp.v1.field) = { description: "Paths of the fields to change, e.g. \"sizeGb,deletionProtection\" (lowerCamelCase). Updatable: displayName, sizeGb, deletionProtection. Fields not listed are kept." }];
+}
+
+message DeleteVolumeRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Volume lives in.", required: true }];
+  string volume_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Volume to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteVolumeResponse {}
+
+// VolumeMount mounts one Volume of the same Environment into the container of an Application or Job.
+message VolumeMount {
+  string volume_id = 1 [(paas.mcp.v1.field) = { description: "Id of a Volume in the same Environment." }];
+  string mount_path = 2 [(paas.mcp.v1.field) = { description: "Absolute path inside the container, at most 128 characters, no \"..\" or \"//\". Not /, /proc, /sys, /dev, /etc, /var/run or anything below them. Each mount_path is used once per Application or Job." }];
+}

@@ -1,0 +1,26 @@
+{
+  "name": "routing_platform_admin_list_all_custom_domains",
+  "description": "Lists custom domains across every Project, optionally filtered by hostname, project_id and state, paginated via page_size/page_token. The tenant routing tools only see one Project. Read-only. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "hostname": {
+        "type": "string"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

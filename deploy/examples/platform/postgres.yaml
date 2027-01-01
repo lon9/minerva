@@ -1,0 +1,27 @@
+# Platform Postgres, redundant and backed up (OPS-01). Pass with -f after the chart's values.
+# Differences from the chart defaults: the backup is on (default off), storage and the image
+# are set (they have no default), and the connection limit is raised for the services' pools.
+imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+storage:
+  size: 200Gi
+  storageClassName: REPLACE_ME   # a replicated or local-SSD class
+instances: 3                      # same as the default: a primary and two replicas
+podAntiAffinity: required         # never two instances on one node; needs 3 nodes
+postgresql:
+  parameters:
+    max_connections: "300"
+    # Bound a transaction left open by a crashed client (INV-12).
+    idle_in_transaction_session_timeout: "60s"
+# Bound a stuck query of a service (INV-12); a long migration or bulk job must SET a larger value
+# itself. Never in the parameters above: there it cancels the base backups too.
+statementTimeout: 60s
+backup:
+  enabled: true
+  # Key: an existing Secret (ACCESS_KEY_ID, ACCESS_SECRET_KEY) for a bucket OUTSIDE this
+  # cluster (OPS-03). Never the Storage Service's own SeaweedFS: it is restored after Postgres.
+  endpointURL: https://s3.backup.minerva.example
+  region: ""   # the bucket's; AWS needs it
+  bucket: minerva-postgres-backups
+  credentialsSecret: postgres-backup-credentials
+  schedule: "0 0 3 * * *"
+  retentionPolicy: 14d

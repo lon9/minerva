@@ -1,0 +1,30 @@
+{
+  "name": "pub_sub_list_topics",
+  "description": "Lists the Project's Topics, paginated via page_size/page_token. Set name to return only the Topic with that name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Optional: only the Topic with exactly this name (names are unique within the Project)."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Topics to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose Topics to list."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

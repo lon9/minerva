@@ -1,0 +1,10 @@
+{
+  "name": "iam_platform_admin_list_registered_services",
+  "description": "Lists every registered service that has a service_name, with its operator_endpoint and lifecycle declaration (enablement, depends_on, handles_project_deletion). It takes no parameters and is not paginated because the registry is small. Read-only. Also callable by a trusted system service, which uses it to check dependencies before enabling or disabling a service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

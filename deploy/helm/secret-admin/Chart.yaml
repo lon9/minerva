@@ -1,0 +1,9 @@
+apiVersion: v2
+name: secret-admin
+description: >-
+  secret-admin (Secret Service, ADR-0153) for the Platform cluster: the tenant SecretService
+  and the internal-only ServiceOperatorService. It owns the `secret` Postgres database and
+  never calls the Kubernetes API.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

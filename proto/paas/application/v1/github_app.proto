@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package paas.application.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/application/v1;applicationv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0121 Phase 2. Links a GitHub App installation to one Project and lists the repositories
+// accessible from that installation. The GitHubInstallation CRD (no secret values) in Application
+// Service's management Namespace is the source of truth for the link. One installation is linked
+// to only one Project. If the linked Project is scheduled for deletion, linking to another Project
+// moves it. If the GitHub App is not configured in this deployment, every RPC returns
+// FAILED_PRECONDITION. Authorization is application.gitcredentials.read / write on project_id.
+
+service GitHubAppService {
+  rpc GetGitHubInstallUrl(GetGitHubInstallUrlRequest) returns (GetGitHubInstallUrlResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the GitHub URL where a user installs the platform's GitHub App for the Project identified by project_id. The URL carries a signed state valid for 10 minutes. After installing, GitHub redirects the browser back with installation_id, code and state; hand those (installation_id as github_installation_id) to CompleteGitHubInstallation as the same principal." };
+  }
+  rpc CompleteGitHubInstallation(CompleteGitHubInstallationRequest) returns (GitHubInstallation) {
+    option (paas.mcp.v1.tool) = { description: "Links the GitHub App installation GitHub redirected back with to the Project. The caller must be the principal that requested the URL. The platform verifies, through the user's own OAuth code, that this user really has access to the installation; an installation already linked to another Project is refused with ALREADY_EXISTS, unless that Project is deletion reserved: then the link moves here, and restoring that Project does not bring it back." };
+  }
+  rpc ListGitHubInstallations(ListGitHubInstallationsRequest) returns (ListGitHubInstallationsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the GitHub App installations linked to the Project." };
+  }
+  rpc DeleteGitHubInstallation(DeleteGitHubInstallationRequest) returns (DeleteGitHubInstallationResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "github_installation_id", description: "Unlinks the GitHub App installation from the Project. Fails with FAILED_PRECONDITION while a GITHUB_APP Git credential still uses it. The installation itself stays on GitHub; uninstall the App there to revoke access. The caller must re-confirm the github_installation_id." };
+  }
+  rpc ListGitHubRepositories(ListGitHubRepositoriesRequest) returns (ListGitHubRepositoriesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the repositories the linked installation can reach, to choose one for a GITHUB_APP Git credential. Fails with FAILED_PRECONDITION when the installation is suspended or was uninstalled." };
+  }
+}
+
+enum GitHubInstallationState {
+  GIT_HUB_INSTALLATION_STATE_UNSPECIFIED = 0;
+  GIT_HUB_INSTALLATION_STATE_ACTIVE = 1;
+  GIT_HUB_INSTALLATION_STATE_SUSPENDED = 2;
+  GIT_HUB_INSTALLATION_STATE_DELETED = 3;
+}
+
+message GitHubInstallation {
+  int64 github_installation_id = 1;
+  string project_id = 2;
+  string account_login = 3;
+  // "User" or "Organization".
+  string account_type = 4;
+  // "all" or "selected".
+  string repository_selection = 5;
+  GitHubInstallationState state = 6;
+  google.protobuf.Timestamp create_time = 7;
+}
+
+message GetGitHubInstallUrlRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to link the installation to.", required: true }];
+}
+
+message GetGitHubInstallUrlResponse {
+  string install_url = 1;
+}
+
+message CompleteGitHubInstallationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project the state was issued for.", required: true }];
+  int64 github_installation_id = 2 [(paas.mcp.v1.field) = { description: "installation_id query parameter of GitHub's redirect." }];
+  string code = 3 [debug_redact = true, (paas.mcp.v1.field) = { description: "code query parameter of GitHub's redirect (single use)." }];
+  string state = 4 [debug_redact = true, (paas.mcp.v1.field) = { description: "state query parameter of GitHub's redirect, unchanged." }];
+}
+
+message ListGitHubInstallationsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+}
+
+message ListGitHubInstallationsResponse {
+  repeated GitHubInstallation installations = 1;
+}
+
+message DeleteGitHubInstallationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+  int64 github_installation_id = 2 [(paas.mcp.v1.field) = { description: "Installation to unlink. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteGitHubInstallationResponse {}
+
+message ListGitHubRepositoriesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+  int64 github_installation_id = 2 [(paas.mcp.v1.field) = { description: "A linked installation." }];
+}
+
+message GitHubRepository {
+  int64 repository_id = 1;
+  string full_name = 2;
+  bool private = 3;
+}
+
+message ListGitHubRepositoriesResponse {
+  repeated GitHubRepository repositories = 1;
+}

@@ -1,0 +1,99 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: githubinstallations.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: GitHubInstallation
+    listKind: GitHubInstallationList
+    plural: githubinstallations
+    singular: githubinstallation
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          GitHubInstallation links a GitHub App installation to a Project. It lives in
+          Application Service's own Namespace, outside every tenant Namespace.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              GitHubInstallationSpec links one GitHub App installation to one Project. It
+              holds no secret.
+            properties:
+              accountLogin:
+                description: AccountLogin and AccountType describe the GitHub account
+                  the App is installed on.
+                minLength: 1
+                type: string
+              accountType:
+                enum:
+                - User
+                - Organization
+                type: string
+              createdBy:
+                description: CreatedBy is the principal who linked the installation.
+                minLength: 1
+                type: string
+              installationID:
+                format: int64
+                minimum: 1
+                type: integer
+              projectID:
+                minLength: 1
+                type: string
+              repositorySelection:
+                description: RepositorySelection is "all" or "selected", as GitHub
+                  reports it.
+                enum:
+                - all
+                - selected
+                type: string
+            required:
+            - accountLogin
+            - accountType
+            - createdBy
+            - installationID
+            - projectID
+            - repositorySelection
+            type: object
+          status:
+            description: GitHubInstallationStatus is the mirrored state.
+            properties:
+              state:
+                description: |-
+                  GitHubInstallationState mirrors what GitHub last told us about an installation.
+                  It is a correction for display and early rejection, never the basis of access:
+                  every token is minted against GitHub, which has the final say.
+                enum:
+                - Active
+                - Suspended
+                - Deleted
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true

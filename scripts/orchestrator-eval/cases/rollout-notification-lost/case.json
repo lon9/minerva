@@ -1,0 +1,8 @@
+{
+  "fix": "ca5844f38",
+  "test": [
+    "./services/orchestrator",
+    "-run",
+    "RolloutIsNotified|rolloutIsNotified|readyIsNotified|TestApplicationReconciler|TestFunctionReconciler"
+  ]
+}

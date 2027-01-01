@@ -1,0 +1,10 @@
+apiVersion: v2
+name: registry-admin
+description: >-
+  registry-admin (Container Registry token endpoint, RegistryService and
+  ServiceOperatorService) for the Platform cluster. It signs the short-lived
+  bearer tokens zot verifies, and it is the only component that talks to zot's
+  Registry v2 API. zot itself is not part of this chart.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

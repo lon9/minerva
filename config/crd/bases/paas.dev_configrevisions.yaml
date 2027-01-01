@@ -1,0 +1,189 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: configrevisions.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: ConfigRevision
+    listKind: ConfigRevisionList
+    plural: configrevisions
+    singular: configrevision
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: ConfigRevision is an immutable version of an Environment's config.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ConfigRevisionSpec is one immutable version of an Environment-scoped config
+              (ADR-0078). An update is a new revision; a Release pins one by name through
+              its configRef, so a Rollback restores the configuration too.
+            properties:
+              configName:
+                description: ConfigName groups the revisions of one config.
+                minLength: 1
+                type: string
+              data:
+                additionalProperties:
+                  type: string
+                description: Data holds the non-secret values.
+                type: object
+              databaseRefs:
+                description: DatabaseRefs expose Database credentials by reference
+                  (see DatabaseRef).
+                items:
+                  description: |-
+                    DatabaseRef exposes one credential of a Database in the ConfigRevision's own
+                    Environment as the environment variable Name. The value is never copied: the
+                    Pod reads it from the Database's Secret through secretKeyRef, so it stays out
+                    of the CRD, the API and the control plane's storage (ADR-0117).
+                  properties:
+                    databaseID:
+                      description: DatabaseID is the id of a Database in the same
+                        Environment.
+                      minLength: 1
+                      type: string
+                    key:
+                      description: |-
+                        DatabaseCredentialKey names one value of a Database's connection credentials a
+                        ConfigRevision can expose as an environment variable.
+                      enum:
+                      - uri
+                      - host
+                      - port
+                      - dbname
+                      - user
+                      - password
+                      - ca.crt
+                      type: string
+                    name:
+                      description: Name is the environment variable the value is exposed
+                        as.
+                      minLength: 1
+                      type: string
+                  required:
+                  - databaseID
+                  - key
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              kvRefs:
+                description: KVRefs expose KVStore connection values by reference
+                  (see KVRef).
+                items:
+                  description: |-
+                    KVRef exposes one value of a KVStore in the ConfigRevision's own Environment as the
+                    environment variable Name. As with DatabaseRef the value is never copied: the Pod reads it
+                    from the KVStore's connection Secret through secretKeyRef, so it stays out of the CRD, the
+                    API and the control plane's storage.
+                  properties:
+                    key:
+                      description: |-
+                        KVCredentialKey names one value of a KVStore's connection Secret a ConfigRevision can expose
+                        as an environment variable. The names are the keys of that Secret (pkg/kvsecret).
+                      enum:
+                      - uri
+                      - host
+                      - port
+                      - password
+                      - ca.crt
+                      type: string
+                    kvID:
+                      description: KVID is the id of a KVStore in the same Environment.
+                      minLength: 1
+                      type: string
+                    name:
+                      description: Name is the environment variable the value is exposed
+                        as.
+                      minLength: 1
+                      type: string
+                  required:
+                  - key
+                  - kvID
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              revision:
+                description: Revision increases monotonically per config; the server
+                  assigns it.
+                format: int32
+                minimum: 1
+                type: integer
+              secretName:
+                description: |-
+                  SecretName names the immutable K8s Secret holding the values SecretRefs
+                  resolved to. The values themselves never appear in the CRD.
+                type: string
+              secretRefs:
+                description: SecretRefs expose Secret Service secrets (see SecretRef).
+                items:
+                  description: |-
+                    SecretRef exposes one version of a Secret Service secret of the same Project as the
+                    environment variable Name (ADR-0153). The value is read once, when the revision is created
+                    and with the creator's own permission, and copied into the K8s Secret SecretName.
+                  properties:
+                    name:
+                      description: Name is the environment variable the value is exposed
+                        as.
+                      minLength: 1
+                      type: string
+                    secret:
+                      description: Secret is the name of the secret.
+                      minLength: 1
+                      type: string
+                    version:
+                      description: Version is the version number; "latest" cannot
+                        be referenced.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                  required:
+                  - name
+                  - secret
+                  - version
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - configName
+            - revision
+            type: object
+            x-kubernetes-validations:
+            - message: spec is immutable
+              rule: self == oldSelf
+            - message: secretName is required when secretRefs is set
+              rule: '!has(self.secretRefs) || size(self.secretRefs) == 0 || has(self.secretName)'
+        type: object
+    served: true
+    storage: true

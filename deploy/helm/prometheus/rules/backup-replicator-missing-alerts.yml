@@ -1,0 +1,17 @@
+# ADR-0137. The backup-replicator chart is installed by hand, so "not installed" has to be an alert:
+# the staleness rule in platform-health-alerts.yml has no series to read then, nor before the first
+# success. Loaded only where backupJobAlerts says this cluster runs the job.
+groups:
+  - name: backup-replicator-missing
+    rules:
+      - alert: BackupReplicationMissing
+        expr: >-
+          absent(kube_cronjob_created{cronjob=~"backup-replicator.*"})
+          or (time() - kube_cronjob_created{cronjob=~"backup-replicator.*"} > 26 * 3600
+              unless on(namespace, cronjob) kube_cronjob_status_last_successful_time{cronjob=~"backup-replicator.*"})
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backups are not being replicated off-cluster"
+          description: "The backup-replicator CronJob is not installed, or has never succeeded (ADR-0137). Install deploy/helm/backup-replicator and check its jobs. If this cluster is meant to have none, set the Prometheus chart's backupJobAlerts accordingly."

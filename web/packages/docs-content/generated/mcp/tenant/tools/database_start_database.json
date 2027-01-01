@@ -1,0 +1,20 @@
+{
+  "name": "database_start_database",
+  "description": "Resumes a stopped Database. It is READY again once its instances are up.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

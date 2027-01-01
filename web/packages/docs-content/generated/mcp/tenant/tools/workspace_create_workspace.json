@@ -1,0 +1,112 @@
+{
+  "name": "workspace_create_workspace",
+  "description": "Creates a workspace: an isolated, disposable Linux container in the Environment in which you can run commands (ExecCommand) and read and write files (WriteFile, ReadFile). Use it to try things out before deploying. Returns immediately; wait for status.phase AVAILABLE with wait_for_resource. It has NO network at all, DNS included, unless network is WORKSPACE_NETWORK_INTERNET or application_access names Applications of the Environment whose ports it may reach; each needs an extra permission and cannot be changed later. Volumes (ReadWriteMany, same Environment) can be shown in it with volumes, which needs another extra permission. It is deleted, with its files, when ttl_seconds runs out. image must be one that ListWorkspaceImages reports. Fails with ALREADY_EXISTS if name is taken in the Environment and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_access": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "application": {
+              "type": "string",
+              "description": "Name of an Application of the same Environment that is AVAILABLE."
+            },
+            "ports": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "TCP ports of the Application to open, 1 to 4. Each must be the container.port of its active Release."
+            }
+          },
+          "required": [
+            "application",
+            "ports"
+          ]
+        },
+        "description": "Optional: Applications of the Environment (a relay, Postgres, Redis, ...) whose TCP ports the workspace may reach, at most 4, each by its name. Nothing else in the Environment is reachable. Needs the permission workspace.workspaces.useApplication and cannot be changed later; it can be combined with network INTERNET (both permissions are needed). Whatever the Application can reach is a way out for the workspace's data."
+      },
+      "display_name": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to run the workspace in."
+      },
+      "image": {
+        "type": "string",
+        "description": "Image to run, as ListWorkspaceImages reports."
+      },
+      "name": {
+        "type": "string",
+        "description": "Name, unique in the Environment: lower-case letters, digits and hyphens, at most 40 characters."
+      },
+      "network": {
+        "type": "string",
+        "description": "Optional: defaults to WORKSPACE_NETWORK_NONE. INTERNET needs the permission workspace.workspaces.useInternet.",
+        "enum": [
+          "WORKSPACE_NETWORK_UNSPECIFIED",
+          "WORKSPACE_NETWORK_NONE",
+          "WORKSPACE_NETWORK_INTERNET"
+        ]
+      },
+      "plan": {
+        "type": "string",
+        "description": "Optional: defaults to WORKSPACE_PLAN_SMALL.",
+        "enum": [
+          "WORKSPACE_PLAN_UNSPECIFIED",
+          "WORKSPACE_PLAN_SMALL",
+          "WORKSPACE_PLAN_MEDIUM",
+          "WORKSPACE_PLAN_LARGE"
+        ]
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Optional: id of an open Task of this Project that this workspace works for; refused (FAILED_PRECONDITION) otherwise. It only names the Volume directory (tasks/\u003ctask_id\u003e); it does not make the Task own the workspace. Without it the directory is workspaces/\u003cworkspace_id\u003e. Only with volumes."
+      },
+      "ttl_seconds": {
+        "type": "integer",
+        "description": "Optional: seconds until the workspace is deleted, 60 to 86400 (24 hours). Defaults to 3600."
+      },
+      "volumes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "mount_path": {
+              "type": "string",
+              "description": "Absolute path in the workspace where this workspace's own writable directory of the Volume appears, for example /repo. Not under /proc, /sys, /dev, /etc or /var/run."
+            },
+            "shared_mount_path": {
+              "type": "string",
+              "description": "Optional: absolute path where the Volume's shared/ directory appears, read-only, for example /objects."
+            },
+            "volume_id": {
+              "type": "string",
+              "description": "Id of a ReadWriteMany Volume in the same Environment."
+            }
+          },
+          "required": [
+            "volume_id",
+            "mount_path"
+          ]
+        },
+        "description": "Optional: ReadWriteMany Volumes of the Environment to show in the workspace, at most 2. Needs the permission workspace.workspaces.mountVolume and cannot be changed later. Each workspace gets its own directory of the Volume, so file locks do NOT work between workspaces: do not run two workspaces on the same task_id."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "name",
+      "image"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,20 @@
+{{- if .Values.networkPolicy.prometheusNamespace }}
+# /metrics names Projects and how long they built, and asks nobody who they are. The controller serves nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: build-controller
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: build-controller
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.prometheusNamespace | quote }}
+      ports:
+        - port: metrics
+{{- end }}

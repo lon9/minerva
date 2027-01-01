@@ -1,0 +1,129 @@
+{{- $c := .Values.config -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $j := .Values.jwt -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "valkey.addr" .Values.valkey.addr "jwt.jwksURL" $j.jwksURL "jwt.issuer" $j.issuer "jwt.audience" $j.audience -}}
+{{- include "iam-authz.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iam-authz
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: iam-authz
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: iam-authz
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: iam-authz
+        app.kubernetes.io/name: iam-authz
+    spec:
+      serviceAccountName: iam-authz
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: iam-authz
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: iam-authz
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+      # The preStop wait and the drain must fit before SIGKILL; the default 30s does not hold them.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: iam-authz
+          image: "{{ include "iam-authz.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "iam-authz.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: grpc
+              containerPort: {{ .Values.listen.grpcPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: IAM_AUTHZ_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: IAM_AUTHZ_GRPC_ADDR
+              value: {{ printf ":%d" (int .Values.listen.grpcPort) | quote }}
+            - name: IAM_AUTHZ_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: IAM_AUTHZ_VALKEY_ADDR
+              value: {{ .Values.valkey.addr | quote }}
+            {{- with .Values.valkey.username }}
+            - name: IAM_AUTHZ_VALKEY_USERNAME
+              value: {{ . | quote }}
+            - name: IAM_AUTHZ_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "valkey.passwordSecretName is required with valkey.username" $.Values.valkey.passwordSecretName | quote }}
+                  key: password
+            {{- end }}
+            - name: IAM_AUTHZ_JWKS_URL
+              value: {{ $j.jwksURL | quote }}
+            - name: IAM_AUTHZ_JWT_ISSUER
+              value: {{ $j.issuer | quote }}
+            - name: IAM_AUTHZ_JWT_AUDIENCE
+              value: {{ $j.audience | quote }}
+            {{- if ne (toString $c.mcpRateLimitPerMinute) "" }}
+            - name: IAM_AUTHZ_MCP_RATE_LIMIT_PER_MINUTE
+              value: {{ $c.mcpRateLimitPerMinute | quote }}
+            {{- end }}
+            {{- if ne (toString $c.mcpRateLimitPerHour) "" }}
+            - name: IAM_AUTHZ_MCP_RATE_LIMIT_PER_HOUR
+              value: {{ $c.mcpRateLimitPerHour | quote }}
+            {{- end }}
+            {{- if ne (toString $c.mcpUserRateLimitPerMinute) "" }}
+            - name: IAM_AUTHZ_MCP_USER_RATE_LIMIT_PER_MINUTE
+              value: {{ $c.mcpUserRateLimitPerMinute | quote }}
+            {{- end }}
+            {{- if ne (toString $c.mcpUserRateLimitPerHour) "" }}
+            - name: IAM_AUTHZ_MCP_USER_RATE_LIMIT_PER_HOUR
+              value: {{ $c.mcpUserRateLimitPerHour | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: IAM_AUTHZ_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | quote }}
+            {{- end }}
+            {{- if $c.valkeyPipelineMultiplex }}
+            - name: IAM_AUTHZ_VALKEY_PIPELINE_MULTIPLEX
+              value: {{ $c.valkeyPipelineMultiplex | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}

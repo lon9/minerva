@@ -1,0 +1,299 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: jobs.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: Job
+    listKind: JobList
+    plural: jobs
+    singular: job
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: Job is a run-to-completion workload in one Environment Namespace.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              JobSpec defines a run-to-completion workload: run by hand with RunJob, on a
+              cron schedule, or both (ADR-0085). Unlike a Release it is mutable, except for name.
+            properties:
+              activeDeadlineSeconds:
+                default: 3600
+                description: ActiveDeadlineSeconds bounds one run, at most six hours.
+                format: int32
+                maximum: 21600
+                minimum: 1
+                type: integer
+              backoffLimit:
+                description: BackoffLimit is how many times a failed Pod is retried
+                  within one run.
+                format: int32
+                maximum: 6
+                minimum: 0
+                type: integer
+              buildRef:
+                description: BuildRef names the Build whose image runs, resolved like
+                  a Release's.
+                minLength: 1
+                type: string
+              concurrencyPolicy:
+                default: Forbid
+                description: |-
+                  JobConcurrencyPolicy is what a scheduled Job does when the previous run is
+                  still going. Replace is deliberately not offered (ADR-0085).
+                enum:
+                - Forbid
+                - Allow
+                type: string
+              configRef:
+                description: ConfigRef optionally names a ConfigRevision in the same
+                  Namespace (ADR-0078).
+                type: string
+              container:
+                description: |-
+                  JobContainerSpec is how a Job's container is started. Unlike a Release's it
+                  has no port or probes: a Job runs to completion and is never routed to.
+                properties:
+                  args:
+                    items:
+                      maxLength: 4096
+                      type: string
+                    maxItems: 64
+                    type: array
+                  command:
+                    description: |-
+                      Command and Args are copied into every CronJob, batch Job and Pod, so they
+                      are bounded to keep those objects well under etcd's size limit.
+                    items:
+                      maxLength: 4096
+                      type: string
+                    maxItems: 64
+                    type: array
+                  env:
+                    description: Env holds literal, non-secret variables; secrets
+                      go through configRef.
+                    items:
+                      description: |-
+                        EnvVar is a literal, non-secret environment variable. Secrets go through
+                        ConfigRevision (ADR-0078), never here.
+                      properties:
+                        name:
+                          minLength: 1
+                          type: string
+                        value:
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                type: object
+              displayName:
+                maxLength: 128
+                minLength: 1
+                type: string
+              name:
+                description: |-
+                  Name identifies the Job within its Environment (ADR-0130): a DNS-1035 label of at most 40
+                  characters. It cannot be changed after creation.
+                maxLength: 40
+                minLength: 1
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                type: string
+              resources:
+                description: ResourceSpec are the per-replica CPU/memory requests
+                  and limits.
+                properties:
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: ResourceList is a set of (resource name, quantity)
+                      pairs.
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: ResourceList is a set of (resource name, quantity)
+                      pairs.
+                    type: object
+                type: object
+              schedule:
+                description: |-
+                  Schedule is a five-field cron expression evaluated in UTC; empty means the
+                  Job only runs when RunJob is called. Descriptors (@hourly), a seconds field
+                  and TZ= prefixes are not accepted, so the shortest interval is one minute.
+                pattern: ^[0-9*/,A-Za-z?-]+( [0-9*/,A-Za-z?-]+){4}$
+                type: string
+              startingDeadlineSeconds:
+                default: 60
+                description: |-
+                  StartingDeadlineSeconds is how late a scheduled run may still start. It is
+                  always a finite value (spike item 13).
+                format: int32
+                minimum: 1
+                type: integer
+              volumes:
+                description: |-
+                  Volumes are mounted into the container (ADR-0176). A ReadWriteOnce Volume has one holder,
+                  so a scheduled run never overlaps the previous one, and a manual run that would overlap
+                  another run of a Job using the same Volume is refused by the Application Service.
+                items:
+                  description: |-
+                    VolumeMount mounts a Volume of the same Environment into the Application's container
+                    (ADR-0176).
+                  properties:
+                    accessMode:
+                      description: |-
+                        AccessMode is the Volume's, copied by the application service: the rules of an Application
+                        cannot read the Volume. It never changes, as the Volume's does not. Empty counts as
+                        ReadWriteOnce (ADR-0191).
+                      enum:
+                      - ReadWriteOnce
+                      - ReadWriteMany
+                      type: string
+                    mountPath:
+                      description: MountPath is where the Volume appears in the container.
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    volumeRef:
+                      description: VolumeRef names the Volume in the same Namespace.
+                      minLength: 1
+                      type: string
+                  required:
+                  - mountPath
+                  - volumeRef
+                  type: object
+                  x-kubernetes-validations:
+                  - message: mountPath must be an absolute path without .. or //
+                    rule: self.mountPath.startsWith('/') && !self.mountPath.contains('..')
+                      && !self.mountPath.contains('//')
+                  - message: mountPath must not be /, /proc, /sys, /dev, /etc, /var/run
+                      or below them
+                    rule: '![''/'', ''/proc'', ''/sys'', ''/dev'', ''/etc'', ''/var/run''].exists(p,
+                      self.mountPath == p || self.mountPath.startsWith(p + ''/''))'
+                maxItems: 8
+                type: array
+                x-kubernetes-list-map-keys:
+                - volumeRef
+                x-kubernetes-list-type: map
+                x-kubernetes-validations:
+                - message: each mountPath is used once
+                  rule: self.all(a, self.exists_one(b, b.mountPath == a.mountPath))
+            required:
+            - buildRef
+            - displayName
+            - name
+            type: object
+            x-kubernetes-validations:
+            - message: name is immutable
+              rule: self.name == oldSelf.name
+            - message: a Job with a Volume cannot allow concurrent runs
+              rule: '!has(self.volumes) || size(self.volumes) == 0 || !has(self.concurrencyPolicy)
+                || self.concurrencyPolicy != ''Allow'''
+          status:
+            description: JobStatus is the observed state of a Job, written by the
+              Orchestrator.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              lastScheduleTime:
+                format: date-time
+                type: string
+              lastSuccessTime:
+                format: date-time
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

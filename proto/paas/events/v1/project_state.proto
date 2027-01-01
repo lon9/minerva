@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package paas.events.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/events/v1;eventsv1";
+
+import "google/protobuf/timestamp.proto";
+
+// ProjectStateChanged is published by Project Service to NATS JetStream
+// (ADR-0090) on subject paas.project.state.<project_id> whenever a Project's
+// lifecycle state changes. The stream keeps only the latest message per
+// subject, so replaying it yields every Project's current state.
+message ProjectStateChanged {
+  string project_id = 1;
+  ProjectLifecycleState state = 2;
+  // state_version increases by one on every transition of the Project.
+  // Consumers ignore an event whose version is not greater than the one they
+  // already hold, which makes duplicate and out-of-order delivery harmless.
+  int64 state_version = 3;
+  google.protobuf.Timestamp occur_time = 4;
+}
+
+enum ProjectLifecycleState {
+  PROJECT_LIFECYCLE_STATE_UNSPECIFIED = 0;
+  PROJECT_LIFECYCLE_STATE_ACTIVE = 1;
+  PROJECT_LIFECYCLE_STATE_DELETE_REQUESTED = 2;
+  PROJECT_LIFECYCLE_STATE_DELETING = 3;
+  PROJECT_LIFECYCLE_STATE_DELETED = 4;
+}

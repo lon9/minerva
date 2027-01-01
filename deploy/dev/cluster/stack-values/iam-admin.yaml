@@ -1,0 +1,76 @@
+image:
+  repository: ghcr.io/minerva/iam-admin
+  tag: 0.1.0
+replicas: 1
+database:
+  urlSecretRef: {name: iam-database, key: url}
+valkey:
+  addr: valkey.valkey.svc.cluster.local:6379
+  username: iam
+  passwordSecretName: valkey-user-iam
+hydra:
+  adminURL: http://hydra-admin.hydra.svc.cluster.local:4445
+  # Placeholder until Phase 2 creates IAM Admin's ServiceAccount (needs an Operator login).
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: iam-admin-hydra-client, key: secret}
+  publicURL: http://hydra-public.hydra.svc.cluster.local:4444
+  # The CLI's device flow sends the browser to Hydra through the port-forward on 4444.
+  browserURL: http://localhost:4444
+# Browser-facing base: Traefik's web entryPoint reached through a port-forward on 8000.
+# What the CLIs dial from the host (port-forwards on 8000 / 8001); served by /iam/device/config.
+gateway:
+  endpoint: localhost:8000
+  operatorEndpoint: localhost:8001
+login:
+  redirectURL: http://localhost:8000/iam/login/callback
+  secretEncryptionKeyRef: dev1=env:IAM_ADMIN_MASTER_KEY
+# The Console's public client, registered in Hydra on every boot.
+clients:
+  webConsole:
+    clientID: web-console
+    redirectURLs: [http://localhost:8000/auth/callback]
+    postLogoutRedirectURLs: [http://localhost:8000/login]
+  cli:
+    clientID: minerva-cli
+secretEnv:
+  - name: IAM_ADMIN_MASTER_KEY
+    secretRef: {name: iam-admin-master-key, key: key}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+# Audit events go to audit-writer's ingest listener (the trusted ServiceAccount carries the ingest audience).
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+# Project lifecycle and service-enablement events (ADR-0090/0100); without them an
+# enabled OPT_IN service stays "not enabled" in every authz check.
+nats:
+  url: nats://nats.nats.svc.cluster.local:4222
+  replicas: 1
+# WorkloadIdentityBinding RPCs and the projected-token exchange (ADR-0063/0067): project-admin's
+# and application-admin's internal listeners via Traefik's internal entryPoint, and the Hydra
+# jwt-bearer client bootstrap.sh registers with the secret stack.sh generates.
+applicationPlatformAddr: traefik-internal.traefik.svc.cluster.local:8001
+# VerifyFunctionOwnership before binding a Function's workload identity; needs the line above.
+functionPlatformAddr: traefik-internal.traefik.svc.cluster.local:8001
+workloadIdentity:
+  projectPlatformAddr: traefik-internal.traefik.svc.cluster.local:8001
+  clientID: workload-identity-exchanger
+  clientSecretRef: {name: workload-identity-exchanger, key: secret}
+  # Hydra's own urls.self.public is the browser-facing localhost (hydra.yaml), which is the
+  # aud its jwt-bearer grant demands; hydra.publicURL above is the in-cluster name.
+  audience: http://localhost:4444/oauth2/token
+  # Audience of the Pod tokens the nodes' credential provider presents to registry-admin
+  # (credential-provider.sh DEV_PULL_AUDIENCE); must differ from the exchange audience.
+  pullAudience: minerva-registry-pull
+
+networkPolicy:
+  traefikNamespace: traefik
+  hydraNamespace: hydra
+  prometheusNamespace: monitoring
+# The dev clusters' jwks_url is the plain-HTTP k8s-oidc-proxy (deploy/dev/cluster/k8s-oidc-proxy.yaml).
+clusterJWKS:
+  allowHTTP: true
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

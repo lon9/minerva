@@ -1,0 +1,69 @@
+# Item 6: caches on a 300Mi tmpfs (a: no retention, b: keep only the most recently pulled tag per repo). Rendered by hand-written script, see 06-capacity.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: zot-small-config, namespace: registry}
+data:
+  a.json: |
+    {"distSpecVersion": "1.1.0", "storage": {"rootDirectory": "/var/lib/zot", "gc": true, "gcDelay": "1m", "gcInterval": "1m"}, "http": {"address": "0.0.0.0", "port": "5000", "compat": ["docker2s2"]}, "log": {"level": "debug"}, "extensions": {"sync": {"registries": [{"urls": ["http://zot-up.registry.svc:5000"], "onDemand": true, "tlsVerify": false, "maxRetries": 1, "retryDelay": "1s", "content": [{"prefix": "**"}]}]}}}
+  b.json: |
+    {"distSpecVersion": "1.1.0", "storage": {"rootDirectory": "/var/lib/zot", "gc": true, "gcDelay": "1m", "gcInterval": "1m", "retention": {"dryRun": false, "delay": "1m", "policies": [{"repositories": ["**"], "deleteReferrers": false, "deleteUntagged": true, "keepTags": [{"patterns": [".*"], "pulledWithin": "1m"}]}]}}, "http": {"address": "0.0.0.0", "port": "5000", "compat": ["docker2s2"]}, "log": {"level": "debug"}, "extensions": {"sync": {"registries": [{"urls": ["http://zot-up.registry.svc:5000"], "onDemand": true, "tlsVerify": false, "maxRetries": 1, "retryDelay": "1s", "content": [{"prefix": "**"}]}]}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: zot-cs-a, namespace: registry}
+spec:
+  selector: {app.kubernetes.io/name: zot-cs-a}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: zot-cs-a, namespace: registry}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: zot-cs-a}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: zot-cs-a}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot:v2.1.21
+          args: [serve, /etc/zot/a.json]
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe: {tcpSocket: {port: http}}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: config, mountPath: /etc/zot, readOnly: true}, {name: data, mountPath: /var/lib/zot}]
+      volumes:
+        - {name: config, configMap: {name: zot-small-config}}
+        - {name: data, emptyDir: {medium: Memory, sizeLimit: 300Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: zot-cs-b, namespace: registry}
+spec:
+  selector: {app.kubernetes.io/name: zot-cs-b}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: zot-cs-b, namespace: registry}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: zot-cs-b}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: zot-cs-b}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot:v2.1.21
+          args: [serve, /etc/zot/b.json]
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe: {tcpSocket: {port: http}}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: config, mountPath: /etc/zot, readOnly: true}, {name: data, mountPath: /var/lib/zot}]
+      volumes:
+        - {name: config, configMap: {name: zot-small-config}}
+        - {name: data, emptyDir: {medium: Memory, sizeLimit: 300Mi}}

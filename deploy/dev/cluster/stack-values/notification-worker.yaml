@@ -1,0 +1,34 @@
+image:
+  repository: ghcr.io/minerva/notification-worker
+  tag: 0.1.0
+replicas: 1
+database:
+  urlSecretRef: {name: notification-database, key: url}
+config:
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  jwtIssuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  # IAM Admin through Traefik: the callee's pkg/caller guard needs the
+  # X-Minerva-Principal-* headers only ForwardAuth sets, so direct Pod addresses fail
+  # with "missing X-Minerva-Principal-Id header". Platform RPCs (ListOperators,
+  # self-grant) use the internal entryPoint, role bindings the web one.
+  iamPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  iamAdminAddr: traefik.traefik.svc.cluster.local:8000
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until Phase 2 (see notification-admin).
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: notification-worker-hydra-client, key: secret}
+# Opens the webhook URLs notification-admin sealed (ADR-0135); the same key as notification-admin's.
+secretEncryptionKeyRef: k1=env:NOTIFICATION_DESTINATION_MASTER_KEY
+secretEnv:
+  - name: NOTIFICATION_DESTINATION_MASTER_KEY
+    secretRef: {name: notification-destination-master-key, key: key}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+  # build-controller, notification-admin, orchestrator, project-admin, pubsub-admin, routing-admin and
+  # storage-controller dial ingest directly.
+  callerNamespaces: [build, notification, paas-system, project, pubsub, routing, storage]

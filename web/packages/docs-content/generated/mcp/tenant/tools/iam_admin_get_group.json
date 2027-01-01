@@ -1,0 +1,15 @@
+{
+  "name": "iam_admin_get_group",
+  "description": "Returns one Group by group_id, with its project_id, name and create_time. Does not include the members; use ListGroupMembers for those. Requires the group read permission on the Group's owning Project. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "group_id": {
+        "type": "string",
+        "description": "Id of the Group to read."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

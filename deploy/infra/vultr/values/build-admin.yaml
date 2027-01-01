@@ -1,0 +1,2 @@
+config:
+  registryHost: registry.__PLATFORM_DOMAIN__

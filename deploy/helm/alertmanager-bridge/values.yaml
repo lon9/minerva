@@ -1,0 +1,35 @@
+# Image is built and pushed outside this chart (make image-alertmanager-bridge); nothing has a
+# default so a release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# NotificationPlatformAdminService, as host:port (not a URL).
+notificationPlatformAdminAddr: ""
+
+# A platform-automation service account (ADR-0125): SendNotification admits that group.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# The bearer token Alertmanager presents (alertmanager.bridge.tokenSecret in the prometheus chart
+# names the same Secret).
+token:
+  secretRef:
+    name: ""
+    key: token
+
+port: 8095
+
+# The pod label of Alertmanager, the only source allowed to reach the listener.
+alertmanagerPodLabel: alertmanager
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi

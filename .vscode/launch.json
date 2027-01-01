@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Open a file under cmd/<service>/ and start this: runs that service under the debugger
+      // with the same .env `make dev` uses. Needs `make dev-up` (Postgres/Valkey/Hydra) first.
+      "name": "Debug service (current cmd/ package)",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${fileDirname}",
+      "envFile": "${workspaceFolder}/.env",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      // Unit tests of the package that contains the open file. DB/e2e tiers need Docker.
+      "name": "Debug tests (current package)",
+      "type": "go",
+      "request": "launch",
+      "mode": "test",
+      "program": "${fileDirname}",
+      "envFile": "${workspaceFolder}/.env"
+    }
+  ]
+}

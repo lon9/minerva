@@ -1,0 +1,27 @@
+{
+  "name": "application_set_auto_activate",
+  "description": "Turns automatic activation on or off for an Environment. When on, a Release created by a successful Git-push Build becomes the active Release by itself (rolled out per its rolloutStrategy); when off (the default), such a Release is only created and must be promoted by hand. Applies to every Application in the Environment and does not touch Releases that already exist. Idempotent.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "auto_activate": {
+        "type": "boolean",
+        "description": "True to activate Git-push Releases automatically, false to require a manual promote."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to configure."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

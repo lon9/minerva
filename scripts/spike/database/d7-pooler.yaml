@@ -1,0 +1,17 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata: {name: d2-nano-pooler, namespace: spike-db}
+spec:
+  cluster: {name: d2-nano}
+  instances: 1
+  type: rw
+  pgbouncer:
+    poolMode: transaction
+    parameters: {max_client_conn: "500", default_pool_size: "10"}
+  template:
+    spec:
+      containers:
+      - name: pgbouncer
+        resources:
+          requests: {cpu: 25m, memory: 32Mi}
+          limits: {memory: 64Mi}

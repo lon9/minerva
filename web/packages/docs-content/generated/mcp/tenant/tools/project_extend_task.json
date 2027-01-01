@@ -1,0 +1,28 @@
+{
+  "name": "project_extend_task",
+  "description": "Moves the expiry of an open Task later, to ttl_seconds from now. It never moves it earlier, and no Task lives longer than 7 days from its creation (or past its parent).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Task."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Id of the open Task."
+      },
+      "ttl_seconds": {
+        "type": "integer",
+        "description": "The Task will expire this many seconds from now."
+      }
+    },
+    "required": [
+      "project_id",
+      "task_id",
+      "ttl_seconds"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

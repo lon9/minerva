@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package paas.application.v1;
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+option go_package = "github.com/lon9/minerva/proto/paas/application/v1;applicationv1";
+
+// ApplicationPlatformAdminService is the Operator-or-trusted-system-service surface of
+// application-admin (ADR-0082 Decision 4). It is separate from
+// ApplicationPlatformService, which only trusted system services call, so each
+// service has exactly one guard. Operator Console reaches it through the
+// internal Traefik entrypoint; it is never routed on the public one. Guarded by
+// the is_operator claim alone (ADR-0023: no CheckPermission).
+service ApplicationPlatformAdminService {
+  // ListOrphanedResources compares the Project/Environment ids stamped on every
+  // workload cluster's CRDs with Project Service and returns the CRDs whose
+  // Project or Environment no longer exists (or is deleted). It only reports:
+  // removal stays an operator decision (ADR-0082). The check runs on demand, so
+  // a failure (Project Service, or every cluster, unreachable) is an error,
+  // never an empty list that would read as "no orphans". One unreachable
+  // cluster is named in unreachable_cluster_ids and the others are reported.
+  rpc ListOrphanedResources(ListOrphanedResourcesRequest) returns (ListOrphanedResourcesResponse) {
+    // Operator-only service: exposed on the Operator MCP listener only (ADR-0036).
+    option (paas.mcp.v1.tool) = {
+      operator_only: true,
+      description: "Lists Application Service resources (Environment, Application, Build, Release, ConfigRevision, Job, Database, Function, KVStore, Volume, Workspace, CustomDomain CRDs) whose Project or Environment no longer exists or is deleted in Project Service, across every workload cluster. Takes no parameters. Returns each orphan's kind, name, cluster, namespace, project and environment ids and which owner is missing, plus complete per-kind totals; the list is capped, and truncated says when it is. The check runs fresh on every call and can take a while. A failed check is an error, never an empty list; if some clusters could not be reached they are named in unreachable_cluster_ids and the result covers only the others, so an empty result with no unreachable clusters really means no orphans. Read-only: it never deletes anything, and cleanup stays a manual operator decision."
+    };
+  }
+}
+
+message ListOrphanedResourcesRequest {}
+
+message ListOrphanedResourcesResponse {
+  // resources lists at most the server's cap of orphans, ordered by kind, then
+  // cluster, then namespace, then name. counts is complete even when truncated.
+  repeated OrphanedResource resources = 1;
+  // counts has one entry per reported kind, including kinds with zero orphans.
+  repeated OrphanKindCount counts = 2;
+  // truncated is true when more orphans exist than resources holds.
+  bool truncated = 3;
+  google.protobuf.Timestamp check_time = 4;
+  // unreachable_cluster_ids names the workload clusters that could not be
+  // listed. Their CRDs are absent from resources and counts, so when this is
+  // non-empty the result is partial and an empty resources does not mean "no
+  // orphans". The RPC still fails when no cluster could be listed.
+  repeated string unreachable_cluster_ids = 5;
+}
+
+message OrphanKindCount {
+  string kind = 1;
+  int32 count = 2;
+}
+
+message OrphanedResource {
+  // kind is the CRD kind: Environment, Application, Build, Release,
+  // ConfigRevision, Job, Database, Function, KVStore, Volume, Workspace or
+  // CustomDomain.
+  string kind = 1;
+  string name = 2;
+  // namespace is empty for the cluster-scoped Environment.
+  string namespace = 3;
+  // cluster_id is the workload cluster holding the CRD; empty in a
+  // single-cluster setup.
+  string cluster_id = 4;
+  string project_id = 5;
+  string environment_id = 6;
+  // At least one of these is true: which owner Project Service no longer has.
+  bool project_missing = 7;
+  bool environment_missing = 8;
+  google.protobuf.Timestamp create_time = 9;
+}

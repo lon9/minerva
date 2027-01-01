@@ -1,0 +1,159 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $a := .Values.audit -}}
+{{- $n := .Values.notification -}}
+{{- $j := .Values.jwt -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $hydraNeeded := or $a.writerAddr $n.workerAddr -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "jwt.jwksURL" $j.jwksURL "jwt.issuer" $j.issuer "jwt.audience" $j.audience -}}
+{{- include "storage-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $hydraNeeded -}}
+{{- range $name, $value := dict "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "storage-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storage-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: storage-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: storage-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: storage-admin
+        app.kubernetes.io/name: storage-admin
+    spec:
+      serviceAccountName: storage-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: storage-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: storage-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: storage-admin
+          image: "{{ include "storage-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "storage-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.listen.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: STORAGE_ADMIN_LOCK_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: STORAGE_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: STORAGE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.serviceOperatorPort) | quote }}
+            - name: STORAGE_ADMIN_JWKS_URL
+              value: {{ $j.jwksURL | quote }}
+            - name: STORAGE_ADMIN_JWT_ISSUER
+              value: {{ $j.issuer | quote }}
+            - name: STORAGE_ADMIN_JWT_AUDIENCE
+              value: {{ $j.audience | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: STORAGE_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $hydraNeeded }}
+            {{- if .Values.config.projectPlatformAdminAddr }}
+            - name: STORAGE_ADMIN_PROJECT_PLATFORM_ADMIN_ADDR
+              value: {{ .Values.config.projectPlatformAdminAddr | quote }}
+            {{- end }}
+            - name: STORAGE_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: STORAGE_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: STORAGE_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: STORAGE_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: STORAGE_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: STORAGE_ADMIN_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: STORAGE_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $c.maxBucketsPerProject }}
+            - name: STORAGE_ADMIN_MAX_BUCKETS_PER_PROJECT
+              value: {{ $c.maxBucketsPerProject | toString | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: STORAGE_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory

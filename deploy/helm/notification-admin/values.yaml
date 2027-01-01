@@ -1,0 +1,163 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless for reads, so more replicas only add query capacity. Each replica
+# also holds one Postgres connection open for LISTEN (the Postgres-to-broker
+# relay that feeds WatchNotifications), so replicas * (databaseMaxConns + 1)
+# connections count against the database's max_connections.
+replicas: 2
+
+# Notification Service's own database (db/notification). The URL is read from an
+# existing Secret, never a value. The serving process does not migrate (the
+# migrate Job does), so this role needs no DDL privilege.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+  # Optional: a direct primary (`-rw`) URL used only for the LISTEN session.
+  # Set it when urlSecretRef points at a Pooler: LISTEN holds a connection for
+  # the process lifetime and must not go through a transaction-mode Pooler.
+  # Empty: LISTEN shares the main pool.
+  listenUrlSecretRef:
+    name: ""
+    key: ""
+
+# Runs `notification-admin migrate` as a pre-install/pre-upgrade hook.
+# databaseUrlSecretRef gives the Job a DDL-capable URL of its own; empty falls
+# back to database.urlSecretRef. notification-worker shares this database, so
+# install this release before it.
+migrationJob:
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Required by the process at startup (cmd/notification-admin/config.go). Empty
+# keeps the process default for the optional ones.
+config:
+  # NotificationIngestService address (notification-worker's ingest gRPC port).
+  # SendNotification publishes through it, the same way every other source
+  # service writes, so this process never writes notification_events itself.
+  workerAddr: ""
+  # source_service SendNotification events are published as. Must equal the
+  # service_name the sending ServiceAccount is registered under; empty keeps the
+  # process default ("notification").
+  notificationSourceService: ""
+  databaseMaxConns: ""
+  shutdownTimeout: ""
+
+# notification-admin's own trusted ServiceAccount (Client Credentials Grant),
+# used to publish through notification-worker. The secret is read from an
+# existing Secret, never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# Seals the webhook URLs of notification destinations (ADR-0135; pkg/secretbox
+# key spec "<id>=<secret ref>[,...]", the first entry is active). A reference
+# (env:NAME), not key material: the env var it names comes from secretEnv.
+# notification-worker needs the same keys to open them for delivery. Empty turns
+# the destination RPCs off (they answer Unimplemented).
+secretEncryptionKeyRef: ""
+# Extra environment variables sourced from existing Secrets, for the env vars
+# secretEncryptionKeyRef names. Each entry is {name, secretRef: {name, key}}.
+secretEnv: []
+
+# Audit recording of destination changes. Off unless writerAddr is set;
+# sourceService empty keeps the process default ("notification"), which
+# audit-writer compares exactly.
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Required: admits ingress to both listeners from the Traefik namespace only, and,
+# with prometheusNamespace, the /metrics scrape on the tenant port from
+# Prometheus. prometheusNamespace needs traefikNamespace, which is required.
+# Egress is left open (IAM, notification-worker, Hydra).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# Two listeners, two Service ports. `http` is the tenant-facing NotificationService
+# behind Traefik's public entryPoint. The port is 80 because
+# deploy/helm/traefik/dynamic/routers.yml dials the bare host. `platform` serves
+# NotificationPlatformAdminService and must never sit behind the public
+# entryPoint: deploy/helm/traefik/dynamic/notification-platform-routers.yml dials :8091 from
+# the internal entryPoint only.
+service:
+  httpPort: 80
+  platformPort: 8091
+
+# Container ports the process binds (NOTIFICATION_ADMIN_HTTP_ADDR and
+# NOTIFICATION_ADMIN_PLATFORM_HTTP_ADDR). The Service maps onto these.
+listen:
+  httpPort: 8089
+  platformPort: 8091
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""

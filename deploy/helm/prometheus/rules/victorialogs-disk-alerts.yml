@@ -1,0 +1,31 @@
+# ADR-0079: VictoriaLogs keeps tenant workload logs on one PVC. Retention
+# (7d) and the optional maxDiskSpaceUsageBytes bound growth, but a log burst
+# can still outrun them; past the volume's capacity ingestion stops and tenant
+# logs are lost. 70% leaves room to raise persistence.size, 85% means act now.
+#
+# The ratio uses the filesystem VictoriaLogs reports for its data path, so it
+# follows the PVC's size. A missing total series yields no sample instead of a
+# division error, so a scrape gap cannot fire a false alert.
+groups:
+  - name: paas-victorialogs-disk
+    rules:
+      - alert: PaasVictoriaLogsDiskNearFull
+        expr: |
+          (1 - vl_free_disk_space_bytes / on (instance, path) vl_total_disk_space_bytes) > 0.7
+          and
+          (1 - vl_free_disk_space_bytes / on (instance, path) vl_total_disk_space_bytes) <= 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "VictoriaLogs data volume is above 70% full"
+          description: "{{ $labels.instance }} has {{ $value | humanizePercentage }} of {{ $labels.path }} used (ADR-0079). Past the volume's capacity VictoriaLogs stops ingesting; raise persistence.size or lower retentionPeriod/maxDiskSpaceUsageBytes."
+      - alert: PaasVictoriaLogsDiskCritical
+        expr: |
+          (1 - vl_free_disk_space_bytes / on (instance, path) vl_total_disk_space_bytes) > 0.85
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "VictoriaLogs data volume is above 85% full"
+          description: "{{ $labels.instance }} has {{ $value | humanizePercentage }} of {{ $labels.path }} used (ADR-0079). Past the volume's capacity VictoriaLogs stops ingesting; raise persistence.size or lower retentionPeriod/maxDiskSpaceUsageBytes."

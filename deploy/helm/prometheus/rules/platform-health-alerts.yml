@@ -1,0 +1,185 @@
+# Platform health alerts added by OPS-04 (CF-39). Each reads a series that exists today (checked on
+# the Kind stack); a rule on a name nothing exports would never fire and look finished.
+#
+# SeaweedFS disk alerts live in seaweedfs-disk-alerts.yml.
+#
+# Not here, because there is no series to read yet (see docs/todo/review-followup-implementation-todo.md OPS-04):
+#   - Platform Postgres backup freshness: the CloudNativePG backup series are not kept by the
+#     cnpg-postgres job. (The etcd snapshot and the off-cluster replication are the
+#     platform-backups group below, read from kube-state-metrics' CronJob series.)
+#   - Hydra error rate: Hydra's metrics are not scraped; its failures reach iam-admin-login as 5xx
+#     at Traefik (PlatformServer5xxRate below).
+groups:
+  - name: platform-health
+    rules:
+      # Traefik answered 5xx for platform services (the @file routers; tenant routers are
+      # @kubernetescrd and are the tenants' own business). A floor of requests keeps one failed
+      # request on a quiet route from paging.
+      - alert: PlatformServer5xxRate
+        expr: |
+          (
+            sum by (service) (rate(traefik_service_requests_total{service=~".+@file", protocol="http", code=~"5.."}[5m]))
+            /
+            sum by (service) (rate(traefik_service_requests_total{service=~".+@file", protocol="http"}[5m]))
+          ) > 0.05
+          and
+          sum by (service) (rate(traefik_service_requests_total{service=~".+@file", protocol="http"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} answers more than 5% of requests with 5xx"
+          description: "Traefik reports {{ $value | humanizePercentage }} 5xx on {{ $labels.service }} over 5 minutes. For iam-admin-login this includes Hydra being unreachable."
+      # A gRPC server error (not PermissionDenied or NotFound, which are normal answers) from an IAM
+      # process: a failing IAM Authz stops every service's authorization.
+      - alert: IamServerErrors
+        expr: |
+          sum by (job) (rate(rpc_server_call_duration_seconds_count{job=~"iam-.*", rpc_response_status_code=~"UNKNOWN|INTERNAL|UNAVAILABLE|DATA_LOSS|DEADLINE_EXCEEDED"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is returning server errors"
+          description: "{{ $labels.job }} has returned {{ $value | humanize }} server-side gRPC errors per second for 10 minutes."
+      # The events a service sends to the audit log wait in a local queue. A queue that never
+      # reaches empty over 15 minutes is not draining: the audit trail has a gap in the making.
+      - alert: AuditEventsNotDraining
+        expr: min_over_time(minerva_audit_client_queue_length[15m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} has not delivered audit events for 15 minutes"
+          description: "The audit client queue of {{ $labels.job }} has not been empty for 15 minutes ({{ $value }} waiting). Check audit-writer and the ingest route."
+      - alert: NotificationEventsNotDraining
+        expr: min_over_time(minerva_notification_client_queue_length[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} has not delivered notification events for 15 minutes"
+          description: "The notification client queue of {{ $labels.job }} has not been empty for 15 minutes ({{ $value }} waiting). Check notification-worker."
+      # An event bus consumer with messages waiting that has acknowledged nothing for 15 minutes:
+      # its handler is failing or it is stuck, and the redeliveries will run into the delivery limit.
+      - alert: EventbusConsumerStalled
+        expr: minerva_eventbus_consumer_pending > 0 and (time() - minerva_eventbus_consumer_last_ack_timestamp_seconds) > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer {{ $labels.consumer }} of {{ $labels.stream }} has stalled"
+          description: "{{ $labels.consumer }} has {{ $value }} message(s) waiting and has not acknowledged one for 15 minutes. Check {{ $labels.job }}."
+      # A message used up its deliveries: the consumer will not get it again (REL-015). There is
+      # no dead-letter stream; the event is still in its stream until retention expires.
+      - alert: EventbusDeliveryExhausted
+        expr: increase(minerva_eventbus_consumer_delivery_exhausted_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer {{ $labels.consumer }} of {{ $labels.stream }} gave up on a message"
+          description: "{{ $labels.consumer }} failed every delivery of a message and will not receive it again. Check the handler errors in {{ $labels.job }}, then have the event republished."
+      # Project deletion (OPS-11, PXV-13). Every stall ends as a FAILED task: a service that cannot be
+      # reached runs out of attempts, and one that keeps answering IN_PROGRESS is failed after 6 hours
+      # (MaxDeletionInProgress). A FAILED task is never called again, so it waits for an operator.
+      - alert: ProjectDeletionTaskFailed
+        expr: max by (job) (minerva_project_deletion_failed_tasks) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Project deletion is stuck on {{ $value }} failed task(s)"
+          description: "{{ $value }} deletion task(s) are FAILED and will not be retried. Run `minerva-operator projects deletions list`, then `projects deletions get <project-id>` to find the service, and retry or skip it (docs/guides/RUNBOOK.md, \"Project deletion does not progress\")."
+      # A task that has answered IN_PROGRESS for 4 hours is on its way to the 6-hour limit: warn before
+      # it fails, while the cause (a Namespace stuck Terminating, say) is still in place.
+      - alert: ProjectDeletionTaskSlow
+        expr: max by (job) (minerva_project_deletion_oldest_in_progress_seconds) > 4 * 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Project deletion task has been IN_PROGRESS for over 4 hours"
+          description: "The oldest deletion task has answered IN_PROGRESS for {{ $value | humanizeDuration }}. It is failed at 6 hours. Run `minerva-operator projects deletions list` to find the service."
+      # A finished Build's log is copied to the log bucket before its Pod goes. While the copy keeps
+      # failing (the bucket or the Storage Service is down) that log is lost at cleanup, and a user
+      # reading it gets "backend unavailable" (PXV-03). The controller retries every 30 seconds, so
+      # 15 minutes of failure is not a blip.
+      - alert: BuildLogArchiveFailing
+        expr: max by (job) (paas_build_log_archive_failing) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} Build log(s) cannot be archived"
+          description: "{{ $value }} finished Build(s) have a LogsArchived=False condition and the controller keeps retrying. Their logs are lost once the Pods are cleaned up. Check the log bucket and the Storage Service, then `kubectl get builds -A -o json | jq '.items[] | select(.status.conditions[]? | .type==\"LogsArchived\" and .status==\"False\") | .metadata.name'`."
+  # Backup freshness (OPS-03, OPS-04, ADR-0137). Read from kube-state-metrics' CronJob series, so
+  # a job that fails, is suspended, or whose Pods cannot be scheduled all stop the clock. A CronJob
+  # that is not installed, or never succeeded, has no series here: *-missing-alerts.yml covers it.
+  - name: platform-backups
+    rules:
+      # The snapshot runs hourly (etcd RPO 1h); three hours is two missed runs.
+      - alert: EtcdSnapshotStale
+        expr: time() - kube_cronjob_status_last_successful_time{cronjob="etcd-snapshot"} > 3 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No etcd snapshot has been uploaded for {{ $value | humanizeDuration }}"
+          description: "The etcd-snapshot CronJob in {{ $labels.namespace }} last succeeded {{ $value | humanizeDuration }} ago; it runs hourly (ADR-0137 etcd RPO 1h). Check `kubectl -n {{ $labels.namespace }} get jobs -l app=etcd-snapshot` and the off-cluster destination."
+      # The replicator runs daily; 26 hours leaves room for one slow run. ADR-0137: a replica that
+      # is not updated for 24 hours is the alert.
+      - alert: BackupReplicationStale
+        expr: time() - kube_cronjob_status_last_successful_time{cronjob=~"backup-replicator.*"} > 26 * 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backups have not been replicated off-cluster for {{ $value | humanizeDuration }}"
+          description: "The {{ $labels.cronjob }} CronJob in {{ $labels.namespace }} last succeeded {{ $value | humanizeDuration }} ago; it runs daily (ADR-0137). The off-cluster copy is falling behind: check the job's logs and the destination."
+      # The base backup is daily (03:00); 36 hours is one missed run plus slack. Absent where the
+      # platform-postgres job is not scraped (cloudnativePG.enabled=false): no series, no alert.
+      - alert: PlatformPostgresBackupStale
+        expr: time() - (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{job="platform-postgres"} > 0) > 36 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Platform Postgres base backup is {{ $value | humanizeDuration }} old"
+          description: "The last successful base backup of {{ $labels.pod }} in {{ $labels.namespace }} finished {{ $value | humanizeDuration }} ago; it runs daily (ADR-0137). Check `kubectl -n {{ $labels.namespace }} get backups` and the object store."
+      # The exporter reports 0 while no base backup exists: a new installation whose first backup
+      # failed, or a Cluster restored under a new serverName. An hour is enough for the first one.
+      - alert: PlatformPostgresBackupMissing
+        expr: max by (job, namespace) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{job="platform-postgres"}) == 0
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Platform Postgres in {{ $labels.namespace }} has no base backup"
+          description: "No base backup has completed for an hour, so the archived WAL cannot be restored from. A failed first backup is not retried before the next daily run: check `kubectl -n {{ $labels.namespace }} get backups`, fix the cause, and create a `Backup` by hand."
+      # A failure newer than the last success. WAL archiving is the point-in-time recovery chain.
+      - alert: PlatformPostgresWALArchiveFailing
+        expr: cnpg_pg_stat_archiver_last_failed_time{job="platform-postgres"} > cnpg_pg_stat_archiver_last_archived_time{job="platform-postgres"}
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Platform Postgres cannot archive WAL"
+          description: "The last WAL archive attempt of {{ $labels.pod }} in {{ $labels.namespace }} failed after the last success. Point-in-time recovery is losing coverage: check the archiver logs and the object store."
+      # In session mode a waiting client gets a connection only when another one disconnects, so a
+      # queue does not drain by itself. maxwait is the age of the oldest waiting client: it falls back
+      # each time that client gives up and tries again, hence the peak of the last two minutes.
+      - alert: PlatformPostgresPoolerWaiting
+        expr: max by (job, namespace, pod, database) (max_over_time(cnpg_pgbouncer_pools_maxwait{job="platform-postgres-pooler"}[2m])) > 5
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Connections to the {{ $labels.database }} database are waiting in {{ $labels.pod }}"
+          description: "The oldest waited {{ $value | humanizeDuration }} for a server connection: every connection of the pool is taken. Requests of the service that owns {{ $labels.database }} are timing out. Compare the clients' connection limits with `pooler.defaultPoolSize` (deploy/helm/postgres), and look for a node that just stopped."
+      # secret-admin seals every value with a random 96-bit nonce directly under the master key, so
+      # one key generation must not encrypt without bound (ADR-0153 Risks: 40,000,000 is 1/100 of it).
+      - alert: SecretMasterKeyEncryptionsHigh
+        expr: max by (key_id) (minerva_secret_key_encryptions) > 40000000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Secret Service master key {{ $labels.key_id }} has made {{ $value | humanize }} encryptions"
+          description: "Add a new key generation to SECRET_ADMIN_SECRET_ENCRYPTION_KEY_REF and run `secret-admin rotate-secret-key` (docs/guides/runbook/managed-services.md)."

@@ -1,0 +1,4 @@
+# One of several k3s servers with embedded etcd. All of them read the same token file.
+token-file: @@TOKEN_PATH@@
+node-ip: @@NODE_IP@@
+@@CLUSTER_START@@

@@ -1,0 +1,54 @@
+{
+  "name": "pub_sub_create_subscription",
+  "description": "Creates a durable pull Subscription on a Topic. Messages are redelivered until acknowledged, up to max_deliver attempts.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "ack_wait_seconds": {
+        "type": "string",
+        "description": "Seconds before an unacknowledged message is redelivered. 0 uses the platform default."
+      },
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Subscription.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "max_deliver": {
+        "type": "integer",
+        "description": "Maximum delivery attempts per message. 0 uses the platform default."
+      },
+      "name": {
+        "type": "string",
+        "description": "Subscription name: 1-63 lowercase letters, digits or hyphens, starting with a letter. Unique within the Topic."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Topic."
+      },
+      "start_from": {
+        "type": "string",
+        "description": "Where delivery starts. Unspecified means START_FROM_ALL.",
+        "enum": [
+          "START_FROM_UNSPECIFIED",
+          "START_FROM_ALL",
+          "START_FROM_NEW"
+        ]
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Optional: id of an open Task of this Project that will own the Subscription. It is deleted, with the messages it holds, when the Task expires or is closed. Needs the permission to delete it. Ownership cannot be changed later."
+      },
+      "topic_id": {
+        "type": "string",
+        "description": "Id of the ACTIVE Topic to subscribe to."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

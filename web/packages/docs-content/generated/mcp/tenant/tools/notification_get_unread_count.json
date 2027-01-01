@@ -1,0 +1,10 @@
+{
+  "name": "notification_get_unread_count",
+  "description": "Returns how many unread notifications are addressed to the calling user. It takes no parameters and only counts your own notifications. Read-only; use it to check for new items without listing them.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,25 @@
+# Hourly etcd snapshot, encrypted and written off-cluster (OPS-02, ADR-0137). Install into
+# kube-system on every cluster (Platform and each workload cluster) with its own clusterName,
+# passing this with -f after the chart's values. The Secret is created out of band, never
+# through values.
+clusterName: platform
+destination:
+  # A bucket in another account or organization, with object lock (default retention >= 7d,
+  # the same as `retention` below) so a stolen key cannot delete history.
+  endpointURL: https://s3.backup.minerva.example
+  region: ""   # the bucket's; AWS needs it
+  bucket: minerva-etcd-snapshots
+  # Keys: ACCESS_KEY_ID, ACCESS_SECRET_KEY, ENCRYPTION_KEY. Keep a copy of the passphrase
+  # outside the cluster; a snapshot cannot be read without it.
+  credentialsSecret: etcd-snapshot-destination
+schedule: "0 * * * *"
+retention: 7d
+# k3s with embedded etcd, as pkg/k3snode installs it. On kubeadm, leave out everything below.
+nodeSelector:
+  node-role.kubernetes.io/control-plane: "true"
+etcd:
+  pki:
+    hostPath: /var/lib/rancher/k3s/server/tls/etcd
+    ca: server-ca.crt
+    cert: client.crt
+    key: client.key

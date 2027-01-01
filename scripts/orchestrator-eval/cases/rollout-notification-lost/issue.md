@@ -1,0 +1,5 @@
+Applicationのロールアウトが終わったのに、成功の通知が届かないことがある。Functionのデプロイでも起きる。
+
+Orchestratorが、Release（FunctionではFunctionVersion）の状態を保存した後、ApplicationやFunction側の状態の保存に失敗した時に起きるようだ。次のreconcileで保存は成功するが、通知は出ないままになる。
+
+このような失敗があっても、通知が1回だけ出るようにしてほしい。

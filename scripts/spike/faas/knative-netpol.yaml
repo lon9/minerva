@@ -1,0 +1,26 @@
+# S2: ADR-0081の既定(default-deny + traefikからのingress + 同一NS + DNS + インターネット)に、
+# Knativeのために足すNetworkPolicy。activator・autoscalerがqueue-proxy(8012/9090)へ届くために必要。
+# queue-proxyからknative-servingへのegressは不要（autoscalerがscrapeし、activatorが統計をpushする）。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-ingress-from-knative-serving, namespace: env-s1}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: knative-serving}}
+---
+# S7: Function呼び出し元(function-invoker・同Environmentの他のワークロード)が、クラスタ内URL
+# (<name>.<ns>.svc → ExternalName traefik-fn-internal → Traefik fninternal entryPoint:9082)へ届くためのegress。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-egress-to-function-gateway, namespace: env-s1}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+      podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+    ports: [{protocol: TCP, port: 9082}]

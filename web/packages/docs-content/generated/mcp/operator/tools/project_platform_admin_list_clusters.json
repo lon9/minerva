@@ -1,0 +1,10 @@
+{
+  "name": "project_platform_admin_list_clusters",
+  "description": "Lists the registered workload clusters with their id, CPU architecture (amd64 or arm64), API server URL, OIDC issuer, JWKS URL, state (STANDBY, ACTIVE or DRAINING), acceptance check (verified, and the connection_fingerprint a check is recorded against), reserved units and Functions, and their two lines: at a placement line (placement_units, function_placement) no new Project is placed, and a reservation past a capacity line (capacity_units, function_capacity) is refused. Read-only. Contains no credentials.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

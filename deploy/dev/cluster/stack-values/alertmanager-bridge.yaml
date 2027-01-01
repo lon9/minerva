@@ -1,0 +1,15 @@
+# OPS-04 / ADR-0135 Decision 10: Alertmanager's alerts into the notification service as Operator
+# notifications. Runs as a platform-automation ServiceAccount (ADR-0125); bootstrap.sh creates it
+# and writes the client id into an overlay.
+image:
+  repository: ghcr.io/minerva/alertmanager-bridge
+  tag: 0.1.0
+# NotificationPlatformAdminService through the internal Traefik entryPoint (ForwardAuth headers).
+notificationPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: alertmanager-bridge-hydra-client, key: secret}
+# Created by pre_install_prometheus; the prometheus chart mounts the same Secret for Alertmanager.
+token:
+  secretRef: {name: alertmanager-bridge-token, key: token}

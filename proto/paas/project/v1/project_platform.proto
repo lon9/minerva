@@ -1,0 +1,539 @@
+syntax = "proto3";
+
+package paas.project.v1;
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+import "paas/project/v1/project.proto";
+
+option go_package = "github.com/lon9/minerva/proto/paas/project/v1;projectv1";
+
+// ADR-0057. Platform operations for Operators and trusted system services (the same pattern as
+// IamPlatformAdminService of ADR-0023). Exposed by cmd/project-admin, but only on an internal route
+// that is not reachable externally (ForwardAuth with AuthN only). The guard is the is_operator
+// claim of the access token (ADR-0049) or a trusted system service (ADR-0125); without either,
+// PermissionDenied. Only ReserveQuota is restricted to trusted system services.
+//
+// It takes no project_id argument. The target is always only the internal Project with a fixed ID
+// (ADR-0025 Decision 1), and there is no path for a caller to specify an arbitrary project (the
+// same least-privilege decision as ADR-0022 Decision 4).
+service ProjectPlatformAdminService {
+  // Runs, on the internal Project with a fixed ID, the same set of CoreServiceEnablers
+  // (project_service.go) that CreateProject runs on a new Project. The internal Project does not go
+  // through CreateProject, so this is the only path that applies them. Idempotent: an already granted
+  // RoleBinding is treated as success.
+  rpc EnableCoreServicesForInternalProject(EnableCoreServicesForInternalProjectRequest) returns (EnableCoreServicesForInternalProjectResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Runs the same core-service enablement that CreateProject runs for a new Project, against the fixed internal Project, which is the only way it gets them. Takes no project_id. Idempotent: bindings that already exist count as success. Also callable by a trusted system service." };
+  }
+
+  // ADR-0074 Decision 6. Minimal read RPC for each service to check only "has this Project been
+  // deleted". It returns no information about an arbitrary project such as name, creator or
+  // Organization (the same least-privilege decision as ADR-0055). The guard is trusted system
+  // services (ADR-0025) only; Operators are not covered.
+  // A nonexistent project_id gives deleted=false (not NotFound: existence must not be distinguishable).
+  rpc GetProjectState(GetProjectStateRequest) returns (GetProjectStateResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Reports whether one Project is fully deleted (the DELETED tombstone) and which workload cluster it runs on. Read-only. Returns only deleted, delete_requested, deleting and cluster_id, never the name, creator or organization. An unknown project_id returns deleted=false rather than an error, so use it to check a Project that may already be gone."
+    };
+  }
+
+  // Second stage of ADR-0157. Services that create Task-owned resources check before and after
+  // creation. FAILED_PRECONDITION unless it is an open (ACTIVE and before its deadline) Task of
+  // Project project_id.
+  rpc CheckTaskOpen(CheckTaskOpenRequest) returns (CheckTaskOpenResponse);
+
+  // ADR-0082 (decided 2026-09-30). Batch existence check for the orphan report. Of
+  // project_ids/environment_ids, returns only the IDs that do not exist and the IDs of deleted
+  // (DELETED) Projects. It returns no name, creator and so on. Up to 500 each per request
+  // (INVALID_ARGUMENT if exceeded; splitting is up to the client). An ID with an invalid format is
+  // INVALID_ARGUMENT. The guard is trusted system services only, as for GetProjectState.
+  // GetProjectState returns deleted=false for a nonexistent ID, so it cannot be used to detect
+  // Projects that vanished in a restore.
+  rpc FindMissingResources(FindMissingResourcesRequest) returns (FindMissingResourcesResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Batch existence check for Projects and Environments: returns the given project_ids and environment_ids that do not exist or whose Project is deleted. Read-only. Use it to confirm which owners of orphaned resources are really gone. Each list accepts at most 500 ids per call; split larger sets client-side."
+    };
+  }
+
+  // ADR-0123. Batch resolution of Project -> Organization membership, for Metering to copy
+  // organization_id into usage rows. Returns, as a map, only those of project_ids whose membership is
+  // known (nonexistent IDs are not included; not NotFound). DELETED (tombstone) Projects are also
+  // resolved, so that usage from before deletion can be attributed to the billed organization. It
+  // returns no name, creator and so on. Up to 500 per request (INVALID_ARGUMENT for exceeding it or
+  // for an invalid ID format; splitting is up to the client). The guard is trusted system services
+  // (ADR-0025) only.
+  rpc GetProjectOrganizations(GetProjectOrganizationsRequest) returns (GetProjectOrganizationsResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Resolves the owning Organization of each given Project id in one batch. Read-only. Returns a map of project_id to organization_id and omits ids whose owner is unknown. Deleted Projects still resolve so that usage before deletion can be billed. At most 500 ids per call."
+    };
+  }
+
+  // ADR-0139. Returns the ids of the Projects under an Organization, so that IAM can delete the
+  // RoleBindings of a user removed from that Organization from all of them. Returns only ids, with
+  // paging (default and maximum of page_size is 500). DELETED (tombstone) Projects are included.
+  // The guard is trusted system services (ADR-0025) only.
+  rpc ListProjectIdsByOrganization(ListProjectIdsByOrganizationRequest) returns (ListProjectIdsByOrganizationResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Lists the ids of the Projects owned by the given Organization, paginated via page_size/page_token (at most 500 per page). Returns ids only, and includes deleted Projects. Read-only. Trusted system services only."
+    };
+  }
+
+  // ADR-0132 Decision 4. IAM looks up the Project an Environment belongs to and the cluster it is
+  // placed on, from the Namespace (env-<environment_id>) of a Pod's SA token. Only project_id and
+  // cluster_id are returned. A nonexistent (including deleted) environment_id is NOT_FOUND: the
+  // caller fails closed. The guard is trusted system services (ADR-0025) only; Operators are not
+  // covered.
+  rpc GetEnvironmentPlacement(GetEnvironmentPlacementRequest) returns (GetEnvironmentPlacementResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Resolves one Environment id to its owning Project id and the workload cluster that Project is placed on. Read-only. Returns only project_id and cluster_id. An unknown or deleted environment_id is NOT_FOUND."
+    };
+  }
+
+  // ADR-0077 Decision 1. An operator re-drives a deletion task that became FAILED (ADR-0074
+  // Decision 2): returns it to PENDING and resets attempts. A task that is not FAILED is
+  // FAILED_PRECONDITION, and a nonexistent task is NOT_FOUND. The guard is the is_operator claim.
+  rpc RetryProjectDeletionTask(RetryProjectDeletionTaskRequest) returns (RetryProjectDeletionTaskResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Re-drives one FAILED Project deletion task for one service: it is put back to PENDING with its attempt count reset, so the cleanup runs again. Fails with FAILED_PRECONDITION unless the task is FAILED, and NOT_FOUND if it does not exist. Mutating but not destructive; the attempt is audited."
+    };
+  }
+
+  // ADR-0077 Decision 1. An operator turns a deletion task that became FAILED into SKIPPED
+  // (addendum (d) of ADR-0074). SKIPPED advances the dependency order and completion check just like
+  // DONE. reason is required (empty is INVALID_ARGUMENT) and is recorded in the audit event.
+  // Other than FAILED is FAILED_PRECONDITION; nonexistent is NOT_FOUND.
+  rpc SkipProjectDeletionTask(SkipProjectDeletionTaskRequest) returns (SkipProjectDeletionTaskResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, destructive: true, confirm_field: "project_id", description: "Marks one FAILED Project deletion task as SKIPPED so the deletion can finish without that service cleaning up. The cleanup it was meant to do is not performed, so leftover resources may remain; use it only when the task cannot succeed. reason is required and is recorded in the audit log. Fails with FAILED_PRECONDITION unless the task is FAILED. The caller must re-confirm the project_id."
+    };
+  }
+
+  // ADR-0077 Decision 1. Returns the state and timestamps of a Project being deleted, the list of
+  // per-destination tasks (stage, state, attempts, last_error) and the dependency edges between
+  // destinations (with their kind). The guard is the is_operator claim. A Project that is not a
+  // deletion target (ACTIVE) and a nonexistent Project are NOT_FOUND.
+  rpc GetProjectDeletion(GetProjectDeletionRequest) returns (GetProjectDeletionResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Shows the deletion of one Project that is pending, running or finished: its state, timestamps, every service cleanup task with its state, attempts and last error, and the dependency edges between those tasks. Read-only. Returns NOT_FOUND for an ACTIVE or unknown Project."
+    };
+  }
+
+  // ADR-0077 Decision 1. Lists the Projects targeted for deletion
+  // (DELETE_REQUESTED/DELETING/DELETED), narrowed by state_filter, with the number of tasks per state.
+  // The guard is the is_operator claim. page_size/page_token are handled as in AIP-158 (unspecified
+  // or over the limit is rounded to the default / maximum).
+  rpc ListProjectDeletions(ListProjectDeletionsRequest) returns (ListProjectDeletionsResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Lists Projects being deleted (DELETE_REQUESTED, DELETING or DELETED), optionally filtered by state, with per-state task counts so a Project stuck on a FAILED task is easy to spot. Read-only and paged. Use GetProjectDeletion for the full task breakdown of one Project."
+    };
+  }
+
+  // DES-24 / IMP-68. Returns the alerts currently firing (active in Alertmanager, excluding silenced
+  // and inhibited). The Operator Console dashboard uses it to show the count and names. The
+  // always-firing Watchdog is excluded.
+  // The guard is the is_operator claim. UNIMPLEMENTED if the Alertmanager endpoint is not configured.
+  rpc ListFiringAlerts(ListFiringAlertsRequest) returns (ListFiringAlertsResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Lists the alerts firing now in Alertmanager (not silenced or inhibited; the always-firing Watchdog heartbeat is left out) with name, severity, summary and start time. Read-only. UNIMPLEMENTED when no Alertmanager is configured, UNAVAILABLE when it cannot be reached."
+    };
+  }
+
+  // ADR-0097. Returns the list of registered workload clusters (in registration order). IAM uses it
+  // to look up the JWKS from a token's `iss`, and admin services use it to learn each cluster's
+  // endpoints. The guard is trusted system services (ADR-0025) only. It contains no credentials
+  // (only the issuer, the URL of the public JWKS and the endpoints).
+  rpc ListClusters(ListClustersRequest) returns (ListClustersResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, description: "Lists the registered workload clusters with their id, CPU architecture (amd64 or arm64), API server URL, OIDC issuer, JWKS URL, state (STANDBY, ACTIVE or DRAINING), acceptance check (verified, and the connection_fingerprint a check is recorded against), reserved units and Functions, and their two lines: at a placement line (placement_units, function_placement) no new Project is placed, and a reservation past a capacity line (capacity_units, function_capacity) is refused. Read-only. Contains no credentials."
+    };
+  }
+
+  // ADR-0146. Changes the state of a workload cluster. The allowed transitions are
+  // STANDBY->ACTIVE/DRAINING, ACTIVE->DRAINING and DRAINING->ACTIVE; specifying the same state
+  // succeeds without doing anything. Other transitions, activating a cluster without a valid passed
+  // acceptance check, activating a cluster that is not in project-admin's cluster list (other than
+  // `default`), and activating `default` when this Platform is configured not to use it are
+  // FAILED_PRECONDITION. An unknown state is INVALID_ARGUMENT, an unknown cluster is NOT_FOUND, and a
+  // concurrent change gives ABORTED. The guard is a human Operator, or a trusted system service of the
+  // service group `cluster-automation` (ADR-0147). Recorded in the audit log.
+  rpc SetClusterState(SetClusterStateRequest) returns (SetClusterStateResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, destructive: true, recoverable: true, confirm_field: "cluster_id", description: "Changes a workload cluster's state. ACTIVE clusters receive new Projects; DRAINING ones keep their Projects but get no new ones; STANDBY is a spare that never had any. Allowed changes are STANDBY to ACTIVE or DRAINING, ACTIVE to DRAINING and DRAINING to ACTIVE; asking for the current state does nothing. Becoming ACTIVE needs a current acceptance check, and the cluster must be in project-admin's cluster list (`default` always counts as in it), otherwise FAILED_PRECONDITION; this also refuses DRAINING to ACTIVE for a cluster that was taken out of the list. Changes where new Projects are placed, permanently for each Project placed. Audited. The caller must re-confirm the cluster_id."
+    };
+  }
+
+  // ADR-0146. Changes the cluster's two lines, for the total of units and for the number of Functions
+  // respectively. A line not specified is not changed (INVALID_ARGUMENT if none is specified).
+  // Negative values, and values where the placement line exceeds the reservation line, are
+  // INVALID_ARGUMENT. The reservation line can be lowered below the current reservations; existing
+  // reservations are not taken away, and later reservations are rejected. An unknown cluster is
+  // NOT_FOUND. The guard is human Operators only. Recorded in the audit log.
+  rpc UpdateClusterLimits(UpdateClusterLimitsRequest) returns (UpdateClusterLimitsResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, destructive: true, recoverable: true, confirm_field: "cluster_id", description: "Changes a workload cluster's lines named in update_mask (placement_units, capacity_units, function_placement, function_capacity), taking their values from resource; lines not named stay as they are. At placement_units or function_placement no new Project is placed there; a reservation past capacity_units or function_capacity is refused, so lowering a capacity line below what is reserved stops existing Projects from growing. A placement line must not exceed its capacity line and no line may be negative (INVALID_ARGUMENT). Check that the cluster really has room before raising a line: Projects cannot be moved. Audited. The caller must re-confirm the cluster_id."
+    };
+  }
+
+  // ADR-0146 / ADR-0147. Records that the acceptance check passed. The Platform does not run the
+  // check again; it accepts the caller's result. connection_fingerprint is the value of ClusterInfo
+  // at the time the check was run; if it differs from the current connection items (arch,
+  // api_server_url, oidc_issuer, jwks_url), FAILED_PRECONDITION. If the connection items change
+  // later, the pass becomes invalid. An unknown cluster is NOT_FOUND. The guard is a human Operator,
+  // or a trusted system service of the service group `cluster-automation` (ADR-0147).
+  // Recorded in the audit log.
+  rpc RecordClusterVerification(RecordClusterVerificationRequest) returns (RecordClusterVerificationResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, destructive: true, recoverable: true, confirm_field: "cluster_id", description: "Records that a workload cluster passed its acceptance check, which allows it to become ACTIVE. The Platform does not run or re-check anything: only call this after the checks were really run and passed against this cluster. connection_fingerprint is the value ListClusters showed when the checks ran; if the connection settings changed since, FAILED_PRECONDITION. Audited. The caller must re-confirm the cluster_id."
+    };
+  }
+
+  // ADR-0147. Removes from the registry a STANDBY cluster that has never had a Project. Intended for
+  // rows left over from a failed first join, for example. It only deletes the row and does not change
+  // the Platform's connection settings. `default`, a cluster still in project-admin's cluster list
+  // (the sync at startup would register it again), a cluster that is not STANDBY and a cluster that a
+  // Project refers to are FAILED_PRECONDITION. An unknown cluster is NOT_FOUND. The guard is human
+  // Operators only. Recorded in the audit log. `minerva-operator clusters remove` does this together
+  // with the steps to remove it from the connection settings.
+  rpc RemoveCluster(RemoveClusterRequest) returns (RemoveClusterResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true, destructive: true, confirm_field: "cluster_id", description: "Takes a workload cluster that is STANDBY and never had a Project out of the registry, such as one whose first join failed. It deletes the registration only and changes no connection of the Platform: FAILED_PRECONDITION while project-admin's cluster list still has the cluster, so `minerva-operator clusters remove`, which takes it out of the Platform's configuration first, is the usual way. Also FAILED_PRECONDITION for `default`, for a cluster that is not STANDBY and for one a Project refers to. Audited. The caller must re-confirm the cluster_id."
+    };
+  }
+
+  // ADR-0097 "Quota and capacity". The service that creates a resource (currently Application)
+  // reserves quota before creating (delta>0), and returns it on creation failure and on deletion
+  // (delta<0). The reserved amount is the Project's own data, so Project Service can manage the
+  // capacity of the cluster it belongs to without knowing the number of Applications.
+  // Capacity is the total of the reservations of all Projects in the cluster; a reservation beyond the
+  // reservation line (`capacity_units`; also `function_capacity` for Functions) is RESOURCE_EXHAUSTED
+  // (cluster full). The placement line is not considered (ADR-0146). A reservation for a Project that
+  // is not ACTIVE is FAILED_PRECONDITION (returning is always allowed), a nonexistent Project is
+  // NOT_FOUND including on return, and delta 0 or an unknown kind is INVALID_ARGUMENT. Returns do not
+  // go below 0. No lock is taken, so concurrent requests can exceed the limit slightly. The guard is
+  // trusted system services (ADR-0025) only.
+  rpc ReserveQuota(ReserveQuotaRequest) returns (ReserveQuotaResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Reserves (positive delta) or returns (negative delta) quota of kind for project_id; kind is application, function or database, and a delta of 0 is INVALID_ARGUMENT. A reservation that would exceed the cluster's capacity_units (or, for function, its function_capacity) is RESOURCE_EXHAUSTED, reserving for a Project that is not ACTIVE is FAILED_PRECONDITION, and an unknown Project is NOT_FOUND. A return never takes the total below 0. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token." };
+  }
+
+  // IMP-21. Each service reports the actual number of resources of its kind per Project, and drift
+  // from reserved is corrected. Projects not included in the report are treated as 0. On the first
+  // observation a drift is only recorded, and reserved is overwritten when the next report observes
+  // the same number (so that a reservation in progress during reconciliation is not mistaken for a
+  // leak). Callers must report only when they could read all clusters (sending partial numbers would
+  // correct too low). The guard is trusted system services (ADR-0025) only.
+  rpc ReconcileQuota(ReconcileQuotaRequest) returns (ReconcileQuotaResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Reports the real number of resources of one quota kind per Project so Project Service can correct leaked reservations: a differing reservation is only recorded on the first pass and overwritten once the same count is reported again. Projects missing from the report count as 0, so report only after reading every workload cluster. Requires a trusted system service credential." };
+  }
+}
+
+message ReconcileQuotaRequest {
+  // kind: one of "application", "function" and "database".
+  string kind = 1;
+  // counts: actual numbers of the Projects that have at least one resource.
+  repeated ProjectQuotaCount counts = 2;
+}
+
+message ProjectQuotaCount {
+  string project_id = 1;
+  int32 count = 2;
+}
+
+message ReconcileQuotaResponse {
+  // drifted: number of Projects whose reserved differed from the actual number.
+  int32 drifted = 1;
+  // corrected: of those, the number whose reserved was overwritten this time.
+  int32 corrected = 2;
+}
+
+message ReserveQuotaRequest {
+  string project_id = 1;
+  // kind: currently only "application".
+  string kind = 2;
+  // delta: positive to reserve, negative to return. 0 is INVALID_ARGUMENT.
+  int32 delta = 3;
+}
+
+message ReserveQuotaResponse {
+  // reserved: reserved amount of this Project's kind after the change.
+  int32 reserved = 1;
+}
+
+message ListFiringAlertsRequest {}
+
+message ListFiringAlertsResponse {
+  repeated FiringAlert alerts = 1;
+}
+
+// FiringAlert is one alert Alertmanager reports as active.
+message FiringAlert {
+  string name = 1;
+  // The alert's severity label ("critical", "warning", ...); empty when it has none.
+  string severity = 2;
+  // The summary annotation; empty when it has none.
+  string summary = 3;
+  google.protobuf.Timestamp start_time = 4;
+}
+
+message ListClustersRequest {}
+
+message ListClustersResponse {
+  repeated ClusterInfo clusters = 1;
+}
+
+// ClusterInfo is one registered workload cluster (ADR-0097).
+message ClusterInfo {
+  string cluster_id = 1;
+  string api_server_url = 2;
+  string oidc_issuer = 3;
+  string jwks_url = 4;
+  // state is "STANDBY", "ACTIVE" or "DRAINING" (ADR-0146).
+  string state = 5;
+  // capacity_units: the reservation line (ADR-0146). A reservation that would make the total of the
+  // Projects' reservations exceed it is rejected (an Application is 1 unit).
+  int32 capacity_units = 6;
+  // reserved_units: total number of units that live Projects (other than DELETED) reserve on this
+  // cluster. The difference from capacity_units is the room for existing Projects to grow, and the
+  // difference from placement_units is what remains for accepting new Projects.
+  int32 reserved_units = 7;
+  // arch: CPU architecture of the cluster's nodes. "amd64" or "arm64" (ADR-0144).
+  string arch = 8;
+  // placement_units: the placement line (ADR-0146). Once reserved_units reaches it, no new Project is
+  // placed. Reservations of existing Projects pass up to capacity_units.
+  int32 placement_units = 9;
+  // reserved_functions: the part of reserved_units that is Functions.
+  int32 reserved_functions = 10;
+  // function_placement / function_capacity: the placement line and reservation line for the number of
+  // Functions only. No new Project is placed on a cluster where either dimension has reached its
+  // placement line.
+  int32 function_placement = 11;
+  int32 function_capacity = 12;
+  // verified: whether a passed acceptance check is valid. The condition for being able to become ACTIVE.
+  bool verified = 13;
+  // verify_time: time the last pass was recorded. The time remains even for a pass that became invalid. Unset if there is no record.
+  google.protobuf.Timestamp verify_time = 14;
+  // connection_fingerprint: digest of the current connection items. Read it before the check and
+  // attach it to the record of the pass (RecordClusterVerification).
+  string connection_fingerprint = 15;
+}
+
+message SetClusterStateRequest {
+  string cluster_id = 1;
+  // "STANDBY", "ACTIVE" or "DRAINING".
+  string state = 2;
+}
+
+message SetClusterStateResponse {
+  ClusterInfo cluster = 1;
+}
+
+message UpdateClusterLimitsRequest {
+  string cluster_id = 1;
+  // The new values of the lines named in update_mask; every other field of the
+  // ClusterInfo is ignored.
+  ClusterInfo resource = 2;
+  // The lines to change: placement_units, capacity_units, function_placement and
+  // function_capacity. A line not named stays as it is; any other path is
+  // INVALID_ARGUMENT.
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+message UpdateClusterLimitsResponse {
+  ClusterInfo cluster = 1;
+}
+
+message RecordClusterVerificationRequest {
+  string cluster_id = 1;
+  string connection_fingerprint = 2;
+}
+
+message RecordClusterVerificationResponse {
+  ClusterInfo cluster = 1;
+}
+
+message RemoveClusterRequest {
+  string cluster_id = 1;
+}
+
+message RemoveClusterResponse {}
+
+message EnableCoreServicesForInternalProjectRequest {}
+
+message EnableCoreServicesForInternalProjectResponse {}
+
+message CheckTaskOpenRequest {
+  string project_id = 1;
+  string task_id = 2;
+}
+
+message CheckTaskOpenResponse {}
+
+message GetProjectStateRequest {
+  string project_id = 1;
+}
+
+message GetProjectStateResponse {
+  // true if and only if the Project's state is the final DELETED (tombstone).
+  // false for DELETE_REQUESTED/DELETING, because cleanup has not completed.
+  bool deleted = 1;
+  // ID of the workload cluster the Project is placed on (ADR-0097; it does not change after
+  // creation). registry-admin looks it up to determine the scope of per-cluster kubelet pull
+  // credentials (ADR-0073 section 8). Empty for a nonexistent Project (as with deleted=false,
+  // existence must not be distinguishable).
+  string cluster_id = 2;
+  // true only when the Project is DELETE_REQUESTED (scheduled for deletion; it can be restored).
+  // Application Service uses it to decide whether the link of a GitHub installation can be moved to
+  // another Project (ADR-0121 Decision 3). false for a nonexistent Project.
+  bool delete_requested = 3;
+  // true only when the Project is DELETING (cleanup running). IAM does not restrict permissions on
+  // DELETING, so services that could leave data behind after cleanup (publishing of manifest
+  // templates) refer to it.
+  bool deleting = 4;
+}
+
+message FindMissingResourcesRequest {
+  repeated string project_ids = 1;
+  repeated string environment_ids = 2;
+}
+
+message FindMissingResourcesResponse {
+  // IDs of the Projects in the input that do not exist or have been deleted (in input order, without duplicates).
+  repeated string missing_project_ids = 1;
+  // IDs of the Environments in the input that do not exist (in input order, without duplicates).
+  repeated string missing_environment_ids = 2;
+}
+
+message GetProjectOrganizationsRequest {
+  repeated string project_ids = 1;
+}
+
+message GetProjectOrganizationsResponse {
+  // project_id -> organization_id. Includes only Projects whose membership is known.
+  map<string, string> organization_ids = 1;
+}
+
+message ListProjectIdsByOrganizationRequest {
+  string organization_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListProjectIdsByOrganizationResponse {
+  repeated string project_ids = 1;
+  string next_page_token = 2;
+}
+
+message GetEnvironmentPlacementRequest {
+  string environment_id = 1;
+}
+
+message GetEnvironmentPlacementResponse {
+  string project_id = 1;
+  string cluster_id = 2;
+}
+
+message RetryProjectDeletionTaskRequest {
+  string project_id = 1;
+  string service_name = 2;
+}
+
+message RetryProjectDeletionTaskResponse {}
+
+message SkipProjectDeletionTaskRequest {
+  string project_id = 1;
+  string service_name = 2;
+  string reason = 3;
+}
+
+message SkipProjectDeletionTaskResponse {}
+
+message GetProjectDeletionRequest {
+  string project_id = 1;
+}
+
+message GetProjectDeletionResponse {
+  // state: one of DELETE_REQUESTED / DELETING / DELETED.
+  ProjectState state = 1;
+  google.protobuf.Timestamp delete_request_time = 2;
+  // Time the grace period expires (delete_request_time + grace period). Meaningful only for
+  // DELETE_REQUESTED, but always returned for reference after it has passed.
+  google.protobuf.Timestamp grace_period_expire_time = 3;
+  repeated ProjectDeletionTask tasks = 4;
+  repeated ProjectDeletionEdge edges = 5;
+  // DELETING/AwaitingOperator when a task FAILED (ADR-0136); the failed tasks carry the cause.
+  paas.common.v1.ResourceStatus status = 6;
+}
+
+message ListProjectDeletionsRequest {
+  // If empty, all of DELETE_REQUESTED / DELETING / DELETED. ACTIVE and UNSPECIFIED are INVALID_ARGUMENT.
+  repeated ProjectState state_filter = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListProjectDeletionsResponse {
+  repeated ProjectDeletionSummary deletions = 1;
+  string next_page_token = 2;
+}
+
+// ProjectDeletionSummary is one row of the deletion list: enough to spot a
+// Project stuck on a FAILED task without opening GetProjectDeletion.
+message ProjectDeletionSummary {
+  string project_id = 1;
+  string name = 2;
+  ProjectState state = 3;
+  google.protobuf.Timestamp delete_request_time = 4;
+  // Same meaning as GetProjectDeletionResponse.grace_period_expire_time.
+  google.protobuf.Timestamp grace_period_expire_time = 5;
+  ProjectDeletionTaskCounts task_counts = 6;
+  // Same meaning as GetProjectDeletionResponse.status.
+  paas.common.v1.ResourceStatus status = 7;
+}
+
+// ProjectDeletionTaskCounts is the number of the Project's tasks in each state.
+message ProjectDeletionTaskCounts {
+  int32 pending = 1;
+  int32 in_progress = 2;
+  int32 done = 3;
+  int32 failed = 4;
+  int32 skipped = 5;
+}
+
+// ProjectDeletionTask is one service's cleanup of the Project (ADR-0074 Decision 2).
+message ProjectDeletionTask {
+  string service_name = 1;
+  // stage: 0-based execution stage. Tasks in lower stages run first (dependents first, dependencies later).
+  int32 stage = 2;
+  ProjectDeletionTaskState state = 3;
+  int32 attempts = 4;
+  string last_error = 5;
+  google.protobuf.Timestamp update_time = 6;
+  // skipped_by / skip_reason: set only for SKIPPED: the principal ID of the operator who skipped it, and the reason.
+  string skipped_by = 7;
+  string skip_reason = 8;
+}
+
+enum ProjectDeletionTaskState {
+  PROJECT_DELETION_TASK_STATE_UNSPECIFIED = 0;
+  PROJECT_DELETION_TASK_STATE_PENDING = 1;
+  PROJECT_DELETION_TASK_STATE_IN_PROGRESS = 2;
+  PROJECT_DELETION_TASK_STATE_DONE = 3;
+  PROJECT_DELETION_TASK_STATE_FAILED = 4;
+  PROJECT_DELETION_TASK_STATE_SKIPPED = 5;
+}
+
+// ProjectDeletionEdge: from_service depends on to_service. Only edges between
+// two of the Project's destination services are returned.
+message ProjectDeletionEdge {
+  string from_service = 1;
+  string to_service = 2;
+  ProjectDeletionEdgeKind kind = 3;
+}
+
+enum ProjectDeletionEdgeKind {
+  PROJECT_DELETION_EDGE_KIND_UNSPECIFIED = 0;
+  PROJECT_DELETION_EDGE_KIND_HARD = 1;
+  PROJECT_DELETION_EDGE_KIND_SOFT = 2;
+  PROJECT_DELETION_EDGE_KIND_CLEANUP = 3;
+}

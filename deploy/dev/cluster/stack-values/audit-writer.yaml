@@ -1,0 +1,18 @@
+image:
+  repository: ghcr.io/minerva/audit-writer
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+clickhouse:
+  runtimeDsnSecretRef: {name: audit-clickhouse-dsn, key: runtime}
+  # Kind runs a single ClickHouse replica; a quorum of 2 would fail every insert.
+  insertQuorum: "1"
+database:
+  urlSecretRef: {name: audit-database, key: url}
+# Ingest tokens are verified locally against Hydra's JWKS (ADR-0050).
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-audit-ingest
+config:
+  internalProjectID: "00000000-0000-0000-0000-000000000000"

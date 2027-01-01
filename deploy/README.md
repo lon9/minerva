@@ -1,0 +1,11 @@
+# deploy/
+
+| Directory | What it holds | Used by |
+|---|---|---|
+| `helm/` | Production Helm charts, one per deployable unit. `helm/traefik/dynamic/` holds the production router/middleware files and their tests; `helm/seaweedfs/` also holds the S3 IAM example. `helm/workload-rbac/` is the one definition of the RBAC the services hold in a workload cluster (the service charts carry none), with the least-privilege tests (ADR-0082); install it in every workload cluster. `helm/authzsocket/` is not a chart: it holds only a cross-chart test that every chart mounting the iam-nodeagent socket joins its group. `helm/function/` deploys both `function-admin` and the trigger dispatcher; the registry S3 credential sidecar ships inside `helm/zot/`. | Production installs |
+| `cluster/` | Cluster-wide prerequisites applied once per cluster, not owned by a service chart: `admission` (ValidatingAdmissionPolicies), `cilium`, `cert-manager`, `knative`. | Production and the dev cluster |
+| `images/` | Dockerfiles: `service/` (generic per-binary image), `web-console/` (nginx + runtime config). | `make images`, CI |
+| `infra/` | Infrastructure as code for real (non-Kind) test environments. `infra/vultr/` makes the multi-cluster test environment on Vultr (OpenTofu + cloud-init; `wire/wire.sh` connects the clusters). `infra/vultr-ha/` makes the first release's production layout (three nodes, two load balancers) for `wire.sh`'s combined steps. `infra/backup-buckets/aws.sh` makes the off-cluster backup buckets on AWS. Credentials never come from files in the repository. Not used by CI or production installs. See `infra/vultr/README.md`. | Manual multi-cluster verification |
+| `dev/` | Local development only; never shipped. `cluster/` (kind scripts and manifests: `up.sh` makes the cluster base only; `stack.sh` + `stack-values/` install the whole control plane from `helm/`, `bootstrap.sh` trusts its ServiceAccounts; design in `docs/design/kind-stack-design.md`), `compose/` (config mounted by `docker-compose.yml`), `traefik/` (`local/` file-provider config for the host-run Traefik, `apps/` for the kind cluster). | `make dev*` |
+
+Before adding a file, ask: shipped to production (`helm/`, `cluster/`, `images/`) or local only (`dev/`)?

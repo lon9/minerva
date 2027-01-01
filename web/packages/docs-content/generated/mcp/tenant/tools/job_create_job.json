@@ -1,0 +1,160 @@
+{
+  "name": "job_create_job",
+  "description": "Creates a Job in the Environment identified by environment_id under project_id and returns it with its newly assigned job_id. name must be unique among the Jobs of the Environment (ALREADY_EXISTS otherwise). A Job runs the image of a succeeded Build to completion, either when RunJob is called, on a cron schedule, or both. Fails with NOT_FOUND if the Build does not exist, and with FAILED_PRECONDITION if the Build has not succeeded. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to create the Job in."
+      },
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Job.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "name": {
+        "type": "string",
+        "description": "Unique name of the Job in the Environment: a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. Cannot be changed later."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "settings": {
+        "type": "object",
+        "properties": {
+          "active_deadline_seconds": {
+            "type": "integer",
+            "description": "Longest one run may take, in seconds, at most 21600 (6 hours). Defaults to 3600."
+          },
+          "backoff_limit": {
+            "type": "integer",
+            "description": "How many times a failed Pod is retried within one run, 0-6. Defaults to 0."
+          },
+          "build_id": {
+            "type": "string",
+            "description": "Id of the succeeded Build whose image the Job runs."
+          },
+          "concurrency_policy": {
+            "type": "string",
+            "description": "FORBID (default when unspecified) skips a scheduled run while the previous one is going; ALLOW starts it anyway.",
+            "enum": [
+              "JOB_CONCURRENCY_POLICY_UNSPECIFIED",
+              "JOB_CONCURRENCY_POLICY_FORBID",
+              "JOB_CONCURRENCY_POLICY_ALLOW"
+            ]
+          },
+          "config_ref": {
+            "type": "string",
+            "description": "Optional name of a ConfigRevision in the same Environment, expanded into the environment like a Release's."
+          },
+          "container": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Overrides the image entrypoint."
+              },
+              "env": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "description": "Literal, non-secret environment variables. Secrets must not be placed here; use config_ref."
+              }
+            }
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable name, 1-128 characters."
+          },
+          "resources": {
+            "type": "object",
+            "properties": {
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "string",
+                    "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                  },
+                  "memory": {
+                    "type": "string",
+                    "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                  }
+                },
+                "description": "Per-replica ceilings."
+              },
+              "requests": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "string",
+                    "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                  },
+                  "memory": {
+                    "type": "string",
+                    "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                  }
+                },
+                "description": "Guaranteed per-replica resources."
+              }
+            },
+            "description": "Per-run CPU/memory requests and limits; omit for the platform default."
+          },
+          "schedule": {
+            "type": "string",
+            "description": "Optional five-field cron expression evaluated in UTC (e.g. \"0 3 * * *\"). Descriptors such as @hourly, a seconds field and time zone prefixes are not accepted. Empty means the Job only runs when RunJob is called."
+          },
+          "starting_deadline_seconds": {
+            "type": "integer",
+            "description": "How late a scheduled run may still start, in seconds. Defaults to 60."
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mount_path": {
+                  "type": "string",
+                  "description": "Absolute path inside the container, at most 128 characters, no \"..\" or \"//\". Not /, /proc, /sys, /dev, /etc, /var/run or anything below them. Each mount_path is used once per Application or Job."
+                },
+                "volume_id": {
+                  "type": "string",
+                  "description": "Id of a Volume in the same Environment."
+                }
+              }
+            },
+            "description": "Volumes mounted into each run (ADR-0176). A Job with a Volume cannot use concurrency_policy ALLOW. The call is refused while a Job whose runs could overlap, or an Application, already mounts the same Volume. Needs the volume mount permission."
+          }
+        }
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

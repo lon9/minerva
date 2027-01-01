@@ -1,0 +1,47 @@
+# Traefik dynamic configuration (file provider) for StoragePlatformAdminService
+# (ADR-0092, the same ADR-0022 shape as audit-platform-routers.yml/
+# notification-platform-routers.yml): a deliberately *separate* file from
+# routers.yml so this surface never shares routers.yml's public "web"
+# entryPoint even by accident. Load this file only on Traefik static config's
+# internal-only entryPoint (e.g. "internal", bound to a loopback/VPN-only
+# interface) - never add "web" to entryPoints below, and never merge this
+# router into routers.yml (storage_routers_test.go's
+# TestRouters_PublicFilesNeverReferenceStoragePlatformAdminService guards the
+# latter).
+#
+# StoragePlatformAdminService (EnsureSystemBucket/GetSystemBucketCredentials)
+# lets a trusted system service (registry, build-controller, audit-writer)
+# create and obtain credentials for its own sys-<service>-<purpose> buckets.
+# It has no CheckPermission (AuthZ) guard: the handler admits only a caller
+# ForwardAuth verified locally as a trusted system service and forwarded as
+# X-Minerva-Principal-* headers, and derives the bucket namespace from that
+# verified caller, never from the request. ForwardAuth (AuthN only) is
+# therefore required below: without it every call fails closed.
+#
+# The backend is storage-admin's internal-only listener
+# (STORAGE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8102), the same one
+# service-operator-routers.yml's service-operator-storage points at -
+# StoragePlatformAdminService and ServiceOperatorService share one process
+# listener (cmd/storage-admin's newInternalMux), just routed here by a
+# different path prefix. This file keeps its own http.services entry so each
+# router file's tests can assert its own backend independently.
+
+http:
+  routers:
+    storage-platform-api:
+      rule: "PathPrefix(`/paas.storage.v1.StoragePlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: storage-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - same reasoning as
+    # notification-platform-routers.yml's backend: callers are real HTTP/2
+    # gRPC clients, not just Connect-JSON.
+    storage-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://storage-admin.storage.svc.cluster.local:8102"

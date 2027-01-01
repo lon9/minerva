@@ -1,0 +1,23 @@
+{
+  "name": "manifest_unpublish_template",
+  "description": "Withdraws a published template from the Organization. The template stays in its Project, and resources made from it stay.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Project that owns the template."
+      },
+      "template_id": {
+        "type": "string",
+        "description": "Id of the template."
+      }
+    },
+    "required": [
+      "project_id",
+      "template_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

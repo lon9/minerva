@@ -1,0 +1,10 @@
+apiVersion: v2
+name: jaeger
+description: >-
+  Jaeger v2 all-in-one Deployment/Service/PersistentVolumeClaim
+  (docs/todo/observability-implementation-todo.md Phase 8; ADR-0040: Badger
+  storage, single process). Receives traces over OTLP from the
+  otel-collector chart and serves the Jaeger UI.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

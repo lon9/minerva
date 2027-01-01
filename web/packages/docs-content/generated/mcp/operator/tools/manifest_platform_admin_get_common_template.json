@@ -1,0 +1,21 @@
+{
+  "name": "manifest_platform_admin_get_common_template",
+  "description": "Returns a common template and one of its versions. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "template_id": {
+        "type": "string",
+        "description": "Id of the common template."
+      },
+      "version": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "template_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": true
+}

@@ -1,0 +1,31 @@
+{
+  "_doc": "RPC coverage guard shared by sdk/typescript and sdk/python: every RPC of every paas service must be wrapped, unless the service or the RPC is listed here with a reason.",
+  "excludedServices": {
+    "paas.ai.v1.AiOperatorService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.application.v1.ApplicationPlatformService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.application.v1.ApplicationPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.audit.v1.AuditIngestService": "internal-only ingest for trusted system services",
+    "paas.audit.v1.AuditPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.database.v1.DatabasePlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.function.v1.FunctionPlatformService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.function.v1.FunctionPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.secret.v1.SecretPlatformService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.iam.v1.IamPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.iam.v1.IamWorkloadIdentityService": "called by workloads with their projected token over plain HTTP (auth.WorkloadIdentity), not through the gateway client",
+    "paas.manifest.v1.ManifestService": "the Web Console's and MCP's apply path and templates; SDK users apply manifests directly, and the CLI manages templates with the generated client (ADR-0179)",
+    "paas.manifest.v1.ManifestPlatformAdminService": "Operator surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.metering.v1.MeteringPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.metering.v1.UsageSourceService": "implemented by each service, not a client surface",
+    "paas.notification.v1.NotificationIngestService": "internal-only ingest for trusted system services",
+    "paas.notification.v1.NotificationPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.organization.v1.OrganizationPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.project.v1.ProjectPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.pubsub.v1.PubSubPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.routing.v1.RoutingPlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)",
+    "paas.serviceoperator.v1.ServiceOperatorService": "implemented by each service, not a client surface",
+    "paas.storage.v1.StoragePlatformAdminService": "Operator or trusted-system surface, out of scope (ADR-0152 Operator SDK)"
+  },
+  "excludedRpcs": {
+    "paas.iam.v1.IamAuthzService/CheckPermissionForPrincipals": "hot path for notification-worker, a trusted system service"
+  }
+}

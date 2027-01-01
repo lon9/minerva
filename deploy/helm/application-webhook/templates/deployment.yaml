@@ -1,0 +1,167 @@
+{{- $a := .Values.audit -}}
+{{- $k := .Values.kubeClusters -}}
+{{- $mount := "/etc/minerva/kubeconfigs" -}}
+{{- /* ADR-0147: one token per workload cluster, each with its own audience; "default" is this cluster. */ -}}
+{{- $tokenClusters := list -}}
+{{- if and $k.tokenAudiencePrefix $k.tokenClusterIDs -}}
+{{- $tokenClusters = without ($k.tokenClusterIDs | uniq | sortAlpha) "default" -}}
+{{- end -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "image.repository" "value" .Values.image.repository) -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "image.tag" "value" .Values.image.tag) -}}
+{{- if $k.tokenClusterIDs -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "kubeClusters.secretName (kubeClusters.tokenClusterIDs is set)" "value" $k.secretName) -}}
+{{- end -}}
+{{- if $a.writerAddr -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "audit.hydraTokenURL (audit.writerAddr is set)" "value" $a.hydraTokenURL) -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "audit.hydraClientID (audit.writerAddr is set)" "value" $a.hydraClientID) -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "audit.hydraClientSecretRef.name (audit.writerAddr is set)" "value" $a.hydraClientSecretRef.name) -}}
+{{- include "application-webhook.requireNonEmpty" (dict "name" "audit.hydraClientSecretRef.key (audit.writerAddr is set)" "value" $a.hydraClientSecretRef.key) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application-webhook
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: application-webhook
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: application-webhook
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.port }}"
+      labels:
+        app: application-webhook
+    spec:
+      serviceAccountName: application-webhook
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: application-webhook
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: application-webhook
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: application-webhook
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: APPLICATION_WEBHOOK_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.port) | quote }}
+            {{- if .Values.secretNamespace }}
+            - name: APPLICATION_WEBHOOK_SECRET_NAMESPACE
+              value: {{ .Values.secretNamespace | quote }}
+            {{- end }}
+            {{- if .Values.githubApp.secretName }}
+            - name: APPLICATION_WEBHOOK_GITHUB_APP_WEBHOOK_SECRET_VALUE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.githubApp.secretName | quote }}
+                  key: webhook-secret
+            - name: APPLICATION_WEBHOOK_GITHUB_APP_WEBHOOK_SECRET_REF
+              value: "env:APPLICATION_WEBHOOK_GITHUB_APP_WEBHOOK_SECRET_VALUE"
+            - name: APPLICATION_WEBHOOK_GITHUB_APP_NAMESPACE
+              value: {{ default .Release.Namespace .Values.githubApp.installationsNamespace | quote }}
+            {{- end }}
+            {{- if .Values.maxQueuedPerEnv }}
+            - name: APPLICATION_WEBHOOK_MAX_QUEUED_PER_ENV
+              value: {{ .Values.maxQueuedPerEnv | int | quote }}
+            {{- end }}
+            {{- if .Values.maxBodyBytes }}
+            - name: APPLICATION_WEBHOOK_MAX_BODY_BYTES
+              value: {{ .Values.maxBodyBytes | int | quote }}
+            {{- end }}
+            {{- if $k.secretName }}
+            - name: PLATFORM_KUBE_CLUSTERS_DIR
+              value: {{ $mount | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: APPLICATION_WEBHOOK_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: APPLICATION_WEBHOOK_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            - name: APPLICATION_WEBHOOK_HYDRA_TOKEN_URL
+              value: {{ $a.hydraTokenURL | quote }}
+            - name: APPLICATION_WEBHOOK_HYDRA_CLIENT_ID
+              value: {{ $a.hydraClientID | quote }}
+            - name: APPLICATION_WEBHOOK_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $a.hydraClientSecretRef.name | quote }}
+                  key: {{ $a.hydraClientSecretRef.key | quote }}
+            {{- end }}
+          {{- if $k.secretName }}
+          volumeMounts:
+            - name: kubeconfigs
+              mountPath: {{ $mount }}
+              readOnly: true
+            {{- if $tokenClusters }}
+            - name: workload-token
+              mountPath: /var/run/secrets/minerva-workload
+              readOnly: true
+            {{- end }}
+          {{- end }}
+      {{- if $k.secretName }}
+      volumes:
+        - name: kubeconfigs
+          secret:
+            secretName: {{ $k.secretName | quote }}
+        {{- if $tokenClusters }}
+        - name: workload-token
+          projected:
+            sources:
+              {{- range $id := $tokenClusters }}
+              - serviceAccountToken:
+                  audience: {{ printf "%s-%s" $k.tokenAudiencePrefix $id | quote }}
+                  expirationSeconds: {{ $k.tokenExpirationSeconds }}
+                  path: {{ printf "%s/token" $id | quote }}
+              {{- end }}
+        {{- end }}
+      {{- end }}

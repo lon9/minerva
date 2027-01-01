@@ -1,0 +1,9 @@
+apiVersion: v2
+name: log-collector
+description: >-
+  Fluent Bit DaemonSet that ships the stdout of tenant containers (env-*
+  namespaces only) to the cluster's VictoriaLogs (docs/design/workload-observability-design.md
+  9章, ADR-0079, spike 15). Cuts lines at 16 KiB and rate limits each workload.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

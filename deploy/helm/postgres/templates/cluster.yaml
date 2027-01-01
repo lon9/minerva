@@ -1,0 +1,75 @@
+{{- include "postgres.validate" . -}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Values.clusterName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  instances: {{ .Values.instances }}
+  imageName: {{ .Values.imageName | quote }}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: {{ .Values.podAntiAffinity }}
+  {{- if or .Values.postgresql.parameters (gt (int .Values.instances) 1) }}
+  postgresql:
+    {{- if gt (int .Values.instances) 1 }}
+    # A replica confirms every commit, so losing the primary's node loses none. preferred: writes go
+    # on when no replica is reachable.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    {{- end }}
+    {{- with .Values.postgresql.parameters }}
+    parameters:
+      {{- range $k, $v := . }}
+      {{ $k }}: {{ $v | quote }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  storage:
+    size: {{ .Values.storage.size | quote }}
+    storageClass: {{ .Values.storage.storageClassName | quote }}
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
+  {{- if .Values.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ .Values.clusterName }}-backups
+        {{- with .Values.backup.serverName }}
+        serverName: {{ . | quote }}
+        {{- end }}
+  {{- end }}
+  {{- if .Values.recovery.enabled }}
+  # Read only when the Cluster is created.
+  bootstrap:
+    recovery:
+      source: origin
+      {{- with .Values.recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ .Values.clusterName }}-backups
+          serverName: {{ .Values.recovery.serverName | quote }}
+  {{- end }}
+  # Role per service; the Databases below are owned by them.
+  managed:
+    roles:
+      {{- range .Values.databases }}
+      - name: {{ .name }}
+        ensure: present
+        login: true
+        {{- if .createRole }}
+        createrole: true
+        {{- end }}
+        passwordSecret:
+          name: {{ printf "%s%s" $.Values.passwordSecretPrefix .name }}
+      {{- end }}

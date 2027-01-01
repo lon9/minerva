@@ -1,0 +1,4 @@
+image:
+  repository: ghcr.io/minerva/iam-nodeagent
+  tag: 0.1.0
+backendAddr: iam-authz.iam.svc.cluster.local:9095

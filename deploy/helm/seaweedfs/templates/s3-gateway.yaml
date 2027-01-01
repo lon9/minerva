@@ -1,0 +1,98 @@
+{{- if .Values.s3Gateway.enabled }}
+{{- $ns := .Release.Namespace -}}
+{{- $gw := .Values.s3Gateway -}}
+# Standalone S3 gateway (docs/architecture/scalability-design.md 4.5): stateless `weed s3` Pods in
+# front of the filer, same Secret and flags the filer used in-process. The seaweedfs-s3
+# Service (filer.yaml) selects these Pods instead of the filer.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs-s3-gateway
+  namespace: {{ $ns }}
+spec:
+  {{- if not $gw.autoscaling.enabled }}
+  replicas: {{ $gw.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs-s3-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seaweedfs-s3-gateway
+    spec:
+      securityContext:
+        {{- include "seaweedfs.podSecurityContext" . | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: seaweedfs-s3-gateway
+      containers:
+        - name: s3
+          image: {{ include "seaweedfs.image" . }}
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          args:
+            - s3
+            - -port=8333
+            - -filer={{ include "seaweedfs.filers" . }}
+            - -config=/etc/seaweedfs/s3.json
+            - -iam.config=/etc/seaweedfs/iam.json
+            - -allowedOrigins={{ .Values.allowedOrigin }}
+          ports:
+            - {name: s3, containerPort: 8333}
+          readinessProbe:
+            tcpSocket: {port: s3}
+          resources:
+            {{- toYaml $gw.resources | nindent 12 }}
+          securityContext:
+            {{- include "seaweedfs.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: s3-config, mountPath: /etc/seaweedfs, readOnly: true}
+      volumes:
+        - name: s3-config
+          secret:
+            secretName: {{ .Values.s3SecretName | quote }}
+            items:
+              - {key: s3.json, path: s3.json}
+              - {key: iam.json, path: iam.json}
+{{- if $gw.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: seaweedfs-s3-gateway
+  namespace: {{ $ns }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: seaweedfs-s3-gateway
+  minReplicas: {{ $gw.autoscaling.minReplicas }}
+  maxReplicas: {{ $gw.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $gw.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if and $gw.podDisruptionBudget.enabled (or $gw.autoscaling.enabled (gt (int $gw.replicas) 1)) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: seaweedfs-s3-gateway
+  namespace: {{ $ns }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs-s3-gateway
+{{- end }}
+{{- end }}

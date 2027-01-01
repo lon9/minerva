@@ -1,0 +1,140 @@
+{{- $c := .Values.config -}}
+{{- $j := .Values.jwt -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $r := .Values.clickhouse.runtimeDsnSecretRef -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "clickhouse.runtimeDsnSecretRef.name" $r.name "clickhouse.runtimeDsnSecretRef.key" $r.key "clickhouse.insertQuorum" .Values.clickhouse.insertQuorum "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "jwt.jwksURL" $j.jwksURL "jwt.issuer" $j.issuer -}}
+{{- include "audit-writer.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-writer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: audit-writer
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: audit-writer
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.metricsPort }}"
+      labels:
+        app: audit-writer
+        # deploy/helm/audit-network-policies selects the writer's Pods by this
+        # label, so it must match that chart's auditWriterPodSelector.
+        app.kubernetes.io/name: audit-writer
+    spec:
+      serviceAccountName: audit-writer
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: audit-writer
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: audit-writer
+        {{- end }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: audit-writer
+          image: "{{ include "audit-writer.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "audit-writer.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.service.grpcPort }}
+            - name: metrics
+              containerPort: {{ .Values.service.metricsPort }}
+          # The process has no health endpoint. The gRPC port opens only once
+          # the ingest listener is up, so it gates readiness; the metrics
+          # listener runs independently of the gRPC one, so it is the liveness
+          # signal.
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: AUDIT_WRITER_GRPC_ADDR
+              value: {{ printf ":%d" (int .Values.service.grpcPort) | quote }}
+            - name: AUDIT_WRITER_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.service.metricsPort) | quote }}
+            - name: AUDIT_CLICKHOUSE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $r.name | quote }}
+                  key: {{ $r.key | quote }}
+            - name: AUDIT_WRITER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: AUDIT_WRITER_JWKS_URL
+              value: {{ $j.jwksURL | quote }}
+            - name: AUDIT_WRITER_JWT_ISSUER
+              value: {{ $j.issuer | quote }}
+            {{- if $j.audience }}
+            - name: AUDIT_WRITER_JWT_AUDIENCE
+              value: {{ $j.audience | quote }}
+            {{- end }}
+            - name: AUDIT_WRITER_INSERT_QUORUM
+              value: {{ printf "%d" (int .Values.clickhouse.insertQuorum) | quote }}
+            {{- if $c.internalProjectID }}
+            - name: AUDIT_WRITER_INTERNAL_PROJECT_ID
+              value: {{ $c.internalProjectID | quote }}
+            {{- end }}
+            {{- if $c.grpcMaxConnectionAge }}
+            - name: AUDIT_WRITER_GRPC_MAX_CONNECTION_AGE
+              value: {{ $c.grpcMaxConnectionAge | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: AUDIT_WRITER_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if $c.maxBatchEvents }}
+            - name: AUDIT_WRITER_MAX_BATCH_EVENTS
+              value: {{ $c.maxBatchEvents | quote }}
+            {{- end }}
+            {{- if $c.batchMaxWait }}
+            - name: AUDIT_WRITER_BATCH_MAX_WAIT
+              value: {{ $c.batchMaxWait | quote }}
+            {{- end }}
+            {{- if $c.maxEventsPerRequest }}
+            - name: AUDIT_WRITER_MAX_EVENTS_PER_REQUEST
+              value: {{ $c.maxEventsPerRequest | quote }}
+            {{- end }}
+            {{- if $c.rateLimitEventsPerSecond }}
+            - name: AUDIT_WRITER_RATE_LIMIT_EVENTS_PER_SECOND
+              value: {{ $c.rateLimitEventsPerSecond | quote }}
+            {{- end }}
+            {{- if $c.rateLimitBurst }}
+            - name: AUDIT_WRITER_RATE_LIMIT_BURST
+              value: {{ $c.rateLimitBurst | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}

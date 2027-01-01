@@ -1,0 +1,44 @@
+# promtool test rules deploy/helm/prometheus/rules/alertmanager-alerts.test.yml
+# (docker: run promtool from the prom/prometheus image with --entrypoint promtool).
+rule_files:
+  - alertmanager-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{integration="discord"}'
+        values: '0+3x30'
+      - series: 'prometheus_notifications_alertmanagers_discovered'
+        values: '0x30'
+    alert_rule_test:
+      # The heartbeat fires from the first evaluation.
+      - eval_time: 1m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+            exp_annotations:
+              summary: "Heartbeat: Prometheus and Alertmanager are alive"
+              description: "This alert always fires. If it stops arriving at the direct receiver, alerting is down."
+      # Failures that last the 10 minute window fire; a quiet integration does not.
+      - eval_time: 20m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              integration: discord
+            exp_annotations:
+              summary: "Alertmanager cannot deliver discord notifications"
+              description: "Notifications to discord have been failing for 10 minutes. Check the webhook Secret (revoked or rate-limited?) and the egress to the receiver."
+      - eval_time: 3m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      # No Alertmanager discovered for 5 minutes.
+      - eval_time: 10m
+        alertname: PrometheusNotConnectedToAlertmanagers
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Prometheus has no Alertmanager"
+              description: "Prometheus discovers no Alertmanager, so no alert reaches anyone. Check the alerting block of prometheus.yml and the alertmanager Service."

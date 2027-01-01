@@ -1,0 +1,37 @@
+# The platform Prometheus (Flagger's analysis, workload metrics, usage rules).
+# minerva's own services are scraped by the annotated-pods job (their Pod annotations), so one
+# this stack does not install has no target; scrapeTargets keeps only the filtered/third-party ones.
+cadvisor:
+  # kind's kubelet certificate has a hostname SAN only (see the chart's values).
+  insecureSkipVerify: true
+persistence:
+  # kind's default StorageClass; a short-lived dev TSDB.
+  size: 2Gi
+# database-admin's GetUsage source: the CloudNativePG exporter of every Database Pod.
+cloudnativePG:
+  enabled: true
+# workloadobs's request rate, error rate and latency for a Function come from the Knative
+# queue-proxy Pods; without this scrape job those series are empty.
+knativeFunctions:
+  enabled: true
+# paas_crd_objects, the source of rules/function-revision-alerts.yml; the Orchestrator has no Service.
+orchestrator:
+  enabled: true
+  namespace: paas-system
+# OPS-04: the direct path from a firing rule to a Discord channel. The webhook is the Secret
+# alertmanager-webhook that stack.sh creates from ALERTMANAGER_WEBHOOK_URL in .env.
+alertmanager:
+  # ADR-0135 Decision 10: the same alerts also become Operator notifications (the direct receiver
+  # below keeps sending). The token Secret is created by stack.sh's pre_install_prometheus.
+  bridge:
+    enabled: true
+    url: http://alertmanager-bridge.monitoring.svc.cluster.local:8095/alerts
+    tokenSecret: {name: alertmanager-bridge-token, key: token}
+  receiver:
+    type: discord
+    webhookSecret:
+      name: alertmanager-webhook
+# The dev stack takes no backups: neither chart is installed.
+backupJobAlerts:
+  etcdSnapshot: false
+  replicator: false

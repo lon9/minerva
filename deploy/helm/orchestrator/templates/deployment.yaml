@@ -1,0 +1,271 @@
+{{- $c := .Values.config -}}
+{{- $n := .Values.notification -}}
+{{- $a := .Values.audit -}}
+{{- $d := .Values.database -}}
+{{- $kv := .Values.kv -}}
+{{- $b := $d.backup -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.traefikNamespace" "value" $c.traefikNamespace) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.egressDenyCIDRs" "value" $c.egressDenyCIDRs) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.storageNamespace" "value" $c.storageNamespace) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.storagePodLabels" "value" $c.storagePodLabels) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.podSecurityVersion" "value" $c.podSecurityVersion) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.workloadIdentityAudience" "value" $c.workloadIdentityAudience) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.appsBaseDomain" "value" $c.appsBaseDomain) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "image.repository" "value" .Values.image.repository) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "image.tag" "value" .Values.image.tag) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.storagePort" "value" $c.storagePort) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.gatewayPort" "value" $c.gatewayPort) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.gatewayURL" "value" $c.gatewayURL) -}}
+{{- range $service := list "build-controller" "config-admin" "database-admin" "kv-admin" -}}
+{{- $r := index (default dict $c.secretReaders) $service | default dict -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" (printf "config.secretReaders.%s.kind" $service) "value" $r.kind) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" (printf "config.secretReaders.%s.name" $service) "value" $r.name) -}}
+{{- if eq (toString $r.kind) "ServiceAccount" -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" (printf "config.secretReaders.%s.namespace (kind is ServiceAccount)" $service) "value" $r.namespace) -}}
+{{- end -}}
+{{- end -}}
+{{- /* One Hydra client serves both senders (a trusted system ServiceAccount gets every ingest audience). */ -}}
+{{- if or $n.workerAddr $a.writerAddr -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "notification.hydraTokenURL (notification.workerAddr or audit.writerAddr is set)" "value" $n.hydraTokenURL) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "notification.hydraClientID (notification.workerAddr or audit.writerAddr is set)" "value" $n.hydraClientID) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "notification.hydraClientSecretRef.name (notification.workerAddr or audit.writerAddr is set)" "value" $n.hydraClientSecretRef.name) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "notification.hydraClientSecretRef.key (notification.workerAddr or audit.writerAddr is set)" "value" $n.hydraClientSecretRef.key) -}}
+{{- end -}}
+{{- if and $d.enabled $b.objectStore -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "database.backup.endpointURL (database.backup.objectStore is set)" "value" $b.endpointURL) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "database.backup.credentialsSecret (database.backup.objectStore is set)" "value" $b.credentialsSecret) -}}
+{{- end -}}
+{{- $labels := list -}}
+{{- range $k, $v := $c.storagePodLabels -}}
+{{- $labels = append $labels (printf "%s=%s" $k $v) -}}
+{{- end -}}
+{{- $registryLabels := list -}}
+{{- range $k, $v := $c.registryPodLabels -}}
+{{- $registryLabels = append $registryLabels (printf "%s=%s" $k $v) -}}
+{{- end -}}
+{{- $registrySet := or $c.registryNamespace $c.registryPodLabels $c.registryPort -}}
+{{- if $registrySet -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.registryNamespace (registry egress is all-or-nothing)" "value" $c.registryNamespace) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.registryPodLabels (registry egress is all-or-nothing)" "value" $c.registryPodLabels) -}}
+{{- include "orchestrator.requireNonEmpty" (dict "name" "config.registryPort (registry egress is all-or-nothing)" "value" $c.registryPort) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: orchestrator
+spec:
+  # More than one replica turns leader election on (LEADER_ELECT below), so only the
+  # leader reconciles; the others wait on the Lease.
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: orchestrator
+  template:
+    metadata:
+      labels:
+        app: orchestrator
+    spec:
+      serviceAccountName: orchestrator
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: orchestrator
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          # The process has no health endpoint; every replica, leader or standby, serves
+          # /metrics, so the port answering is the signal (OPS-06).
+          readinessProbe:
+            tcpSocket:
+              port: metrics
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            {{- if .Values.platformCA.configMapName }}
+            - name: ORCHESTRATOR_PLATFORM_CA_FILE
+              value: /etc/minerva/platform-ca/ca.crt
+            {{- end }}
+            {{- range $name, $count := .Values.reconcileConcurrency }}
+            - name: {{ if eq $name "all" }}RECONCILE_CONCURRENCY{{ else }}RECONCILE_CONCURRENCY_{{ $name | upper | replace "-" "_" }}{{ end }}
+              value: {{ $count | quote }}
+            {{- end }}
+            {{- if gt (int .Values.replicas) 1 }}
+            - name: LEADER_ELECT
+              value: "true"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- end }}
+            - name: PLATFORM_TRAEFIK_NAMESPACE
+              value: {{ $c.traefikNamespace | quote }}
+            - name: PLATFORM_EGRESS_DENY_CIDRS
+              value: {{ join "," $c.egressDenyCIDRs | quote }}
+            {{- with $c.egressPortLimits }}
+            - name: PLATFORM_EGRESS_PORT_LIMITS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            - name: PLATFORM_STORAGE_NAMESPACE
+              value: {{ $c.storageNamespace | quote }}
+            - name: PLATFORM_STORAGE_POD_LABELS
+              value: {{ join "," $labels | quote }}
+            - name: PLATFORM_STORAGE_PORT
+              value: {{ $c.storagePort | int | quote }}
+            {{- with $c.storageCIDRs }}
+            - name: PLATFORM_STORAGE_CIDRS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $c.storageAddrs }}
+            - name: PLATFORM_STORAGE_ADDRS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $c.tenantNATSCIDRs }}
+            - name: PLATFORM_TENANT_NATS_CIDRS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $c.tenantNATSAddrs }}
+            - name: PLATFORM_TENANT_NATS_ADDRS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if $registrySet }}
+            - name: PLATFORM_REGISTRY_NAMESPACE
+              value: {{ $c.registryNamespace | quote }}
+            - name: PLATFORM_REGISTRY_POD_LABELS
+              value: {{ join "," $registryLabels | quote }}
+            - name: PLATFORM_REGISTRY_PORT
+              value: {{ $c.registryPort | int | quote }}
+            {{- end }}
+            - name: PLATFORM_GATEWAY_PORT
+              value: {{ $c.gatewayPort | int | quote }}
+            - name: PLATFORM_GATEWAY_URL
+              value: {{ $c.gatewayURL | quote }}
+            - name: PLATFORM_POD_SECURITY_VERSION
+              value: {{ $c.podSecurityVersion | quote }}
+            - name: PLATFORM_WORKLOAD_IDENTITY_AUDIENCE
+              value: {{ $c.workloadIdentityAudience | quote }}
+            - name: PLATFORM_APPS_BASE_DOMAIN
+              value: {{ $c.appsBaseDomain | quote }}
+            # The RBAC subject of each Secret-reading controller (IMP-14); the Environment
+            # reconciler binds its read role to it in every env Namespace.
+            - name: PLATFORM_ENV_SECRET_READERS
+              value: {{ toJson $c.secretReaders | quote }}
+            - name: PLATFORM_FLAGGER_ENABLED
+              value: {{ $c.flaggerEnabled | quote }}
+            - name: PLATFORM_KNATIVE_ENABLED
+              value: {{ $c.knativeEnabled | quote }}
+            - name: PLATFORM_WORKSPACES_ENABLED
+              value: {{ $c.workspacesEnabled | quote }}
+            {{- if $c.volumeRWXStorageClass }}
+            - name: PLATFORM_VOLUME_RWX_STORAGE_CLASS
+              value: {{ $c.volumeRWXStorageClass | quote }}
+            {{- end }}
+            {{- if $c.prometheusNamespace }}
+            - name: PLATFORM_PROMETHEUS_NAMESPACE
+              value: {{ $c.prometheusNamespace | quote }}
+            {{- end }}
+            {{- if $c.workloadAuthAddress }}
+            - name: PLATFORM_WORKLOAD_AUTH_ADDRESS
+              value: {{ $c.workloadAuthAddress | quote }}
+            {{- end }}
+            {{- if $c.functionInvokerImage }}
+            - name: PLATFORM_FUNCTION_INVOKER_IMAGE
+              value: {{ $c.functionInvokerImage | quote }}
+            {{- end }}
+            {{- if $c.releaseRetentionCount }}
+            - name: RELEASE_RETENTION_COUNT
+              value: {{ $c.releaseRetentionCount | int | quote }}
+            {{- end }}
+            {{- if $c.canaryStallTimeout }}
+            - name: CANARY_STALL_TIMEOUT
+              value: {{ $c.canaryStallTimeout | quote }}
+            {{- end }}
+            {{- if $d.enabled }}
+            - name: PLATFORM_DATABASE_ENABLED
+              value: "true"
+            - name: PLATFORM_DATABASE_REQUIRE_ANTI_AFFINITY
+              value: {{ $d.requireAntiAffinity | quote }}
+            {{- if $d.imageRepository }}
+            - name: PLATFORM_DATABASE_IMAGE_REPOSITORY
+              value: {{ $d.imageRepository | quote }}
+            {{- end }}
+            {{- if $d.operatorNamespace }}
+            - name: PLATFORM_DATABASE_OPERATOR_NAMESPACE
+              value: {{ $d.operatorNamespace | quote }}
+            {{- end }}
+            {{- if $b.objectStore }}
+            - name: PLATFORM_DATABASE_BACKUP_OBJECT_STORE
+              value: {{ $b.objectStore | quote }}
+            - name: PLATFORM_DATABASE_BACKUP_ENDPOINT_URL
+              value: {{ $b.endpointURL | quote }}
+            - name: PLATFORM_DATABASE_BACKUP_CREDENTIALS_SECRET
+              value: {{ $b.credentialsSecret | quote }}
+            {{- if $b.bucket }}
+            - name: PLATFORM_DATABASE_BACKUP_BUCKET
+              value: {{ $b.bucket | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if $kv.enabled }}
+            - name: PLATFORM_KV_ENABLED
+              value: "true"
+            {{- if $kv.image }}
+            - name: PLATFORM_KV_IMAGE
+              value: {{ $kv.image | quote }}
+            {{- end }}
+            {{- end }}
+            - name: ORCHESTRATOR_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.metrics.port) | quote }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: ORCHESTRATOR_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: ORCHESTRATOR_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: ORCHESTRATOR_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: ORCHESTRATOR_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if or $n.workerAddr $a.writerAddr }}
+            - name: ORCHESTRATOR_HYDRA_TOKEN_URL
+              value: {{ $n.hydraTokenURL | quote }}
+            - name: ORCHESTRATOR_HYDRA_CLIENT_ID
+              value: {{ $n.hydraClientID | quote }}
+            - name: ORCHESTRATOR_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $n.hydraClientSecretRef.name | quote }}
+                  key: {{ $n.hydraClientSecretRef.key | quote }}
+            {{- end }}
+          {{- if .Values.platformCA.configMapName }}
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /etc/minerva/platform-ca
+              readOnly: true
+      volumes:
+        - name: platform-ca
+          configMap:
+            name: {{ .Values.platformCA.configMapName | quote }}
+          {{- end }}

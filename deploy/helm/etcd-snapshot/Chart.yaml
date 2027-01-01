@@ -1,0 +1,11 @@
+apiVersion: v2
+name: etcd-snapshot
+description: >-
+  Hourly etcd snapshot of a kubeadm or k3s (embedded etcd) control plane (ADR-0082, ADR-0137). The snapshot is
+  encrypted (rclone crypt) and written straight to an off-cluster S3-compatible bucket, so a
+  loss of the cluster, or of the Platform's SeaweedFS, does not take the backup with it.
+  Install one release per cluster whose etcd you run (the Platform cluster and each workload
+  cluster). Managed Kubernetes that hides etcd uses the provider's control-plane backup instead.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,29 @@
+{{- include "nats.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats
+  namespace: {{ .Release.Namespace }}
+data:
+  nats.conf: |
+    port: 4222
+    http: 8222
+    server_name: $SERVER_NAME
+
+    # Acknowledged messages must survive a crash (ADR-0045 Decision 2).
+    jetstream {
+      store_dir: /data
+      sync_interval: always
+    }
+
+    {{- if gt (int .Values.replicas) 1 }}
+    cluster {
+      name: minerva-nats
+      port: 6222
+      routes: [
+        {{- range $i := until (int .Values.replicas) }}
+        nats://nats-{{ $i }}.nats-headless.{{ $.Release.Namespace }}.svc:6222
+        {{- end }}
+      ]
+    }
+    {{- end }}

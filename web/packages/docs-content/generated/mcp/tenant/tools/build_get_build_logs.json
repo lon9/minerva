@@ -1,0 +1,27 @@
+{
+  "name": "build_get_build_logs",
+  "description": "Returns the archived log of a finished Build (init and main container output, each under a \"==\u003e name \u003c==\" heading, truncated per container at 4 MiB). The log is archived shortly after the Build ends, so this fails with FAILED_PRECONDITION while the Build is still running, when it has no Pod (existing_image source), or when archiving is off or has not succeeded yet; retry later or check the Build's LogsArchived condition.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "build_id": {
+        "type": "string",
+        "description": "Id of the Build whose log to fetch."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Build lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

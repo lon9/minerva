@@ -1,0 +1,14 @@
+{
+  "name": "routing_platform_admin_unblock_hostname",
+  "description": "Removes a hostname from the block list so it can be registered again. Idempotent. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "hostname": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: mcp-adapter
+description: >-
+  mcp-adapter (MCP Adapter, ADR-0034/0036) for the Platform cluster: the tenant
+  MCP endpoint behind Traefik's public entryPoint and the Operator endpoint
+  behind its internal-only entryPoint. It is its own OAuth 2.1 Resource Server,
+  so Traefik passes its traffic through without ForwardAuth.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

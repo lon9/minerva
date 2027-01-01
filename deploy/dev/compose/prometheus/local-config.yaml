@@ -1,0 +1,99 @@
+# Local dev Prometheus config for docker-compose's `observability` profile
+# (docs/design/observability-design.md, 12章 covers the Collector/Jaeger trace
+# side; metrics stay pull-based via each service's /metrics endpoint -
+# Phase 3 - so this file is what actually scrapes them rather than leaving
+# them unscraped). Off by default - only loaded when
+# `docker compose --profile observability up prometheus` runs.
+#
+# minerva's Go services run as host processes via the Procfile (goreman/air),
+# not compose containers (see docker-compose.yml's header comment), so scrape
+# targets use host.docker.internal (this compose service's extra_hosts:
+# host-gateway mapping) at each service's own documented default HTTPAddr/
+# MetricsAddr (cmd/*/config.go), not a compose service name.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: iam-authz
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+  - job_name: iam-admin
+    static_configs:
+      - targets: ["host.docker.internal:8081"]
+  - job_name: project-admin
+    static_configs:
+      - targets: ["host.docker.internal:8082"]
+  - job_name: iam-nodeagent
+    static_configs:
+      - targets: ["host.docker.internal:8085"]
+  - job_name: traefik
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+  # Services below are scraped at their cmd/*/config.go defaults. Services that are not
+  # running just show as DOWN.
+  - job_name: application-admin
+    static_configs:
+      - targets: ["host.docker.internal:8095"]
+  - job_name: application-webhook
+    static_configs:
+      - targets: ["host.docker.internal:8108"]
+  - job_name: audit-admin
+    static_configs:
+      - targets: ["host.docker.internal:8086"]
+  - job_name: audit-writer
+    static_configs:
+      - targets: ["host.docker.internal:8087"]
+  - job_name: ai-admin
+    static_configs:
+      - targets: ["host.docker.internal:8125"]
+  - job_name: build-admin
+    static_configs:
+      - targets: ["host.docker.internal:8097"]
+  - job_name: config-admin
+    static_configs:
+      - targets: ["host.docker.internal:8106"]
+  - job_name: database-admin
+    static_configs:
+      - targets: ["host.docker.internal:8119"]
+  - job_name: function-admin
+    static_configs:
+      - targets: ["host.docker.internal:8115"]
+  - job_name: mcp-adapter
+    static_configs:
+      - targets: ["host.docker.internal:8445"]
+  - job_name: metering-admin
+    static_configs:
+      - targets: ["host.docker.internal:8123"]
+  - job_name: notification-admin
+    static_configs:
+      - targets: ["host.docker.internal:8089"]
+  - job_name: notification-worker
+    static_configs:
+      - targets: ["host.docker.internal:8090"]
+  - job_name: organization-admin
+    static_configs:
+      - targets: ["host.docker.internal:8093"]
+  - job_name: pubsub-admin
+    static_configs:
+      - targets: ["host.docker.internal:8113"]
+  - job_name: registry-admin
+    static_configs:
+      - targets: ["host.docker.internal:8103"]
+  - job_name: release-admin
+    static_configs:
+      - targets: ["host.docker.internal:8099"]
+  - job_name: routing-admin
+    static_configs:
+      - targets: ["host.docker.internal:8111"]
+  - job_name: storage-admin
+    static_configs:
+      - targets: ["host.docker.internal:8101"]
+  - job_name: workload-auth
+    static_configs:
+      - targets: ["host.docker.internal:8117"]
+  - job_name: workloadobs-admin
+    static_configs:
+      - targets: ["host.docker.internal:8109"]
+  - job_name: function-trigger-dispatcher
+    static_configs:
+      - targets: ["host.docker.internal:8127"]

@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package paas.routing.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/routing/v1;routingv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/routing/v1/routing.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// routing-service-design.md chapter 6. Abuse handling for operators. The tenant-facing
+// RoutingService is unchanged; these are separate RPCs. Callers are limited to trusted system
+// services (trusted_system_service claim), and CheckPermission is not used (served on the
+// internal-only listener, not on the public entrypoint).
+service RoutingPlatformAdminService {
+  // Searches live domains across all Projects. hostname is an exact match.
+  rpc ListAllCustomDomains(ListAllCustomDomainsRequest) returns (ListCustomDomainsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists custom domains across every Project, optionally filtered by hostname, project_id and state, paginated via page_size/page_token. The tenant routing tools only see one Project. Read-only. Also callable by a trusted system service." };
+  }
+  // Deletes the CRD and sets RELEASED. reason is required. Idempotent (does nothing if already released).
+  rpc ForceReleaseCustomDomain(ForceReleaseCustomDomainRequest) returns (CustomDomain) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "custom_domain_id", description: "Releases a custom domain by custom_domain_id regardless of its owner, as abuse response: its routing resource is deleted and the domain becomes RELEASED. reason is required. Idempotent: an already released domain is left as it is. Also callable by a trusted system service. The caller must re-confirm the custom_domain_id." };
+  }
+  // Makes a host name (exact match only) unclaimable. Idempotent. Existing domains are not released.
+  rpc BlockHostname(BlockHostnameRequest) returns (BlockedHostname) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "hostname", description: "Blocks an exact hostname so that no Project can register it as a custom domain. It does not release a domain that is already registered; use ForceReleaseCustomDomain for that. reason records why. Idempotent. Also callable by a trusted system service. The caller must re-confirm the hostname." };
+  }
+  rpc UnblockHostname(UnblockHostnameRequest) returns (UnblockHostnameResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Removes a hostname from the block list so it can be registered again. Idempotent. Also callable by a trusted system service." };
+  }
+  rpc ListBlockedHostnames(ListBlockedHostnamesRequest) returns (ListBlockedHostnamesResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the blocked hostnames with their reason and creation time, paginated via page_size/page_token. Read-only. Also callable by a trusted system service." };
+  }
+}
+
+message ListAllCustomDomainsRequest {
+  // Optional. Exact match after normalization.
+  string hostname = 1;
+  // Optional.
+  string project_id = 2;
+  // Optional. If empty, all live states. One of PENDING_DNS / PROVISIONING / ACTIVE /
+  // DNS_MISCONFIGURED / FAILED / EXPIRED / RELEASED / DELETING.
+  string state = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ForceReleaseCustomDomainRequest {
+  string custom_domain_id = 1;
+  // Carried on the audit event and on the notification to the target Project. Cannot be empty.
+  string reason = 2;
+}
+
+message BlockedHostname {
+  string hostname = 1;
+  string reason = 2;
+  google.protobuf.Timestamp create_time = 3;
+}
+
+message BlockHostnameRequest {
+  string hostname = 1;
+  string reason = 2;
+}
+
+message UnblockHostnameRequest {
+  string hostname = 1;
+}
+
+message UnblockHostnameResponse {}
+
+message ListBlockedHostnamesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListBlockedHostnamesResponse {
+  repeated BlockedHostname blocked_hostnames = 1;
+  string next_page_token = 2;
+}

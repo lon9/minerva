@@ -1,0 +1,20 @@
+{
+  "name": "k_v_get_connection_info",
+  "description": "Returns how to reach the KVStore (host, port, user, CA certificate and a rediss:// URI) without the password. Connections are TLS only and the endpoint is reachable only from inside the Environment. Fails with FAILED_PRECONDITION until the KVStore has an endpoint. Use ReadKVCredentials for the password.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "kv_store_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

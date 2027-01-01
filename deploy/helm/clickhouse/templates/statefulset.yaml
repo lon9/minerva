@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: clickhouse
+spec:
+  replicas: {{ .Values.replicas }}
+  serviceName: clickhouse-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: clickhouse
+  template:
+    metadata:
+      labels:
+        app: clickhouse
+        app.kubernetes.io/name: clickhouse
+    spec:
+      affinity:
+        {{- include "clickhouse.podAntiAffinity" (dict "mode" .Values.podAntiAffinity "labels" (dict "app" "clickhouse")) | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: clickhouse
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # The entrypoint would write users.d/default-user.xml, which fails on the
+            # read-only Secret mount; the shipped default user is loopback-only.
+            - name: CLICKHOUSE_SKIP_USER_SETUP
+              value: "1"
+            - name: DDL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.distributedDDL.passwordSecretRef.name | quote }}
+                  key: {{ .Values.distributedDDL.passwordSecretRef.key | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: native, containerPort: 9000}
+            - {name: http, containerPort: 8123}
+            - {name: interserver, containerPort: 9009}
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            initialDelaySeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/clickhouse-server/config.d/cluster.xml, subPath: cluster.xml, readOnly: true}
+            - {name: users, mountPath: /etc/clickhouse-server/users.d/users.xml, subPath: users.xml, readOnly: true}
+            - {name: data, mountPath: /var/lib/clickhouse}
+      volumes:
+        - name: config
+          configMap:
+            name: clickhouse-config
+        - name: users
+          secret:
+            secretName: {{ .Values.usersSecretName | quote }}
+  volumeClaimTemplates:
+    {{- include "clickhouse.claim" .Values.storage | nindent 4 }}

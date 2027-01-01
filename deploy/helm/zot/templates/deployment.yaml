@@ -1,0 +1,16 @@
+{{- if le (int .Values.replicas) 1 }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: zot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zot
+  template:
+    {{- include "zot.podTemplate" . | nindent 4 }}
+{{- end }}

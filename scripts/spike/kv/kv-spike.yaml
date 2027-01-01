@@ -1,0 +1,81 @@
+# Spike C1/C2/C3/C5: Valkey under PSS restricted, TLS-only, ACL via aclfile Secret.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kv-spike
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kvs
+  namespace: kv-spike
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: kvs}}
+  template:
+    metadata:
+      labels: {app: kvs}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: valkey
+        image: valkey/valkey:8.1-alpine
+        args:
+        - valkey-server
+        - --save
+        - ""
+        - --appendonly
+        - "no"
+        - --port
+        - "0"
+        - --tls-port
+        - "6379"
+        - --tls-cert-file
+        - /tls/tls.crt
+        - --tls-key-file
+        - /tls/tls.key
+        - --tls-ca-cert-file
+        - /tls/ca.crt
+        - --tls-auth-clients
+        - "no"
+        - --aclfile
+        - /acl/users.acl
+        - --maxmemory
+        - 64mb
+        - --maxmemory-policy
+        - allkeys-lru
+        - --maxclients
+        - "1000"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {cpu: 250m, memory: 128Mi}
+        volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: tls, mountPath: /tls, readOnly: true}
+        - {name: acl, mountPath: /acl, readOnly: true}
+      volumes:
+      - name: data
+        emptyDir: {sizeLimit: 16Mi}
+      - name: tls
+        secret: {secretName: kvs-tls}
+      - name: acl
+        secret: {secretName: kvs-acl}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kvs, namespace: kv-spike}
+spec:
+  selector: {app: kvs}
+  ports: [{port: 6379}]

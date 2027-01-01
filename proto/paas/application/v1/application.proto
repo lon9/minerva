@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+package paas.application.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/application/v1;applicationv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/mcp/v1/annotations.proto";
+import "paas/application/v1/volume.proto";
+
+// application-execution-design.md section 3.2 and chapter 6. Application has no database of its
+// own; the Application CRD in each Environment's Namespace is the source of truth (ADR-0082).
+// Every RPC takes project_id and environment_id, and authorization is decided by project_id.
+// The service verifies that environment_id belongs to that project.
+
+service ApplicationService {
+  rpc CreateApplication(CreateApplicationRequest) returns (Application) {
+    option (paas.mcp.v1.tool) = { description: "Creates an Application in the Environment identified by environment_id under project_id and returns it with its newly assigned application_id. It is not running anything until a Release is promoted. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared, and NOT_FOUND if the Environment does not exist in the Project." };
+  }
+  rpc GetApplication(GetApplicationRequest) returns (Application) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Application identified by application_id in the given Environment. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc ListApplications(ListApplicationsRequest) returns (ListApplicationsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Applications in the given Environment, paginated via page_size/page_token. Set name to return only the Application with that name." };
+  }
+  rpc UpdateApplication(UpdateApplicationRequest) returns (Application) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: displayName, scaling, resources, autoBuild, accessAuth or labels (paths are lowerCamelCase, nested ones like scaling.minReplicas are allowed, \"*\" replaces all of them). name and kind cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Application. An update without it is refused (INVALID_ARGUMENT); if the Application changed since that read it fails with ABORTED, so read it again and retry. Does not change which Release is running." };
+  }
+  // Deliberately not an MCP tool: the response carries a long-lived secret that
+  // keeps working after the agent's MCP client is removed.
+  rpc RotateWebhookSecret(RotateWebhookSecretRequest) returns (RotateWebhookSecretResponse);
+  rpc SetAutoActivate(SetAutoActivateRequest) returns (SetAutoActivateResponse) {
+    option (paas.mcp.v1.tool) = { description: "Turns automatic activation on or off for an Environment. When on, a Release created by a successful Git-push Build becomes the active Release by itself (rolled out per its rolloutStrategy); when off (the default), such a Release is only created and must be promoted by hand. Applies to every Application in the Environment and does not touch Releases that already exist. Idempotent." };
+  }
+  rpc GetAutoActivate(GetAutoActivateRequest) returns (GetAutoActivateResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns whether automatic activation is on for an Environment (see SetAutoActivate). Off is the default, also for an Environment that has nothing deployed yet. Read-only." };
+  }
+  rpc SuspendApplication(SuspendApplicationRequest) returns (Application) {
+    option (paas.mcp.v1.tool) = { description: "Stops the Application: its Pods are removed and no autoscaling or rollout runs, but its Service, identity and the Release it points at are kept, so it can be started again. Requests to a suspended web Application are answered with 503. Idempotent. Use ResumeApplication to start it again." };
+  }
+  rpc ResumeApplication(ResumeApplicationRequest) returns (Application) {
+    option (paas.mcp.v1.tool) = { description: "Starts a suspended Application again by redeploying its active Release in one step, without a canary analysis. Idempotent." };
+  }
+  rpc DeleteApplication(DeleteApplicationRequest) returns (DeleteApplicationResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "application_id", description: "Permanently deletes the Application identified by application_id and, through Kubernetes garbage collection, every workload it owns (Deployments, Services, autoscalers). This cannot be undone; the caller must re-confirm the application_id." };
+  }
+}
+
+// ScalingMetric selects the resource the autoscaler follows.
+enum ScalingMetric {
+  SCALING_METRIC_UNSPECIFIED = 0;
+  SCALING_METRIC_CPU = 1;
+  SCALING_METRIC_MEMORY = 2;
+}
+
+// ApplicationKind selects what the Application runs (ADR-0085). Unspecified means WEB.
+enum ApplicationKind {
+  APPLICATION_KIND_UNSPECIFIED = 0;
+  APPLICATION_KIND_WEB = 1;
+  APPLICATION_KIND_WORKER = 2;
+}
+
+// ApplicationAuth is who may call the public endpoint of a WEB Application (ADR-0122).
+// Unspecified means IAM.
+enum ApplicationAuth {
+  APPLICATION_AUTH_UNSPECIFIED = 0;
+  APPLICATION_AUTH_IAM = 1;
+  APPLICATION_AUTH_PUBLIC = 2;
+}
+
+message ScalingPolicy {
+  int32 min_replicas = 1 [(paas.mcp.v1.field) = { description: "Lowest replica count, at least 1." }];
+  int32 max_replicas = 2 [(paas.mcp.v1.field) = { description: "Highest replica count; must be at least min_replicas." }];
+  ScalingMetric metric = 3 [(paas.mcp.v1.field) = { description: "Resource the autoscaler follows: CPU or MEMORY." }];
+  int32 target_utilization = 4 [(paas.mcp.v1.field) = { description: "Target average utilization percentage, 1-100." }];
+}
+
+// ResourceQuantities are Kubernetes quantity strings (e.g. "500m", "256Mi").
+message ResourceQuantities {
+  string cpu = 1 [(paas.mcp.v1.field) = { description: "CPU quantity, e.g. \"500m\" or \"2\"." }];
+  string memory = 2 [(paas.mcp.v1.field) = { description: "Memory quantity, e.g. \"256Mi\" or \"1Gi\"." }];
+}
+
+message ResourceRequirements {
+  ResourceQuantities requests = 1 [(paas.mcp.v1.field) = { description: "Guaranteed per-replica resources." }];
+  ResourceQuantities limits = 2 [(paas.mcp.v1.field) = { description: "Per-replica ceilings." }];
+}
+
+message ApplicationCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+message Application {
+  string application_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  string display_name = 4;
+  ScalingPolicy scaling = 5;
+  ResourceRequirements resources = 6;
+  // Empty means not deployed. Promote / Rollback are expressed only by rewriting this.
+  string active_release_ref = 7;
+  // The Release the Orchestrator has actually applied. It can temporarily differ from active_release_ref.
+  string current_release_ref = 8;
+  int32 ready_replicas = 9;
+  repeated ApplicationCondition conditions = 10;
+  google.protobuf.Timestamp create_time = 11;
+  // While true, the application is suspended (ADR-0086). No Pods run, but switching active_release_ref is still accepted.
+  bool suspended = 12;
+  // Name unique within the Environment (DNS-1035 label, up to 40 characters). It shares the namespace with Functions (ADR-0130).
+  // For web, it is the basis of the default host name (ADR-0080). It cannot be changed after creation.
+  string name = 13 [(paas.api.v1.immutable) = true];
+  // Default host name (`<label>.<apps-domain>`). This is the value the Orchestrator recorded in status;
+  // it is empty if not applied yet or if it lost a host name collision.
+  string hostname = 14;
+  // web or worker (ADR-0085). It cannot be changed after creation. A worker has no hostname.
+  ApplicationKind kind = 15 [(paas.api.v1.immutable) = true];
+  // If unset, automatic Build on Git push is disabled (ADR-0084).
+  AutoBuildSettings auto_build = 16;
+  // Authentication mode of the public endpoint (ADR-0122). IAM requires a Bearer token and application.invoke.
+  // UNSPECIFIED for a worker, which is not published.
+  ApplicationAuth access_auth = 17;
+  // Opaque version. When passed to UpdateApplication, it fails with ABORTED if the resource changed since it was read. Required by UpdateApplication (ADR-0130).
+  string etag = 18;
+  // Derived from conditions: STOPPED/Suspended, FAILED when Degraded, STOPPED/NoActiveRelease before the first Release, AVAILABLE when Ready (ADR-0136).
+  paas.common.v1.ResourceStatus status = 19;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 20 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Application. `apply --prune` deletes only Applications that carry its own manager value." }];
+  // ADR-0176. Volumes to mount. Canary cannot be used if there is even one. With a READ_WRITE_ONCE Volume, replicas are fixed to 1 (ADR-0191).
+  repeated VolumeMount volumes = 21 [(paas.mcp.v1.field) = { description: "Volumes mounted into the container. With any READ_WRITE_ONCE Volume the Application runs exactly one replica (scaling.minReplicas = maxReplicas = 1); if every mounted Volume is READ_WRITE_MANY it may run several. With any Volume it is replaced by stopping the old Pods first (a rollout briefly has no Pod) and cannot use canary or blue/green. File locks (flock, fcntl) do not work on a shared Volume. Needs the volume mount permission." }];
+}
+
+// AutoBuildSettings turns pushes to a Git branch into Builds (ADR-0084). A successful
+// push Build is then released automatically when the Application already has a Release.
+message AutoBuildSettings {
+  bool enabled = 1 [(paas.mcp.v1.field) = { description: "Whether pushes trigger Builds. Set false to keep the settings but stop building." }];
+  string url = 2 [(paas.mcp.v1.field) = { description: "Git repository to clone, https:// or ssh://. May be left empty when credential_ref is a GitHub App credential: the repository it selects is stored here. The URL inside a push payload is never trusted." }];
+  string builder = 3 [(paas.mcp.v1.field) = { description: "Build tool: \"buildpacks\" or \"buildkit\". Empty means buildpacks, except on an arm64 cluster (Environment.cluster_arch), where Buildpacks is unavailable: empty is stored as buildkit and \"buildpacks\" is INVALID_ARGUMENT." }];
+  string branch = 4 [(paas.mcp.v1.field) = { description: "Branch whose pushes trigger a Build, e.g. \"main\". Pushes to other branches are ignored." }];
+  string credential_ref = 5 [(paas.mcp.v1.field) = { description: "Name of the GitCredential in the Environment used to clone a private repository; empty for a public one." }];
+  string context_dir = 6 [(paas.mcp.v1.field) = { description: "Directory inside the repository that is built, e.g. \"services/api\" in a monorepo; empty means the repository root. A relative path without \"..\", leading \"/\" or backslash." }];
+  string dockerfile_path = 7 [(paas.mcp.v1.field) = { description: "Dockerfile to build, as a path from the repository root (not from context_dir), e.g. \"deploy/Dockerfile.api\"; empty means <context_dir>/Dockerfile. Only the \"buildkit\" builder reads it, so it must be set with builder \"buildkit\". A relative path without \"..\", leading \"/\" or backslash." }];
+}
+
+message CreateApplicationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to create the Application in.", required: true }];
+  string display_name = 3 [(paas.mcp.v1.field) = { description: "Human-readable name, 1-128 characters." }];
+  ScalingPolicy scaling = 4 [(paas.mcp.v1.field) = { description: "Autoscaling policy; omit for the platform default." }];
+  ResourceRequirements resources = 5 [(paas.mcp.v1.field) = { description: "Per-replica CPU/memory requests and limits; omit for the platform default." }];
+  string name = 6 [(paas.mcp.v1.field) = { description: "Unique name of the Application in the Environment (shared with Functions): a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. Required for both kinds. For a WEB Application it is the base of the default hostname. Cannot be changed later." }];
+  ApplicationKind kind = 7 [(paas.mcp.v1.field) = { description: "WEB (the default when unspecified) is exposed over HTTP with a default hostname. WORKER runs without being exposed (e.g. a queue consumer): it has no hostname, and its Releases take no container port and only the RollingUpdate strategy. Cannot be changed later." }];
+  ApplicationAuth access_auth = 8 [(paas.mcp.v1.field) = { description: "Who may call the public endpoint. IAM (the default when unspecified) requires a Bearer token holding application.applications.invoke and does not forward Authorization to the Application; PUBLIC allows unauthenticated calls to anyone on the internet and must be chosen explicitly, e.g. for a web app opened in a browser; choose it only when the user asked for it. A browser cannot open an IAM app: the user opens it with `minerva applications proxy`. Must be unspecified for a WORKER." }];
+  string request_id = 9 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id and name returns the Application the first call created instead of failing with ALREADY_EXISTS. Use a fresh value (for example a UUID) per intended creation." }];
+  map<string, string> labels = 10 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Application.labels)." }];
+  repeated VolumeMount volumes = 11 [(paas.mcp.v1.field) = { description: "Volumes to mount (see Application.volumes). With a READ_WRITE_ONCE Volume, requires scaling to be omitted or minReplicas = maxReplicas = 1." }];
+}
+
+message GetApplicationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application to fetch." }];
+}
+
+message ListApplicationsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose Applications to list.", required: true }];
+  int32 page_size = 3 [(paas.mcp.v1.field) = { description: "Maximum number of Applications to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 4 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 5 [(paas.mcp.v1.field) = { description: "Return only the Application with this name; omit to list all." }];
+}
+
+message ListApplicationsResponse {
+  repeated Application applications = 1;
+  string next_page_token = 2;
+}
+
+message UpdateApplicationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application to update." }];
+  Application resource = 4 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 5 [(paas.mcp.v1.field) = { description: "Paths of the fields to change, e.g. \"displayName,scaling.minReplicas\" (lowerCamelCase). Updatable: displayName, scaling, resources, autoBuild, accessAuth, volumes (replaced as a whole), labels (replaces the whole label set). Fields not listed are kept. autoBuild is replaced as a whole when named." }];
+}
+
+message RotateWebhookSecretRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application whose webhook secret to generate or replace." }];
+}
+
+message RotateWebhookSecretResponse {
+  // The new secret. It cannot be read again.
+  string secret = 1;
+  // Path to register as the webhook URL on the platform's public API host.
+  string webhook_path = 2;
+}
+
+message SetAutoActivateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to configure.", required: true }];
+  bool auto_activate = 3 [(paas.mcp.v1.field) = { description: "True to activate Git-push Releases automatically, false to require a manual promote." }];
+}
+
+message SetAutoActivateResponse {
+  // The stored value after the call.
+  bool auto_activate = 1;
+}
+
+message GetAutoActivateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to read.", required: true }];
+}
+
+message GetAutoActivateResponse {
+  // True when a Release created by a successful Git-push Build becomes the active Release by itself.
+  bool auto_activate = 1;
+}
+
+message SuspendApplicationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application to suspend." }];
+}
+
+message ResumeApplicationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application to resume." }];
+}
+
+message DeleteApplicationRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteApplicationResponse {}

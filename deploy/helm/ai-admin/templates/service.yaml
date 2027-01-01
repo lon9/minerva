@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: ai-admin
+spec:
+  selector:
+    app: ai-admin
+  ports:
+    - name: http
+      port: {{ .Values.service.httpPort }}
+      targetPort: http
+    # Port names are capped at 15 characters by the API server.
+    - name: svc-operator
+      port: {{ .Values.service.serviceOperatorPort }}
+      targetPort: svc-operator

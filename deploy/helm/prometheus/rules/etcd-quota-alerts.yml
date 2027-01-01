@@ -1,0 +1,21 @@
+# ADR-0082: the CRDs are the source of truth, so etcd is the database. When its
+# file reaches --quota-backend-bytes etcd raises NOSPACE and turns read-only,
+# and every CRD write (CreateApplication, CreateRelease, ...) starts failing.
+# 70% leaves room to compact/defragment or raise the quota before that.
+#
+# The ratio uses the physical file size (etcd_mvcc_db_total_size_in_bytes), the
+# value the quota is enforced against. A missing quota series yields no sample
+# instead of a division error, so a scrape gap cannot fire a false alert.
+groups:
+  - name: paas-etcd-quota
+    rules:
+      - alert: PaasEtcdDatabaseNearQuota
+        expr: |
+          etcd_mvcc_db_total_size_in_bytes
+            / on (instance) etcd_server_quota_backend_bytes > 0.7
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "etcd database is above 70% of its backend quota"
+          description: "{{ $labels.instance }} uses {{ $value | humanizePercentage }} of --quota-backend-bytes (ADR-0082). At 100% etcd goes read-only (NOSPACE) and every CRD write fails; raise the quota or compact/defragment."

@@ -1,0 +1,3 @@
+# Closes audit-writer's ingest port to everyone but the senders. The chart's defaults are this
+# stack's namespaces; audit_ingest_senders_test.go checks them against what the releases render.
+{}

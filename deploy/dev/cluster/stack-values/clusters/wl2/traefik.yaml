@@ -1,0 +1,26 @@
+# wl2 is workload-only: its Traefik (the apps edge) has no in-cluster collector, so the shared
+# traefik.yaml's endpoint would go nowhere. Spans go straight to the Platform's collector through
+# the workload entryPoint's mutual-TLS OTLP route (ADR-0131; see orchestrator.yaml). The endpoint
+# host is the route's name (SNI and certificate name), resolved by wl2's CoreDNS hosts block; the
+# client certificate is the cluster's (stack.sh ensure_otlp_client_secret).
+traefik:
+  tracing:
+    resourceAttributes:
+      minerva.cluster.id: wl2
+    otlp:
+      grpc:
+        endpoint: otlp.minerva.example:30802
+        insecure: false
+        tls:
+          ca: /etc/minerva/otlp-tls/ca.crt
+          cert: /etc/minerva/otlp-tls/tls.crt
+          key: /etc/minerva/otlp-tls/tls.key
+  # Helm replaces lists: the first is the chart's own mount (deploy/helm/traefik/values.yaml). The
+  # workload mTLS Secrets are read through Traefik's Kubernetes provider and are not mounted.
+  volumes:
+    - name: minerva-traefik-dynamic
+      mountPath: /etc/traefik/dynamic
+      type: configMap
+    - name: otlp-client-tls
+      mountPath: /etc/minerva/otlp-tls
+      type: secret

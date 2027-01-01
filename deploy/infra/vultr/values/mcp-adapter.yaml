@@ -1,0 +1,3 @@
+config:
+  selfURL: https://mcp.__PLATFORM_DOMAIN__/
+  operatorSelfURL: http://127.0.0.1:8001/

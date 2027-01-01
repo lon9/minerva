@@ -1,0 +1,17 @@
+{
+  "name": "organization_platform_admin_ensure_platform_org_membership",
+  "description": "Adds principal_id as an owner of the fixed platform Organization if it is not already a member. The Organization cannot be chosen: this is only the bootstrap path IAM Admin calls when the bootstrap Operator logs in. Idempotent. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the principal_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "principal_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "principal_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

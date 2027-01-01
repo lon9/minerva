@@ -1,0 +1,150 @@
+# Name of the CNPG Cluster; the read-write Service is `<name>-rw`.
+clusterName: postgres
+
+# Operand image, mirrored outside this chart (a CNPG postgresql image).
+imageName: ""
+
+# 3 = a primary and two replicas with automatic failover.
+# With more than one, a commit waits for one replica, unless none is reachable.
+instances: 3
+
+# preferred: instances go to different nodes where there is room, so a one-node cluster still works.
+# required: two instances never share a node, and one without a free node stays Pending. Use it in
+# production; needs at least as many schedulable nodes as instances.
+podAntiAffinity: preferred
+
+storage:
+  size: ""
+  storageClassName: ""
+
+# Extra postgresql.conf parameters passed to the CNPG Cluster. The CNPG default
+# max_connections (100) is below the worst-case sum of the services' pools
+# (docs/todo/scalability-implementation-todo.md 5); raise it here until a Pooler fronts them.
+postgresql:
+  parameters: {}
+
+resources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {memory: 2Gi}
+
+# One database per service, each owned by its own login role, so a service
+# cannot read another's data. passwordSecretName names an existing Secret of
+# type kubernetes.io/basic-auth (username = the role, password) created out of
+# band; passwords never go through values. The default list is every service
+# that keeps state in Postgres.
+databases:
+  # IAM's migration creates the NOLOGIN iam_authz_readonly role, so its owner
+  # needs CREATEROLE. No other service may create roles.
+  - {name: iam, createRole: true}
+  - {name: project}
+  - {name: organization}
+  - {name: audit}
+  - {name: notification}
+  - {name: routing}
+  - {name: pubsub}
+  - {name: metering}
+  - {name: ai}
+  - {name: secret}
+  - {name: manifest}
+  - {name: hydra}
+# A hook Job revokes PUBLIC's CONNECT on each database above, as its owner, on
+# every install and upgrade (ADR-0158). The deadline covers the Cluster's first
+# bootstrap; keep it within the helm --timeout.
+revokePublicConnect:
+  timeoutSeconds: 280
+
+# Bounds a stuck query of a service, such as 60s; empty sets nothing. The same Job sets it on each
+# database above. Do not put statement_timeout in postgresql.parameters: there it also cancels the
+# start of a base backup, which waits for a checkpoint of up to minutes. Clearing it later does not
+# undo it (ALTER DATABASE ... RESET statement_timeout).
+statementTimeout: ""
+
+# Secret name = <passwordSecretPrefix><database name>.
+passwordSecretPrefix: postgres-
+
+# Namespace of the CloudNativePG operator, which must reach the instance
+# manager's status port and Postgres to manage the Cluster.
+operatorNamespace: cnpg-system
+
+networkPolicy:
+  enabled: true
+  # NetworkPolicy "from" peers allowed on 5432: the services' Pods and their
+  # migration Jobs. Empty means no client can connect.
+  clientFrom: []
+  # Namespace of the Prometheus that scrapes the instance exporter (9187) for the
+  # backup-freshness alerts. Empty keeps the port closed.
+  prometheusNamespace: monitoring
+
+# PgBouncer in front of the primary (a CNPG Pooler). Services connect to
+# `<clusterName>-pooler-rw` instead of `<clusterName>-rw`, so the number of
+# server connections is bounded by defaultPoolSize however many Pods an HPA adds.
+# On by default (REL: with 2 replicas per service the direct connections would exceed
+# max_connections). Only the DSN secrets decide which service uses it.
+#
+# session mode keeps prepared statements, advisory locks and LISTEN working, so a
+# service can switch with no code change; it only saves connections between
+# sessions. transaction mode multiplexes much harder but breaks LISTEN and
+# session state: use it for services that need neither, and keep notification's
+# LISTEN connections off the pooler.
+pooler:
+  enabled: true
+  instances: 2
+  poolMode: session
+  maxClientConn: 1000
+  # Per database and per PgBouncer Pod. In session mode a client that waits gets its turn only when
+  # another disconnects, so this must exceed the sum of one database's client pools, all on one
+  # PgBouncer (as after a node failure) and during a rolling update. The largest is iam's: 2 x 10
+  # (iam-authz) + 2 x 5 (iam-admin), plus one Pod of each while updating.
+  defaultPoolSize: 50
+  resources:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  # A second Pooler (<clusterName>-pooler-tx-rw) in transaction mode, beside the session one.
+  # Point a service's DSN at it only if the service uses no LISTEN, no session-level advisory
+  # locks and no SET: notification-admin / notification-worker (LISTEN), metering-admin (leader
+  # lock), project-admin (deletion lock), audit-admin archive and audit ClickHouse apply
+  # (advisory locks) stay on the session pooler. Add `default_query_exec_mode=cache_describe`
+  # to the DSN: pgx's default prepared-statement cache does not survive a transaction pooler.
+  transaction:
+    enabled: false
+    instances: 2
+    maxClientConn: 2000
+    defaultPoolSize: 20
+    resources:
+      requests: {cpu: 100m, memory: 64Mi}
+      limits: {memory: 256Mi}
+
+# Continuous WAL archiving plus a daily base backup to an S3 bucket through the
+# Barman Cloud plugin (the cloudnative-pg operator and plugin-barman-cloud must
+# be installed). Off by default.
+#
+# The key is a static one in an existing Secret (ACCESS_KEY_ID, ACCESS_SECRET_KEY),
+# created out of band; it never goes through values. Do not use the STS session
+# credentials database-backup-credentials hands out: those need IAM and Hydra,
+# and both keep their state in this Postgres, so a restore of it could not start.
+backup:
+  enabled: false
+  # S3 endpoint, e.g. http://seaweedfs-s3.paas-storage.svc:8333.
+  # Empty falls back to global.storage.internalS3Endpoint; a value set here wins over it.
+  endpointURL: ""
+  # The bucket's region, e.g. ap-northeast-1. AWS refuses a request signed for another one, and without
+  # it requests are signed for us-east-1. Most other S3 servers do not care: leave it empty.
+  region: ""
+  # The bucket must exist; the data lands under s3://<bucket>/<clusterName>/.
+  bucket: ""
+  credentialsSecret: ""
+  # Folder under s3://<bucket>/<clusterName>/ this Cluster archives to. Empty: the cluster name.
+  # A restored Cluster needs a new one (see recovery), and keeps it on every later upgrade.
+  serverName: ""
+  # CNPG cron: the leading field is seconds.
+  schedule: "0 0 3 * * *"
+  retentionPolicy: 14d
+
+# Creates the Cluster from the backups instead of empty (point-in-time restore, runbook
+# incidents-and-recovery). Read only at creation: set it for the install that restores.
+recovery:
+  enabled: false
+  # backup.serverName of the Cluster being restored (the cluster name if it had none).
+  serverName: ""
+  # RFC 3339 with zone. Empty recovers to the end of the WAL.
+  targetTime: ""

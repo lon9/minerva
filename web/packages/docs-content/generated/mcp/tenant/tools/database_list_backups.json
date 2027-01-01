@@ -1,0 +1,26 @@
+{
+  "name": "database_list_backups",
+  "description": "Lists the Database's base backups, scheduled and manual, paginated via page_size/page_token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

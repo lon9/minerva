@@ -1,0 +1,42 @@
+# The Fluent Bit image is third-party and its tag is deliberately not
+# defaulted (spike 15 verified 5.1.3); pin it explicitly per cluster.
+image:
+  repository: cr.fluentbit.io/fluent/fluent-bit
+  tag: ""
+
+# Must match deploy/helm/victorialogs (service.name / service.port) and the
+# namespace it is installed into.
+victorialogs:
+  host: victorialogs.monitoring.svc
+  port: 9428
+
+# Object name; override it when a second release shares the cluster (the dev
+# cluster is Control Plane and workload cluster at once).
+name: log-collector
+
+# Only tenant environment namespaces are tailed (ADR-0081: env-<id>).
+# The Control Plane cluster's release (OPS-04) sets "*" and excludes the
+# tenant and system namespaces below instead.
+namespaceGlob: "env-*"
+excludeNamespaceGlobs: []
+
+# Seconds between scans for new container log files.
+refreshIntervalSeconds: 5
+
+# Runaway-log guards (workload-observability-design.md 9章 initial values,
+# validated by spike 15). Both are enforced in guard.lua. containerd already
+# splits lines at 16 KiB (partial CRI records), so the cut is a safety net for
+# runtimes that do not.
+maxLineBytes: 16384
+rateLimit:
+  # Lines per second per workload (paas.dev/workload-id).
+  linesPerSecond: 100
+  # Bucket size; 5x the rate per the design.
+  burst: 500
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 200Mi

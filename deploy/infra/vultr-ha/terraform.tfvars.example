@@ -1,0 +1,12 @@
+domain_zone        = "example.com"
+cloudflare_zone_id = "0123456789abcdef0123456789abcdef"
+platform_domain    = "minerva-ha.example.com"
+admin_cidrs        = ["203.0.113.7/32"]
+ssh_public_key     = "ssh-ed25519 AAAA... you@workstation"
+
+# README, Certificate.
+management_cert_file = "~/.local/state/minerva/vultr-ha/tls/certificates/management.crt"
+management_key_file  = "~/.local/state/minerva/vultr-ha/tls/certificates/management.key"
+
+# Also a server that stands in for the off-cluster S3 and monitoring providers. A rehearsal only.
+# outside = true

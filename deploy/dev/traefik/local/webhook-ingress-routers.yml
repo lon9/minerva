@@ -1,0 +1,36 @@
+# Local-dev-only copy of ../webhook-ingress-routers.yml: the backend is a locally
+# run application-webhook on :8108. Same rule as production: no ForwardAuth on
+# this router - application-webhook authenticates each request by the
+# Application's webhook secret (guarded by ../webhook_ingress_test.go). Loaded
+# on the "web" entryPoint (:8000), so a Git host (or `curl`) reaches
+# http://localhost:8000/webhooks/git/<application_id>. Only reachable while
+# application-webhook (opt-in, needs a cluster) is running.
+
+http:
+  routers:
+    application-webhook:
+      rule: "PathPrefix(`/webhooks/git/`) || Path(`/webhooks/github-app`)"
+      priority: 200
+      entryPoints:
+        - web
+      service: application-webhook
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-webhook-ratelimit
+        - minerva-webhook-bodylimit
+
+  middlewares:
+    minerva-webhook-ratelimit:
+      rateLimit:
+        average: 50
+        burst: 100
+
+    minerva-webhook-bodylimit:
+      buffering:
+        maxRequestBodyBytes: 1048576
+
+  services:
+    application-webhook:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:8108"

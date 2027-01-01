@@ -1,0 +1,62 @@
+# For every cluster x target: `kubectl create token` against the workload cluster, then
+# patch <id>.token into the Platform Secret. A failed pair fails the Job (the previous token
+# stays valid until it expires), but the other pairs are still attempted.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kube-cluster-token-renewer
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            app: kube-cluster-token-renewer
+        spec:
+          serviceAccountName: {{ .Values.serviceAccountName }}
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+          containers:
+            - name: renew
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              command: [sh, -c]
+              args:
+                - |
+                  rc=0
+                  {{- range $c := .Values.clusters }}
+                  {{- range $t := $.Values.targets }}
+                  tok=$(kubectl --kubeconfig /etc/renewer/{{ $c.id }}/{{ $c.kubeconfigSecretRef.key }} \
+                    -n {{ $t.workloadNamespace | quote }} create token {{ $t.serviceAccount | quote }} \
+                    --duration {{ $.Values.tokenExpirationSeconds }}s{{ if $.Values.audience }} --audience {{ $.Values.audience | quote }}{{ end }}) \
+                  && kubectl -n {{ $t.namespace | quote }} patch secret {{ $t.secretName | quote }} --type merge \
+                    -p "{\"data\":{\"{{ $c.id }}.token\":\"$(printf %s "$tok" | base64 -w0)\"}}" \
+                  || { echo "renew failed: cluster={{ $c.id }} {{ $t.workloadNamespace }}/{{ $t.serviceAccount }}" >&2; rc=1; }
+                  {{- end }}
+                  {{- end }}
+                  exit $rc
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                {{- range .Values.clusters }}
+                - name: kubeconfig-{{ .id }}
+                  mountPath: /etc/renewer/{{ .id }}
+                  readOnly: true
+                {{- end }}
+          volumes:
+            {{- range .Values.clusters }}
+            - name: kubeconfig-{{ .id }}
+              secret:
+                secretName: {{ .kubeconfigSecretRef.name | quote }}
+            {{- end }}

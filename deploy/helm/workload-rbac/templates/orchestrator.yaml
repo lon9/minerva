@@ -1,0 +1,224 @@
+{{- if .Values.components.orchestrator }}
+# RBAC for the Orchestrator (cmd/orchestrator): the Environment, Application
+# and Job reconcilers.
+#
+# Cluster-scoped because tenant Namespaces are created on demand. Secrets and
+# ConfigMaps are deliberately absent: the Orchestrator never reads tenant
+# secret material. Pods are read for diagnosis of config errors and image pull
+# failures; only workspace Pods are created and deleted here.
+# The ServiceAccount is created by the orchestrator chart itself, in every cluster layout.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: orchestrator
+rules:
+  - apiGroups: [paas.dev]
+    resources: [environments, applications, releases, builds, configrevisions, jobs, functions, functionversions]
+    verbs: [get, list, watch]
+  # update: skip-analysis annotation and ownership metadata on Applications;
+  # delete: Release retention (ADR-0083).
+  - apiGroups: [paas.dev]
+    resources: [applications]
+    verbs: [update]
+  - apiGroups: [paas.dev]
+    resources: [releases]
+    verbs: [delete]
+  # FunctionVersion retention (ADR-0109).
+  - apiGroups: [paas.dev]
+    resources: [functionversions]
+    verbs: [delete]
+  # Environment cleanup finalizer (ADR-0068).
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [update]
+  - apiGroups: [paas.dev]
+    resources: [environments/status, applications/status, releases/status, jobs/status, functions/status, functionversions/status]
+    verbs: [get, update]
+  # ownerReferences with blockOwnerDeletion need update on the owner's finalizers.
+  - apiGroups: [paas.dev]
+    resources: [applications/finalizers, jobs/finalizers, functions/finalizers]
+    verbs: [update]
+  # A run request is an annotation on the Job that the JobReconciler removes
+  # once it has started the run (ADR-0085).
+  - apiGroups: [paas.dev]
+    resources: [jobs]
+    verbs: [patch]
+  # The CronJob of a scheduled Job and one batch/v1 Job per manual run.
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create]
+  - apiGroups: [""]
+    resources: [namespaces, resourcequotas, limitranges]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, update]
+  # The L7 egress policy that lets an Environment call only its own Functions
+  # through the internal entryPoint (DES-04).
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies]
+    verbs: [get, list, watch, create, update]
+  # EnvironmentReconciler refuses to ready an Environment unless the isolation policies of this
+  # chart are installed and deny (IMP-13). get only, on exactly the names it requires; no informer.
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    resourceNames:
+      - require-gvisor-runtimeclass
+      - require-restricted-pod-security
+      - restrict-build-trigger
+      - confine-controller-writes
+      - confine-workspace-pods
+    verbs: [get]
+  # Each env Namespace gets one RoleBinding per controller that reads Secrets (IMP-14). The
+  # roles are bound, never granted to the orchestrator: it holds no Secret access itself, so the
+  # apiserver's escalation check needs `bind`, and only on exactly these roles.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames:
+      - env-secret-reader-build-controller
+      - env-secret-reader-config-admin
+      - env-secret-reader-database-admin
+      - env-secret-reader-kv-admin
+    verbs: [bind]
+  # Only EnvironmentReconciler's finalizer deletes a Namespace, and only one
+  # labelled with the Environment's own project.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [delete]
+  - apiGroups: [""]
+    resources: [services, serviceaccounts]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [apps]
+    resources: [deployments/status]
+    verbs: [get]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, delete]
+  # create, delete: the Pod of a Workspace. admission-confine-workspace-pods.yaml limits both to
+  # ws- Pods in env-* Namespaces (ADR-0161).
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, delete]
+  # Workspace (ADR-0161, only when PLATFORM_WORKSPACES_ENABLED); delete when it expires.
+  - apiGroups: [paas.dev]
+    resources: [workspaces]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [paas.dev]
+    resources: [workspaces/status]
+    verbs: [get, update]
+  # The Pod's ownerReference blocks deletion of its owner.
+  - apiGroups: [paas.dev]
+    resources: [workspaces/finalizers]
+    verbs: [update]
+  # Traefik IngressRoute for the default hostname (ADR-0080).
+  - apiGroups: [traefik.io]
+    resources: [ingressroutes]
+    verbs: [get, list, watch, create, update, delete]
+  # Per-Function and per-Application headers and ForwardAuth middlewares (ADR-0111, ADR-0122).
+  - apiGroups: [traefik.io]
+    resources: [middlewares]
+    verbs: [get, list, watch, create, update, delete]
+  # Knative Configuration of a Function (only when PLATFORM_KNATIVE_ENABLED).
+  - apiGroups: [serving.knative.dev]
+    resources: [configurations]
+    verbs: [get, list, watch, create, update, delete]
+  # Revisions beyond the retention count are pruned by the Orchestrator itself:
+  # a Function has no Route, so Knative's config-gc never collects them. watch is for
+  # the crdmetrics metadata informer that counts Revisions per Function.
+  - apiGroups: [serving.knative.dev]
+    resources: [revisions]
+    verbs: [list, watch, delete]
+  # Flagger Canary (only when PLATFORM_FLAGGER_ENABLED).
+  - apiGroups: [flagger.app]
+    resources: [canaries]
+    verbs: [get, list, watch, create, update, delete]
+  # KVStore (ADR-0154, only when PLATFORM_KV_ENABLED). The Deployment, Service and Pod rules
+  # above cover most of it; a KVStore also needs to delete its Deployment and Service (its
+  # finalizer does, before the owner is gone). It never touches a Secret: the password and TLS
+  # material are kv-admin's, as a Database's credentials are database-admin's.
+  - apiGroups: [paas.dev]
+    resources: [kvstores]
+    verbs: [get, list, watch, update]
+  - apiGroups: [paas.dev]
+    resources: [kvstores/status]
+    verbs: [get, update]
+  - apiGroups: [paas.dev]
+    resources: [kvstores/finalizers]
+    verbs: [update]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [delete]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [delete]
+  # Database (ADR-0116, only when PLATFORM_DATABASE_ENABLED): the CNPG Cluster,
+  # ScheduledBackup and Barman ObjectStore of each Database, and the cluster's
+  # PVCs, which show whether a storage grow has landed.
+  - apiGroups: [paas.dev]
+    resources: [databases]
+    verbs: [get, list, watch, update]
+  - apiGroups: [paas.dev]
+    resources: [databases/status]
+    verbs: [get, update]
+  - apiGroups: [paas.dev]
+    resources: [databases/finalizers]
+    verbs: [update]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters, databases, scheduledbackups]
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores]
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create, update, delete]
+  # The VolumeReconciler reads the claim's class: a Pending claim of an Immediate class is being
+  # provisioned, not waiting for a Pod.
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get]
+  # Volume (ADR-0176): the VolumeReconciler owns the PVC of each Volume (the PVC rule above
+  # covers it), grows it, and holds the Volume with a finalizer until the PVC is gone. It never
+  # creates or deletes a Volume; the Application Service does.
+  - apiGroups: [paas.dev]
+    resources: [volumes]
+    verbs: [get, list, watch, update]
+  - apiGroups: [paas.dev]
+    resources: [volumes/status]
+    verbs: [get, update]
+  - apiGroups: [paas.dev]
+    resources: [volumes/finalizers]
+    verbs: [update]
+  # The tombstone a deleted Database leaves for its 7-day grace period (written when the
+  # finalizer lets go, removed by the sweeper). Listed with a label selector through the
+  # uncached reader, so no informer holds the cluster's ConfigMaps.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [list, create, delete]
+  # Leader election (more than one replica).
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: orchestrator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: orchestrator
+subjects:
+  - kind: ServiceAccount
+    name: orchestrator
+    namespace: {{ .Values.namespace }}
+{{- end }}

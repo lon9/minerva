@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-adapter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-adapter
+spec:
+  selector:
+    app: mcp-adapter
+  ports:
+    - name: http
+      port: {{ .Values.service.httpPort }}
+      targetPort: http
+    # Its own Service port so Traefik's internal entryPoint can route it alone
+    # (deploy/helm/traefik/dynamic/mcp-adapter-operator-routers.yml); the public router never
+    # targets it.
+    - name: operator
+      port: {{ .Values.service.operatorPort }}
+      targetPort: operator

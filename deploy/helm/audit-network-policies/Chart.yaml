@@ -1,0 +1,12 @@
+apiVersion: v2
+name: audit-network-policies
+description: >-
+  K8s NetworkPolicy closing off audit-writer's ingest gRPC port to the trusted
+  system services that send audit events (docs/design/audit-log-design.md 3.1節
+  「残存リスク」, ADR-0044 threat model). The ingest bearer token crosses
+  plaintext gRPC, so without this an attacker who can reach the port and obtain
+  a token in transit could inject forged events. The root fix is TLS across the
+  platform (the mesh decision); this is the interim control.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

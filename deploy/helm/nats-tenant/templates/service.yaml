@@ -1,0 +1,46 @@
+# Clients and pubsub-admin connect here. On a dedicated NATS cluster this is
+# the load balancer that Tenant clients reach (ADR-0150).
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-tenant
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: nats-tenant
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  {{- with .Values.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    app: nats-tenant
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+---
+# Stable per-pod DNS names for the cluster routes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-tenant-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: nats-tenant
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: nats-tenant
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: cluster
+      port: 6222
+      targetPort: cluster

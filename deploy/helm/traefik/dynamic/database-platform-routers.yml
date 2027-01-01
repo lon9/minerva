@@ -1,0 +1,45 @@
+# Traefik dynamic configuration (file provider) for
+# DatabasePlatformAdminService (database-service-design.md, the same ADR-0022
+# shape as pubsub-platform-routers.yml): a deliberately *separate* file from
+# routers.yml so this Operator-only, CheckPermission-free surface never shares
+# routers.yml's public "web" entryPoint even by accident. Load this file only
+# on Traefik static config's internal-only entryPoint (e.g. "internal", bound
+# to a loopback/VPN-only interface) - never add "web" to entryPoints below, and
+# never merge this router into routers.yml
+# (TestRouters_PublicFilesNeverReferenceDatabasePlatformAdminService guards the
+# latter).
+#
+# DatabasePlatformAdminService is the Operator's cross-project Database list and
+# force-stop. It has no CheckPermission (AuthZ) guard: the handler admits a
+# caller only with is_operator status, read from the headers ForwardAuth sets,
+# and this entryPoint is unreachable from outside the deployment's internal
+# network/VPN. ForwardAuth (AuthN only) is required below: without it every call
+# fails closed with Unauthenticated.
+#
+# The router matches only this service's own path prefix; the tenant
+# DatabaseService and ServiceOperatorService are deliberately not routed here.
+#
+# The backend is database-admin's internal-only listener
+# (DATABASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8120), the same one
+# service-operator-routers.yml's database entry points at. This file keeps its
+# own http.services entry so each router file's tests can assert its own
+# backend without depending on another file.
+
+http:
+  routers:
+    database-platform-api:
+      rule: "PathPrefix(`/paas.database.v1.DatabasePlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: database-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - this router carries real HTTP/2 gRPC traffic
+    # (CLI/SDK callers), not just Connect-JSON.
+    database-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://database-admin.database.svc.cluster.local:8120"

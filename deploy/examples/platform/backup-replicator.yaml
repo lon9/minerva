@@ -1,0 +1,30 @@
+# Off-cluster replication of the in-cluster backups (OPS-03, ADR-0137). Pass with -f after the
+# chart's values. Platform Postgres and etcd write off-cluster directly (postgres.yaml,
+# etcd-snapshot); this copies the rest: tenant DB backups.
+clusterName: platform
+source:
+  endpointURL: http://seaweedfs-s3.paas-storage.svc:8333
+  # Out of band: a static key that can only Read and List the buckets below.
+  credentialsSecret: backup-replicator-source
+  # The audit archive is not listed: its bucket is a per-Project setting. auditArchives below
+  # finds them.
+  buckets:
+    - sys-database-backups
+destination:
+  # A bucket in another account or organization, with object lock (default retention >= 14d).
+  endpointURL: https://s3.backup.minerva.example
+  region: ""   # the bucket's; AWS needs it
+  bucket: minerva-replica
+  # Out of band: a key that may read, list and write but not delete, and ENCRYPTION_KEY. Keep a copy of the passphrase.
+  credentialsSecret: backup-replicator-destination
+# Tenant audit archive buckets, found automatically: listed from Audit, each read with short-lived
+# read-only credentials Storage issues for that one bucket. Needs a platform-automation
+# ServiceAccount (ADR-0125) whose Hydra client secret is in the Secret below, and a Traefik
+# internal-entryPoint allowance for the Job's Pods (label app=backup-replicator).
+auditArchives:
+  enabled: true
+  internalURL: http://traefik-internal.traefik.svc.cluster.local:8001
+  hydra:
+    tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+    clientID: REPLACE_ME
+    clientSecretRef: {name: backup-replicator-hydra-client, key: secret}

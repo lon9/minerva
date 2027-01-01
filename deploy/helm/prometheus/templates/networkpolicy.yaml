@@ -1,0 +1,38 @@
+# Neither Prometheus nor Alertmanager authenticates anybody (N-2): Prometheus answers for every
+# tenant's metrics, and Alertmanager lets a caller silence alerts.
+{{- $entities := .Values.networkPolicy.fromEntities }}
+{{- $policies := list (dict "app" "prometheus" "port" .Values.service.port "from" .Values.networkPolicy.prometheusFrom "entities" $entities) }}
+{{- if .Values.alertmanager.enabled }}
+{{- $policies = append $policies (dict "app" "alertmanager" "port" .Values.alertmanager.service.port "from" .Values.networkPolicy.alertmanagerFrom "entities" $entities) }}
+{{- end }}
+{{- range $policies }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .app }}-ingress
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ .app }}
+  ingress:
+    {{- $port := .port | toString }}
+    {{- with .entities }}
+    - fromEntities:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports:
+            - {port: {{ $port | quote }}, protocol: TCP}
+    {{- end }}
+    {{- if .from }}
+    - fromEndpoints:
+        {{- range .from }}
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | default $.Release.Namespace }}
+            {{- toYaml (required "networkPolicy peers need podLabels: an empty selector matches every Pod of the namespace" .podLabels) | nindent 12 }}
+        {{- end }}
+      toPorts:
+        - ports:
+            - {port: {{ $port | quote }}, protocol: TCP}
+    {{- end }}
+{{- end }}

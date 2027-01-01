@@ -1,0 +1,22 @@
+{
+  "name": "audit_get_audit_event",
+  "description": "Fetches a single audit log event by audit_event_id, scoped to project_id. Returns an error if the event belongs to a different project or does not exist.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "audit_event_id": {
+        "type": "string",
+        "description": "Id of the audit event to fetch."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project the event must belong to; events from other projects are never visible even if audit_event_id matches."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

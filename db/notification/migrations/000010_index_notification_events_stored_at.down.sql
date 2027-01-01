@@ -1,0 +1,1 @@
+DROP INDEX notification_events_stored_at_idx;

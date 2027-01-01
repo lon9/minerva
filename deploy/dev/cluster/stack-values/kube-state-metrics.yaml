@@ -1,0 +1,5 @@
+# Feeds the per-Project usage rules (ADR-0123) in the platform Prometheus, which
+# scrapes kube-state-metrics.kube-system:8080. The chart's own values already
+# carry the label allowlist and the four-metric allowlist; nothing to override
+# for a small Kind cluster.
+{}

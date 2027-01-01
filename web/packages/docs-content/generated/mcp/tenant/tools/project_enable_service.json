@@ -1,0 +1,22 @@
+{
+  "name": "project_enable_service",
+  "description": "Enables a Control Plane service (e.g. notification, audit) for project_id, similar to enabling an API in Google Cloud. Triggers the target service to self-register the RoleBinding it needs; this RPC is not itself destructive, but a failed enablement is rolled back automatically.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project to enable the service for."
+      },
+      "service_name": {
+        "type": "string",
+        "description": "Name of the platform service to enable (e.g. \"notification\", \"audit\")."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

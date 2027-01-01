@@ -1,0 +1,10 @@
+image:
+  repository: ghcr.io/minerva/application-webhook
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+secretNamespace: paas-system
+# IMP-03: the webhook is reached through Traefik only; Prometheus scrapes /metrics.
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring

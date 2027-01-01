@@ -1,0 +1,11 @@
+# Copy to phase1c.tfvars (git-ignored) and pass it with -var-file after terraform.tfvars.
+# platform + w1 get the real peer firewall rules, the largest user_data and Caddy; snap is the
+# bare VM the worker snapshot is taken from (never snapshot a node that ran a k3s server).
+clusters = {
+  platform = { role = "platform", plan = "vc2-2c-4gb" }
+  w1       = { plan = "vc2-2c-4gb" }
+  snap     = { plan = "vc2-1c-1gb", bare = true } # remove once the snapshot is complete
+}
+
+# The Platform's Caddy asks for certificates as soon as it starts.
+caddy_acme_ca = "https://acme-staging-v02.api.letsencrypt.org/directory"

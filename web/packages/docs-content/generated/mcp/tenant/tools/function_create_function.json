@@ -1,0 +1,178 @@
+{
+  "name": "function_create_function",
+  "description": "Creates a Function in the Environment identified by environment_id under project_id and returns it with its newly assigned function_id and public hostname. Nothing runs until a FunctionVersion is activated (or DeployFunction is used). Fails with ALREADY_EXISTS if the name is taken in the Environment by a Function or Application, RESOURCE_EXHAUSTED if the Project's Function quota is used up, and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to create the Function in."
+      },
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Function.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "name": {
+        "type": "string",
+        "description": "Unique name of the Function in the Environment (shared with Applications): a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. It is the base of the public hostname. Cannot be changed later."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "settings": {
+        "type": "object",
+        "properties": {
+          "concurrency": {
+            "type": "integer",
+            "description": "Requests one instance handles at a time, 1-100. Defaults to 1."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable name, 1-128 characters. Defaults to name when empty on create."
+          },
+          "invocation_auth": {
+            "type": "string",
+            "description": "IAM (the default when unspecified) requires a Bearer token holding function.functions.invoke; PUBLIC allows unauthenticated calls, must be chosen explicitly, only when the user asked for it.",
+            "enum": [
+              "FUNCTION_AUTH_UNSPECIFIED",
+              "FUNCTION_AUTH_IAM",
+              "FUNCTION_AUTH_PUBLIC"
+            ]
+          },
+          "resources": {
+            "type": "object",
+            "properties": {
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "string",
+                    "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                  },
+                  "memory": {
+                    "type": "string",
+                    "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                  }
+                },
+                "description": "Per-replica ceilings."
+              },
+              "requests": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "string",
+                    "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                  },
+                  "memory": {
+                    "type": "string",
+                    "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                  }
+                },
+                "description": "Guaranteed per-replica resources."
+              }
+            },
+            "description": "Per-instance CPU/memory requests and limits; omit for the platform default."
+          },
+          "scaling": {
+            "type": "object",
+            "properties": {
+              "max_instances": {
+                "type": "integer",
+                "description": "Instance ceiling, 1-100, at least min_instances. Defaults to 10."
+              },
+              "min_instances": {
+                "type": "integer",
+                "description": "Instances kept running; 0 (the default) scales to zero. At most 10."
+              }
+            }
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "body": {
+                  "type": "string"
+                },
+                "cron": {
+                  "type": "string",
+                  "description": "Five-field cron expression evaluated in UTC; the shortest interval is one minute."
+                },
+                "headers": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "method": {
+                  "type": "string",
+                  "description": "HTTP method: GET, POST, PUT, PATCH or DELETE."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Unique within the Function: a DNS-1035 label of at most 40 characters."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Request path, starting with \"/\"."
+                }
+              }
+            },
+            "description": "Cron-driven calls to the Function, at most 10."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "description": "Per-request time limit, 1-300 seconds. Defaults to 30."
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "batch_size": {
+                  "type": "integer",
+                  "description": "Messages pulled per request, 1-100; each is delivered as its own HTTP call. Defaults to 1."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Unique within the Function: a DNS-1035 label of at most 40 characters."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Request path the CloudEvents are delivered to, starting with \"/\". Defaults to \"/\"."
+                },
+                "subscription": {
+                  "type": "string",
+                  "description": "Name of an existing pull Subscription on the Topic. A Subscription can feed only one trigger."
+                },
+                "topic": {
+                  "type": "string",
+                  "description": "Name of the PubSub Topic in the same Project."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "The event source; only PUBSUB is supported.",
+                  "enum": [
+                    "FUNCTION_TRIGGER_TYPE_UNSPECIFIED",
+                    "FUNCTION_TRIGGER_TYPE_PUBSUB"
+                  ]
+                }
+              }
+            },
+            "description": "PubSub Subscriptions whose messages are delivered to the Function as CloudEvents over HTTP, at least once, so the handler must be idempotent. At most 10."
+          }
+        }
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

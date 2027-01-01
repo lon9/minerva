@@ -1,0 +1,130 @@
+{{- $a := .Values -}}
+{{- $c := .Values.config -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- range $name, $value := dict "image.repository" $a.image.repository "image.tag" $a.image.tag "config.jwksURL" $c.jwksURL "config.jwtIssuer" $c.jwtIssuer -}}
+{{- include "workload-auth.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workload-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: workload-auth
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ $a.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: workload-auth
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ $a.service.httpPort }}"
+      labels:
+        app: workload-auth
+    spec:
+      serviceAccountName: workload-auth
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: workload-auth
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: workload-auth
+        {{- end }}
+      {{- end }}
+      # No Kubernetes access: it only verifies tokens and asks IAM Authz.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # The preStop wait and the drain must fit before SIGKILL; the default 30s does not hold them.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: workload-auth
+          image: "{{ $a.image.repository }}:{{ $a.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ $a.service.httpPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          env:
+            {{- if .Values.platformCA.configMapName }}
+            - name: WORKLOAD_AUTH_PLATFORM_CA_FILE
+              value: /etc/minerva/platform-ca/ca.crt
+            {{- end }}
+            - name: WORKLOAD_AUTH_HTTP_ADDR
+              value: {{ printf ":%d" (int $a.service.httpPort) | quote }}
+            - name: WORKLOAD_AUTH_JWKS_URL
+              value: {{ $c.jwksURL | quote }}
+            - name: WORKLOAD_AUTH_JWT_ISSUER
+              value: {{ $c.jwtIssuer | quote }}
+            {{- if $c.jwtAudience }}
+            - name: WORKLOAD_AUTH_JWT_AUDIENCE
+              value: {{ $c.jwtAudience | quote }}
+            {{- end }}
+            {{- if $sock }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- end }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: WORKLOAD_AUTH_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          {{- if or $sock .Values.platformCA.configMapName }}
+          volumeMounts:
+            {{- if $sock }}
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.platformCA.configMapName }}
+            - name: platform-ca
+              mountPath: /etc/minerva/platform-ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- if $sock }}
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- end }}
+        {{- if .Values.platformCA.configMapName }}
+        - name: platform-ca
+          configMap:
+            name: {{ .Values.platformCA.configMapName | quote }}
+        {{- end }}
+          {{- end }}

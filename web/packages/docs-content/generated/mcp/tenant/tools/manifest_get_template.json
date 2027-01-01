@@ -1,0 +1,26 @@
+{
+  "name": "manifest_get_template",
+  "description": "Returns a template and one of its versions: the parameters to fill in and the manifest.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Project of the template."
+      },
+      "template_id": {
+        "type": "string",
+        "description": "Id of the template."
+      },
+      "version": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "project_id",
+      "template_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

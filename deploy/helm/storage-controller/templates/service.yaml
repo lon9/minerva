@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: storage-controller
+spec:
+  selector:
+    app: storage-controller
+  ports:
+    - name: metrics
+      port: {{ .Values.metrics.port }}
+      targetPort: metrics
+    # Port names are capped at 15 characters by the API server. The usage port
+    # is reached only through the internal entryPoint (see values.yaml).
+    - name: usage
+      port: {{ .Values.usage.port }}
+      targetPort: usage

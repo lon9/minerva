@@ -1,0 +1,70 @@
+# Throwaway no-auth upstream (zot-up) + cache (zot-cp) for items 5/6: lets the spike DELETE upstream manifests and
+# use a small cache volume without touching the real stack. emptyDir storage.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: zot-pair-config, namespace: registry}
+data:
+  up.json: |
+    {"distSpecVersion":"1.1.0","storage":{"rootDirectory":"/var/lib/zot","gc":true,"gcDelay":"1m","gcInterval":"1m"},"http":{"address":"0.0.0.0","port":"5000","compat":["docker2s2"]},"log":{"level":"debug"}}
+  cp.json: |
+    {"distSpecVersion":"1.1.0","storage":{"rootDirectory":"/var/lib/zot","gc":true,"gcDelay":"1m","gcInterval":"1m","retention":{"dryRun":false,"delay":"1m","policies":[{"repositories":["**"],"deleteReferrers":false,"deleteUntagged":false,"keepTags":[{"patterns":[".*"]}]}]}},"http":{"address":"0.0.0.0","port":"5000","compat":["docker2s2"]},"log":{"level":"debug"},"extensions":{"sync":{"registries":[{"urls":["http://zot-up.registry.svc:5000"],"onDemand":true,"tlsVerify":false,"maxRetries":1,"retryDelay":"1s","content":[{"prefix":"**"}]}]}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: zot-up, namespace: registry}
+spec:
+  selector: {app.kubernetes.io/name: zot-up}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: zot-up, namespace: registry}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: zot-up}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: zot-up}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot:v2.1.21
+          args: [serve, /etc/zot/up.json]
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe: {tcpSocket: {port: http}}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: config, mountPath: /etc/zot, readOnly: true}, {name: data, mountPath: /var/lib/zot}]
+      volumes:
+        - {name: config, configMap: {name: zot-pair-config}}
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: zot-cp, namespace: registry}
+spec:
+  selector: {app.kubernetes.io/name: zot-cp}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: zot-cp, namespace: registry}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: zot-cp}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: zot-cp}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot:v2.1.21
+          args: [serve, /etc/zot/cp.json]
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe: {tcpSocket: {port: http}}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: config, mountPath: /etc/zot, readOnly: true}, {name: data, mountPath: /var/lib/zot}]
+      volumes:
+        - {name: config, configMap: {name: zot-pair-config}}
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}

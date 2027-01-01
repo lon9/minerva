@@ -1,0 +1,14 @@
+{
+  "name": "iam_platform_admin_check_cluster_token_trust",
+  "description": "Verifies that IAM accepts the signature and issuer of a ServiceAccount token issued by a registered workload cluster for the audience of this check, and returns that cluster_id and the token's subject. A refusal is FAILED_PRECONDITION with the reason. Creates and issues nothing.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

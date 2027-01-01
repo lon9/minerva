@@ -1,0 +1,11 @@
+apiVersion: v2
+name: storage-admin
+description: >-
+  storage-admin (Storage Service) for the Platform cluster: the tenant
+  StorageService, the internal-only ServiceOperatorService and
+  StoragePlatformAdminService. Its RBAC (create Namespaces, ResourceQuotas and
+  Bucket CRDs) is in workload-rbac. The SeaweedFS buckets themselves are made by
+  storage-controller.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

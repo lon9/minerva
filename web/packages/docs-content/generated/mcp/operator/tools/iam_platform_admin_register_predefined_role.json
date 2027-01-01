@@ -1,0 +1,23 @@
+{
+  "name": "iam_platform_admin_register_predefined_role",
+  "description": "Registers a predefined role (a named set of permission keys, such as roles/application.viewer), or overwrites the permission set of an existing role with the same name. Overwriting replaces the old set without keeping a copy, so every binding of that role changes its effective permissions at once. Services normally register their roles through InitializeServiceCatalog; use this only for a manual correction. The caller must re-confirm the role name. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "permission_keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

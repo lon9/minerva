@@ -1,0 +1,10 @@
+apiVersion: v2
+name: workload-auth
+description: >-
+  workload-auth, the ForwardAuth service behind every workload cluster's
+  Traefik for IAM-authenticated Applications and Functions (ADR-0111,
+  ADR-0122). It verifies the caller's token and asks IAM Authz; it needs no
+  Kubernetes access.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

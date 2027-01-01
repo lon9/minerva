@@ -1,0 +1,5 @@
+token:
+  service: minerva-registry
+  realm: https://registry.__PLATFORM_DOMAIN__/token
+networkPolicy:
+  tokenClientCIDRs: []

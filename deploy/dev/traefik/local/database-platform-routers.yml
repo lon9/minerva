@@ -1,0 +1,24 @@
+# Local-dev-only route for DatabasePlatformAdminService, with its backend at
+# localhost:8120 (DATABASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, the listener it shares
+# with ServiceOperatorService). Loaded on the "internal" entryPoint, never "web": Operator-only
+# callers must go through ForwardAuth locally too, or the Operator guard has no
+# X-Minerva-Principal-* headers to read.
+#
+# The router matches only this service's own path prefix; the tenant DatabaseService and
+# ServiceOperatorService are deliberately not routed here.
+
+http:
+  routers:
+    database-platform-api:
+      rule: "PathPrefix(`/paas.database.v1.DatabasePlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: database-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    database-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8120"

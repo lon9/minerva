@@ -1,0 +1,29 @@
+image:
+  repository: ghcr.io/minerva/organization-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+database:
+  urlSecretRef: {name: organization-database, key: url}
+# The platform listener verifies bearer tokens itself; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until bootstrap.sh creates the ServiceAccount.
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: organization-admin-hydra-client, key: secret}
+iam:
+  # Removing an excluded member's Project access (ADR-0139), through Traefik's internal entryPoint.
+  platformAddr: traefik-internal.traefik.svc.cluster.local:8001
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+  # project-admin (CreateProject), ai-admin and metering-admin (the owner's read of a deleted
+  # Project's usage) dial the platform listener directly.
+  platformCallerNamespaces: [project, ai, metering, manifest]

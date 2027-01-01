@@ -1,0 +1,48 @@
+# Traefik dynamic configuration (file provider) for
+# NotificationPlatformAdminService (notification-service-design.md 7章, the
+# same ADR-0022 shape as audit-platform-routers.yml): a deliberately
+# *separate* file from routers.yml so this Operator-only, CheckPermission-free
+# surface never shares routers.yml's public "web" entryPoint even by
+# accident. Load this file only on Traefik static config's internal-only
+# entryPoint (e.g. "internal", bound to a loopback/VPN-only interface) - never
+# add "web" to entryPoints below, and never merge this router into
+# routers.yml (notification_platform_routers_test.go's
+# TestRouters_PublicFilesNeverReferenceNotificationPlatformAdminService guards
+# the latter).
+#
+# NotificationPlatformAdminService serves the calling Operator's own
+# notifications (ListNotifications/WatchNotifications/MarkAsRead, the same
+# recipient-scoped guarantee as the tenant NotificationService). It has no
+# CheckPermission (AuthZ) guard: the handler admits a caller only with the
+# is_operator claim (ADR-0049), which ForwardAuth verifies locally and
+# forwards as X-Minerva-Principal-Operator, and this entryPoint is
+# unreachable from outside the deployment's internal network/VPN. ForwardAuth
+# (AuthN only) is required below: it is the only thing that sets the
+# X-Minerva-Principal-* headers the handler reads, so without it every call
+# fails closed with Unauthenticated.
+#
+# The backend is notification-admin's dedicated platform listener
+# (NOTIFICATION_ADMIN_PLATFORM_HTTP_ADDR, :8091), not its main listener
+# (:8089), which does not serve this service at all. The Operator Console is
+# meant to live behind this same entryPoint and call this router directly.
+
+http:
+  routers:
+    notification-platform-api:
+      rule: "PathPrefix(`/paas.notification.v1.NotificationPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: notification-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - same reasoning as audit-platform-routers.yml's
+    # backend: this router carries real HTTP/2 gRPC traffic (CLI/SDK callers,
+    # and the Operator Console's Connect calls, including WatchNotifications'
+    # server streaming), not just Connect-JSON.
+    notification-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://notification-admin.notification.svc.cluster.local:8091"

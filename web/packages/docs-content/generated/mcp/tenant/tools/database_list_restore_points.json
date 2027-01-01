@@ -1,0 +1,20 @@
+{
+  "name": "database_list_restore_points",
+  "description": "Says how far back the Database can be restored to: the earliest recovery point and the last successful backup. Use it to choose target_time for CreateDatabase restore_from.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

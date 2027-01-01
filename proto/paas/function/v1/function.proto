@@ -1,0 +1,303 @@
+syntax = "proto3";
+
+package paas.function.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/function/v1;functionv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/application/v1/application.proto";
+import "paas/application/v1/job.proto";
+import "paas/build/v1/build.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// function-design.md chapter 7, ADR-0108 to 0111. For Function, the Function/FunctionVersion CRDs
+// (in each Environment's Namespace) are the source of truth, and it has no database of its own (the
+// same approach as ADR-0082). Every RPC takes project_id and environment_id, and authorization is
+// decided by project_id. InvokeFunction, for trial runs from the Web Console where the browser is the
+// caller, calls the public endpoint forwarding the caller's token (ADR-0113). The CLI calls the
+// public endpoint directly as before (ADR-0111).
+
+service FunctionService {
+  rpc CreateFunction(CreateFunctionRequest) returns (Function) {
+    option (paas.mcp.v1.tool) = { description: "Creates a Function in the Environment identified by environment_id under project_id and returns it with its newly assigned function_id and public hostname. Nothing runs until a FunctionVersion is activated (or DeployFunction is used). Fails with ALREADY_EXISTS if the name is taken in the Environment by a Function or Application, RESOURCE_EXHAUSTED if the Project's Function quota is used up, and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetFunction(GetFunctionRequest) returns (Function) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Function identified by function_id in the given Environment, including its hostname, the version currently receiving traffic and its Ready/Degraded conditions. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc ListFunctions(ListFunctionsRequest) returns (ListFunctionsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Functions in the given Environment, paginated via page_size/page_token. Set name to return only the Function with that name." };
+  }
+  rpc UpdateFunction(UpdateFunctionRequest) returns (Function) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: settings or any path under it such as settings.timeoutSeconds, settings.scaling.maxInstances, settings.invocationAuth, or labels (paths are lowerCamelCase; \"*\" replaces all settings). labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. A repeated field (schedules, triggers) is replaced as a whole. name and hostname cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Function. An update without it is refused (INVALID_ARGUMENT); if the Function changed since that read it fails with ABORTED, so read it again and retry. Switching settings.invocationAuth to PUBLIC makes the endpoint callable without credentials: do it only when the user asked for it." };
+  }
+  rpc DeleteFunction(DeleteFunctionRequest) returns (DeleteFunctionResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "function_id", description: "Permanently deletes the Function identified by function_id with its versions, schedules and public endpoint, and releases its quota. This cannot be undone; the caller must re-confirm the function_id." };
+  }
+  rpc CreateFunctionVersion(CreateFunctionVersionRequest) returns (FunctionVersion) {
+    option (paas.mcp.v1.tool) = { description: "Creates an immutable FunctionVersion from a succeeded Build and returns it. It does not receive traffic until ActivateFunctionVersion. Fails with NOT_FOUND if the Build does not exist and FAILED_PRECONDITION if it has not succeeded." };
+  }
+  rpc GetFunctionVersion(GetFunctionVersionRequest) returns (FunctionVersion) {
+    option (paas.mcp.v1.tool) = { description: "Returns the FunctionVersion identified by function_version_id, including its phase." };
+  }
+  rpc ListFunctionVersions(ListFunctionVersionsRequest) returns (ListFunctionVersionsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the versions of a Function, newest first, paginated via page_size/page_token. Only the most recent versions are kept." };
+  }
+  rpc ActivateFunctionVersion(ActivateFunctionVersionRequest) returns (Function) {
+    option (paas.mcp.v1.tool) = { description: "Makes the given FunctionVersion the one the Function runs; this is both deploy and rollback. Traffic switches to the new version once it is Ready, and keeps going to the previous one until then. Idempotent." };
+  }
+  rpc DeployFunction(DeployFunctionRequest) returns (DeployFunctionResponse) {
+    option (paas.mcp.v1.tool) = { description: "Builds the given source (git, inline files, an upload made with create_source_upload, or an existing image), creates a FunctionVersion from it and activates it, as one operation. Returns at once with the build_id; the Build and rollout are asynchronous, so follow them with GetFunction and GetFunctionVersion. An inline source carries up to 16 UTF-8 text files, 64 KiB in total, in the request. A source that has to be built is built with Buildpacks, so on an arm64 cluster (Environment.cluster_arch) only an existing image is accepted; other sources are INVALID_ARGUMENT." };
+  }
+  rpc GetFunctionSource(GetFunctionSourceRequest) returns (GetFunctionSourceResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the inline source files a FunctionVersion was built from, with its runtime and entry point. function_version_id empty means the version the Function currently runs. Fails with FAILED_PRECONDITION if that version was not built from an inline source (for example from git)." };
+  }
+  // For Web Console trial runs and the MCP tool (ADR-0113, addendum of 2026-12-14).
+  rpc InvokeFunction(InvokeFunctionRequest) returns (InvokeFunctionResponse) {
+    option (paas.mcp.v1.tool) = { call_timeout_seconds: 310, description: "Sends one HTTP request to the Function identified by function_id at its public endpoint as you, and returns the Function's status code, headers and body. A 4xx or 5xx from the Function is returned as data, not as an error. body is base64 in both the request and the response. The call runs the Function's code with whatever side effects it has, so do not repeat it without reason. Needs the function.functions.invoke permission; FAILED_PRECONDITION means the Function has no active version yet." };
+  }
+}
+
+// FunctionAuth is who may call the public endpoint (ADR-0111). Unspecified means IAM.
+enum FunctionAuth {
+  FUNCTION_AUTH_UNSPECIFIED = 0;
+  FUNCTION_AUTH_IAM = 1;
+  FUNCTION_AUTH_PUBLIC = 2;
+}
+
+message FunctionScaling {
+  int32 min_instances = 1 [(paas.mcp.v1.field) = { description: "Instances kept running; 0 (the default) scales to zero. At most 10." }];
+  int32 max_instances = 2 [(paas.mcp.v1.field) = { description: "Instance ceiling, 1-100, at least min_instances. Defaults to 10." }];
+}
+
+message FunctionSchedule {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Unique within the Function: a DNS-1035 label of at most 40 characters." }];
+  string cron = 2 [(paas.mcp.v1.field) = { description: "Five-field cron expression evaluated in UTC; the shortest interval is one minute." }];
+  string method = 3 [(paas.mcp.v1.field) = { description: "HTTP method: GET, POST, PUT, PATCH or DELETE." }];
+  string path = 4 [(paas.mcp.v1.field) = { description: "Request path, starting with \"/\"." }];
+  map<string, string> headers = 5;
+  string body = 6;
+}
+
+enum FunctionTriggerType {
+  FUNCTION_TRIGGER_TYPE_UNSPECIFIED = 0;
+  FUNCTION_TRIGGER_TYPE_PUBSUB = 1;
+}
+
+message FunctionTrigger {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Unique within the Function: a DNS-1035 label of at most 40 characters." }];
+  FunctionTriggerType type = 2 [(paas.mcp.v1.field) = { description: "The event source; only PUBSUB is supported." }];
+  string topic = 3 [(paas.mcp.v1.field) = { description: "Name of the PubSub Topic in the same Project." }];
+  string subscription = 4 [(paas.mcp.v1.field) = { description: "Name of an existing pull Subscription on the Topic. A Subscription can feed only one trigger." }];
+  int32 batch_size = 5 [(paas.mcp.v1.field) = { description: "Messages pulled per request, 1-100; each is delivered as its own HTTP call. Defaults to 1." }];
+  string path = 6 [(paas.mcp.v1.field) = { description: "Request path the CloudEvents are delivered to, starting with \"/\". Defaults to \"/\"." }];
+}
+
+// FunctionSettings are the mutable settings shared by CreateFunction and UpdateFunction.
+message FunctionSettings {
+  string display_name = 1 [(paas.mcp.v1.field) = { description: "Human-readable name, 1-128 characters. Defaults to name when empty on create." }];
+  int32 concurrency = 2 [(paas.mcp.v1.field) = { description: "Requests one instance handles at a time, 1-100. Defaults to 1." }];
+  int32 timeout_seconds = 3 [(paas.mcp.v1.field) = { description: "Per-request time limit, 1-300 seconds. Defaults to 30." }];
+  FunctionScaling scaling = 4;
+  paas.application.v1.ResourceRequirements resources = 5 [(paas.mcp.v1.field) = { description: "Per-instance CPU/memory requests and limits; omit for the platform default." }];
+  FunctionAuth invocation_auth = 6 [(paas.mcp.v1.field) = { description: "IAM (the default when unspecified) requires a Bearer token holding function.functions.invoke; PUBLIC allows unauthenticated calls, must be chosen explicitly, only when the user asked for it." }];
+  repeated FunctionSchedule schedules = 7 [(paas.mcp.v1.field) = { description: "Cron-driven calls to the Function, at most 10." }];
+  repeated FunctionTrigger triggers = 8 [(paas.mcp.v1.field) = { description: "PubSub Subscriptions whose messages are delivered to the Function as CloudEvents over HTTP, at least once, so the handler must be idempotent. At most 10." }];
+}
+
+message FunctionCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+// FunctionTriggerStatus is what the trigger dispatcher last observed about one
+// FunctionTrigger. A trigger the dispatcher has not reported on yet has none.
+message FunctionTriggerStatus {
+  string name = 1 [(paas.mcp.v1.field) = { description: "The FunctionTrigger this status belongs to." }];
+  string state = 2 [(paas.mcp.v1.field) = { description: "Running: messages are being pulled. SubscriptionNotFound: no active Topic and Subscription of that name exists in the Project; the trigger starts once it does. Error: the dispatcher could not serve the trigger and is retrying." }];
+  string message = 3 [(paas.mcp.v1.field) = { description: "Short reason for a state other than Running." }];
+  google.protobuf.Timestamp last_transition_time = 4 [(paas.mcp.v1.field) = { description: "When state last changed." }];
+  google.protobuf.Timestamp last_dropped_time = 5 [(paas.mcp.v1.field) = { description: "When a message last ran out of deliveries (the Subscription's max_deliver) and was dropped without the Function accepting it. Unset if none has." }];
+}
+
+message Function {
+  string function_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  // Name unique within the Environment (DNS-1035 label, up to 40 characters). It shares the namespace
+  // with Applications (ADR-0130). It is the basis of the host name (ADR-0080). It cannot be changed after creation.
+  string name = 4 [(paas.api.v1.immutable) = true];
+  FunctionSettings settings = 5;
+  // Empty means not deployed. Deploy and Rollback are expressed only by rewriting this.
+  string active_version_ref = 6;
+  // The Version actually receiving traffic. It can temporarily differ from active_version_ref.
+  string current_version_ref = 7;
+  // `<name>-<hash>.<apps-domain>`. The value the Orchestrator recorded in status; empty if not applied yet.
+  string hostname = 8;
+  repeated FunctionCondition conditions = 9;
+  google.protobuf.Timestamp create_time = 10;
+  // State reported by the dispatcher for each trigger in settings.triggers. There is no entry for a trigger with no report yet.
+  repeated FunctionTriggerStatus trigger_statuses = 11;
+  // Opaque version. When passed to UpdateFunction, it fails with ABORTED if the resource changed since it was read. Required by UpdateFunction (ADR-0130).
+  string etag = 12;
+  // Derived from conditions; STOPPED/NoActiveVersion until a version is active (ADR-0136).
+  paas.common.v1.ResourceStatus status = 13;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 14 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Function. `apply --prune` deletes only Functions that carry its own manager value." }];
+}
+
+message FunctionContainer {
+  repeated string command = 1 [(paas.mcp.v1.field) = { description: "Overrides the image entrypoint." }];
+  repeated string args = 2;
+  repeated paas.application.v1.EnvVar env = 3 [(paas.mcp.v1.field) = { description: "Literal, non-secret environment variables. Secrets must not be placed here; use config_ref." }];
+}
+
+message FunctionVersion {
+  string function_version_id = 1;
+  string function_id = 2;
+  string project_id = 3;
+  string environment_id = 4;
+  string build_id = 5;
+  string entry_point = 6;
+  FunctionContainer container = 7;
+  string config_ref = 8;
+  // PENDING reports IN_PROGRESS, READY AVAILABLE, SUPERSEDED STOPPED/Superseded (ADR-0136).
+  paas.common.v1.ResourceStatus status = 9;
+  repeated FunctionCondition conditions = 10;
+  google.protobuf.Timestamp create_time = 11;
+}
+
+message CreateFunctionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to create the Function in.", required: true }];
+  string name = 3 [(paas.mcp.v1.field) = { description: "Unique name of the Function in the Environment (shared with Applications): a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. It is the base of the public hostname. Cannot be changed later." }];
+  FunctionSettings settings = 4;
+  map<string, string> labels = 5 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Function.labels)." }];
+}
+
+message GetFunctionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function to fetch." }];
+}
+
+message ListFunctionsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose Functions to list.", required: true }];
+  int32 page_size = 3 [(paas.mcp.v1.field) = { description: "Maximum number of Functions to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 4 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 5 [(paas.mcp.v1.field) = { description: "Return only the Function with this name; omit to list all." }];
+}
+
+message ListFunctionsResponse {
+  repeated Function functions = 1;
+  string next_page_token = 2;
+}
+
+message UpdateFunctionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function to update." }];
+  Function resource = 4 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 5 [(paas.mcp.v1.field) = { description: "Paths of the fields to change, e.g. \"settings.timeoutSeconds,settings.scaling.maxInstances\" (lowerCamelCase). Only settings, paths under it and labels can be updated (labels replaces the whole label set); fields not listed are kept. schedules and triggers are replaced as a whole when named." }];
+}
+
+message DeleteFunctionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteFunctionResponse {}
+
+message CreateFunctionVersionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function the version belongs to." }];
+  string build_id = 4 [(paas.mcp.v1.field) = { description: "Id of the succeeded Build whose image the version runs. Any source type is accepted." }];
+  string entry_point = 5 [(paas.mcp.v1.field) = { description: "Functions Framework function name; leave empty when the image is not built from a Functions Framework function." }];
+  FunctionContainer container = 6;
+  string config_ref = 7 [(paas.mcp.v1.field) = { description: "Optional name of a ConfigRevision in the same Environment, expanded into the environment like a Release's." }];
+  string request_id = 8 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation." }];
+}
+
+message GetFunctionVersionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_version_id = 3 [(paas.mcp.v1.field) = { description: "Id of the FunctionVersion to fetch." }];
+}
+
+message ListFunctionVersionsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function whose versions to list." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of versions to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListFunctionVersionsResponse {
+  repeated FunctionVersion versions = 1;
+  string next_page_token = 2;
+}
+
+message ActivateFunctionVersionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function to deploy the version to." }];
+  string function_version_id = 4 [(paas.mcp.v1.field) = { description: "Id of the FunctionVersion to run; a previous version is a rollback." }];
+}
+
+message DeployFunctionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function to deploy to." }];
+  paas.build.v1.BuildSource source = 4 [(paas.mcp.v1.field) = { description: "Where to build from: a git repository, inline files, the tarball_object_ref returned by create_source_upload (for local code that does not fit inline), or an existing image (which skips the build)." }];
+  string entry_point = 5 [(paas.mcp.v1.field) = { description: "Functions Framework function name; required for a source that is built, empty for an existing image." }];
+  string runtime = 6 [(paas.mcp.v1.field) = { description: "Language runtime for a source that is built: \"nodejs\", \"python\" or \"go\". An inline source supports \"nodejs\" and \"python\" only; use a git source for \"go\"." }];
+  FunctionContainer container = 7;
+  string config_ref = 8 [(paas.mcp.v1.field) = { description: "Optional name of a ConfigRevision in the same Environment." }];
+  string request_id = 9 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id and function_id returns the build_id of the first call, whatever that build's phase, instead of deploying again; the other fields of a retry are ignored. Use a fresh value (for example a UUID) per intended deploy." }];
+}
+
+message DeployFunctionResponse {
+  string build_id = 1;
+  // Set if already created. It is usually empty because it is created after the Build completes.
+  string function_version_id = 2;
+}
+
+message GetFunctionSourceRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function." }];
+  string function_version_id = 4 [(paas.mcp.v1.field) = { description: "Id of the FunctionVersion; empty means the version the Function currently runs." }];
+}
+
+message GetFunctionSourceResponse {
+  string function_version_id = 1;
+  repeated paas.build.v1.InlineFile files = 2;
+  string runtime = 3;
+  string entry_point = 4;
+}
+
+message InvokeFunctionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Function lives in.", required: true }];
+  string function_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Function to call." }];
+  string method = 4 [(paas.mcp.v1.field) = { description: "HTTP method: GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS." }];
+  string path = 5 [(paas.mcp.v1.field) = { description: "Request path with the query string, starting with \"/\". Scheme, host and fragment are not accepted." }];
+  map<string, string> headers = 6 [(paas.mcp.v1.field) = { description: "Request headers. Host, Authorization, Content-Length, hop-by-hop and X-Minerva-* headers are ignored." }];
+  bytes body = 7 [(paas.mcp.v1.field) = { description: "Request body, base64-encoded, at most 1 MiB." }];
+}
+
+message InvokeFunctionResponse {
+  int32 status_code = 1;
+  map<string, string> headers = 2;
+  bytes body = 3;
+  // The body was truncated at the limit (1 MiB).
+  bool truncated = 4;
+  int64 duration_ms = 5;
+}

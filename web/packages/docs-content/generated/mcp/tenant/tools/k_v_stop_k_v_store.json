@@ -1,0 +1,23 @@
+{
+  "name": "k_v_stop_k_v_store",
+  "description": "Stops the KVStore: its Pod is removed and connections are refused. Its contents are LOST (nothing is persisted). Use StartKVStore to run it again (empty). The caller must re-confirm the kv_store_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "kv_store_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kv_store_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

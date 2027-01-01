@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_revoke_operator",
+  "description": "Removes the platform Operator role from the user identified by user_id. Refused when it would leave no registered Operator. Operator only. The caller must re-confirm the user_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "user_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "user_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: iam-nodeagent
+description: >-
+  IAM Authz Node Agent DaemonSet (docs/design/iam-service-design.md, 6.2-6.4章).
+  One instance per K8s node, exposing IamAuthzService over a Unix Domain
+  Socket at a hostPath-mounted directory for the control-plane's other
+  services to call via pkg/authz.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

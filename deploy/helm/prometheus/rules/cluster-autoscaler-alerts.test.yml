@@ -1,0 +1,95 @@
+# promtool test rules deploy/helm/prometheus/rules/cluster-autoscaler-alerts.test.yml
+rule_files:
+  - cluster-autoscaler-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a node group at its maximum with unschedulable Pods fires after the grace period
+    interval: 1m
+    input_series:
+      - series: 'cluster_autoscaler_node_group_target_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_node_group_max_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_unschedulable_pods_count{type="unschedulable"}'
+        values: '2x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ClusterNodePoolAtMaximum
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ClusterNodePoolAtMaximum
+        exp_alerts:
+          - exp_labels:
+              node_group: pool-a
+              severity: warning
+            exp_annotations:
+              summary: "Cluster : node group pool-a is at its maximum of 3 node(s) with Pods waiting"
+              description: "pool-a cannot grow past 3 node(s) and 2 Pod(s) cannot be scheduled. Raise the maximum, or set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+  - name: a node group at its maximum with nothing waiting does not fire
+    interval: 1m
+    input_series:
+      - series: 'cluster_autoscaler_node_group_target_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_node_group_max_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_unschedulable_pods_count{type="unschedulable"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ClusterNodePoolAtMaximum
+        exp_alerts: []
+  - name: a node group below its maximum does not fire even with Pods waiting
+    interval: 1m
+    input_series:
+      - series: 'cluster_autoscaler_node_group_target_count{node_group="pool-a"}'
+        values: '2x60'
+      - series: 'cluster_autoscaler_node_group_max_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_unschedulable_pods_count{type="unschedulable"}'
+        values: '2x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ClusterNodePoolAtMaximum
+        exp_alerts: []
+  - name: only the full node group fires when another still has room
+    interval: 1m
+    input_series:
+      - series: 'cluster_autoscaler_node_group_target_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_node_group_max_count{node_group="pool-a"}'
+        values: '3x60'
+      - series: 'cluster_autoscaler_node_group_target_count{node_group="pool-b"}'
+        values: '1x60'
+      - series: 'cluster_autoscaler_node_group_max_count{node_group="pool-b"}'
+        values: '5x60'
+      - series: 'cluster_autoscaler_unschedulable_pods_count{type="unschedulable"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClusterNodePoolAtMaximum
+        exp_alerts:
+          - exp_labels:
+              node_group: pool-a
+              severity: warning
+            exp_annotations:
+              summary: "Cluster : node group pool-a is at its maximum of 3 node(s) with Pods waiting"
+              description: "pool-a cannot grow past 3 node(s) and 1 Pod(s) cannot be scheduled. Raise the maximum, or set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+  - name: no autoscaler series for 10 minutes fires the missing alert
+    interval: 1m
+    input_series:
+      - series: 'up{job="cluster-autoscaler"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ClusterAutoscalerMetricsMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterAutoscalerMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Cluster : the node autoscaler's metrics are missing"
+              description: "Cluster Autoscaler is enabled for this cluster but its metrics have not been scraped for 10 minutes, so ClusterNodePoolAtMaximum cannot fire. Check the cluster-autoscaler Pod and that it runs with --emit-per-nodegroup-metrics."

@@ -1,0 +1,72 @@
+{
+  "name": "project_platform_admin_update_cluster_limits",
+  "description": "Changes a workload cluster's lines named in update_mask (placement_units, capacity_units, function_placement, function_capacity), taking their values from resource; lines not named stay as they are. At placement_units or function_placement no new Project is placed there; a reservation past capacity_units or function_capacity is refused, so lowering a capacity line below what is reserved stops existing Projects from growing. A placement line must not exceed its capacity line and no line may be negative (INVALID_ARGUMENT). Check that the cluster really has room before raising a line: Projects cannot be moved. Audited. The caller must re-confirm the cluster_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "cluster_id": {
+        "type": "string"
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "api_server_url": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "capacity_units": {
+            "type": "integer"
+          },
+          "cluster_id": {
+            "type": "string"
+          },
+          "connection_fingerprint": {
+            "type": "string"
+          },
+          "function_capacity": {
+            "type": "integer"
+          },
+          "function_placement": {
+            "type": "integer"
+          },
+          "jwks_url": {
+            "type": "string"
+          },
+          "oidc_issuer": {
+            "type": "string"
+          },
+          "placement_units": {
+            "type": "integer"
+          },
+          "reserved_functions": {
+            "type": "integer"
+          },
+          "reserved_units": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "verify_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Comma-separated lowerCamelCase field paths, e.g. \"scaling.minReplicas,displayName\"."
+      }
+    },
+    "required": [
+      "cluster_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

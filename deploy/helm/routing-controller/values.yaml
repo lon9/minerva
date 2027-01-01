@@ -1,0 +1,37 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+# Above 1, the controller elects a leader through a Lease in the release namespace
+# (workload-rbac grants it); spread replicas with the cluster's own scheduling policy.
+replicas: 1
+
+image:
+  repository: ""
+  tag: ""
+
+# cert-manager ClusterIssuer certificates are requested from. Empty keeps the
+# process default ("custom-domains-acme-http01", deploy/cluster/cert-manager/
+# custom-domains-clusterissuer.yaml).
+issuerName: ""
+
+# Keeps one replica up through a node drain; rendered only when replicas > 1, because a
+# budget on a single replica would block the drain.
+podDisruptionBudget:
+  enabled: true
+
+metrics:
+  port: 9094
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Parallel reconciles per controller (IMP-19; pkg/reconcileconc, 1-64, default 1). `all` sets the
+# process default; any other key is a controller name (application, environment, ...). Raise it
+# only after measuring (TST-09): the same-hostname race between Applications is unverified above 1.
+reconcileConcurrency: {}

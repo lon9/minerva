@@ -1,0 +1,22 @@
+# ManifestPlatformAdminService (ADR-0179 decision 5): the common manifest templates. Internal
+# entryPoint only, behind ForwardAuth: the handler admits a Platform Operator and nobody else
+# (ADR-0022/0023). It shares manifest-admin's ServiceOperatorService listener (:8135), which the
+# public "web" entryPoint never reaches. The tenant ManifestService has its own router in
+# routers.yml.
+
+http:
+  routers:
+    manifest-platform-api:
+      rule: "PathPrefix(`/paas.manifest.v1.ManifestPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: manifest-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    manifest-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://manifest-admin.manifest.svc.cluster.local:8135"

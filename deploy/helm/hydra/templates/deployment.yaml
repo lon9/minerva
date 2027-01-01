@@ -1,0 +1,72 @@
+{{- range $component, $port := dict "public" 4444 "admin" 4445 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hydra-{{ $component }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: hydra-{{ $component }}
+    app.kubernetes.io/name: hydra
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  replicas: {{ index $.Values.replicas $component }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hydra
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      labels:
+        app: hydra-{{ $component }}
+        app.kubernetes.io/name: hydra
+        app.kubernetes.io/component: {{ $component }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "hydra.podSecurityContext" $ | nindent 8 }}
+      containers:
+        - name: hydra
+          image: "{{ include "hydra.image" $ }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          args: [serve, {{ $component }}, --config, /etc/hydra/hydra.yml]
+          securityContext:
+            {{- include "hydra.containerSecurityContext" $ | nindent 12 }}
+          ports:
+            - name: {{ $component }}
+              containerPort: {{ $port }}
+          env:
+            {{- include "hydra.dsnEnv" $ | nindent 12 }}
+            - name: SECRETS_SYSTEM
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.systemSecretRef.name | quote }}
+                  key: {{ $.Values.systemSecretRef.key | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: {{ $component }}
+              httpHeaders:
+                - name: X-Forwarded-Proto
+                  value: https
+          livenessProbe:
+            httpGet:
+              path: /health/alive
+              port: {{ $component }}
+              httpHeaders:
+                - name: X-Forwarded-Proto
+                  value: https
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/hydra
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: hydra
+{{- end }}

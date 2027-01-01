@@ -1,0 +1,24 @@
+# For a cluster that runs the tenant NATS next to the Environments: the Kind stack, and the
+# combined layout (deploy/infra/vultr/wire/combined-prereqs.sh). There pubsub-admin hands out the in-cluster nats-tenant Service as the NATS URL
+# (stack-values/pubsub-admin.yaml publicNATSURL), but the Environment egress rules (ADR-0081)
+# allow only DNS, the gateway, Storage, the registry and public addresses. Separate clusters reach
+# NATS through Traefik on a public address, which allow-egress-internet already permits. This
+# opens just the NATS client port to nats-tenant for Environment Namespaces. A Cilium policy
+# because Environment Namespaces are created on demand, so a plain NetworkPolicy has no
+# Namespace to live in. Applied by `stack.sh up`.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: environment-nats-tenant-egress
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: "k8s:io.cilium.k8s.namespace.labels.paas.dev/project-id", operator: Exists}
+      - {key: "k8s:paas.dev/workload-kind", operator: NotIn, values: [workspace]}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: nats-tenant
+      toPorts:
+        - ports:
+            - {port: "4222", protocol: TCP}

@@ -1,0 +1,35 @@
+# Local-dev-only router for FunctionPlatformService (trusted system services
+# only): iam-admin's VerifyFunctionOwnership call before binding a Function's
+# workload identity. Same shape as application-platform-routers.yml's
+# application-platform-trusted-api. The guard reads the X-Minerva-Principal-*
+# headers, so locally it has to come through the "internal" entryPoint
+# (IAM_ADMIN_FUNCTION_PLATFORM_ADDR=localhost:8001) rather than straight to
+# function-admin's internal listener (FUNCTION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR,
+# :8116). Local-only: the production Traefik config deliberately does not route it.
+
+http:
+  routers:
+    function-platform-trusted-api:
+      rule: "PathPrefix(`/paas.function.v1.FunctionPlatformService/`)"
+      entryPoints:
+        - internal
+      service: function-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # FunctionPlatformAdminService: the Operator's cross-project Function list
+    # (is_operator or trusted system service; no CheckPermission). Same internal
+    # listener and "internal" entryPoint, never "web".
+    function-platform-admin-api:
+      rule: "PathPrefix(`/paas.function.v1.FunctionPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: function-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    function-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8116"

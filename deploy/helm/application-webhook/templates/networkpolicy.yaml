@@ -1,0 +1,27 @@
+{{- $traefikNamespace := required "networkPolicy.traefikNamespace is required: without it the webhook receiver is reachable from every Pod in the cluster" .Values.networkPolicy.traefikNamespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: application-webhook
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: application-webhook
+  policyTypes: [Ingress]
+  ingress:
+    # Every caller comes through Traefik.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $traefikNamespace | quote }}
+      ports:
+        - port: http
+    {{- if .Values.networkPolicy.prometheusNamespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.prometheusNamespace | quote }}
+      ports:
+        - port: http
+    {{- end }}

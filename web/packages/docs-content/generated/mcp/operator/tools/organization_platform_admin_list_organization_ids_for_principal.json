@@ -1,0 +1,14 @@
+{
+  "name": "organization_platform_admin_list_organization_ids_for_principal",
+  "description": "Lists the ids of the Organizations principal_id belongs to. Read-only. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "principal_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

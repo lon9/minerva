@@ -1,0 +1,21 @@
+# One wildcard certificate for all tenant default hostnames (ADR-0080).
+# Render with:  sed "s#__APPS_DOMAIN__#apps.example.com#" ...
+# __APPS_DOMAIN__ must be a registrable domain (or PSL entry) that does NOT
+# share a parent domain with the Console/API; otherwise their cookies must be
+# host-only (ADR-0080 section 4).
+# Without a PSL entry this is not enough: the apps domain must be dedicated and every deployer
+# trusted (ADR-0080 section 6; docs/guides/RUNBOOK.md, "Tenant hostnames per workload cluster").
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: apps-wildcard
+  namespace: traefik
+spec:
+  secretName: apps-wildcard-tls
+  dnsNames:
+    - "*.__APPS_DOMAIN__"
+  issuerRef:
+    name: apps-acme-dns01
+    kind: ClusterIssuer
+  privateKey:
+    rotationPolicy: Always

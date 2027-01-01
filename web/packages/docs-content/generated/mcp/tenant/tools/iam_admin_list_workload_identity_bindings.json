@@ -1,0 +1,22 @@
+{
+  "name": "iam_admin_list_workload_identity_bindings",
+  "description": "Lists the WorkloadIdentityBindings of the ServiceAccount service_account_id in project_id, or every one in the Project when service_account_id is omitted.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the ServiceAccount."
+      },
+      "service_account_id": {
+        "type": "string",
+        "description": "Id of the ServiceAccount whose bindings to list; omit to list every binding in the Project."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

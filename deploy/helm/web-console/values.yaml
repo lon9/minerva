@@ -1,0 +1,71 @@
+image:
+  repository: REPLACE_ME/web-console
+  tag: latest
+
+replicaCount: 1
+
+# Named "web-console-static" by default to match the placeholder Traefik
+# routing (deploy/helm/traefik/dynamic/routers.yml's "web-console-static" service) that
+# was committed ahead of this chart existing - keep the two in sync.
+service:
+  name: web-console-static
+  port: 80
+  # The port nginx listens on (deploy/images/web-console/nginx.conf).
+  targetPort: 8080
+
+# Runtime config injected into the delivery container's entrypoint
+# (deploy/images/web-console/docker-entrypoint.d/40-generate-runtime-config.sh,
+# ADR-0016). hydraPublicUrl/hydraClientId/redirectUri are required - both
+# here (so a misconfigured deployment fails at `helm install` time) and
+# again in the entrypoint itself (so it also fails fast if ever run
+# without this chart, e.g. `docker run` directly).
+config:
+  hydraPublicUrl: ""
+  # The ID token's `iss`, only when Hydra's issuer is not hydraPublicUrl (e.g. a
+  # cluster-internal https issuer reached from the browser through a port-forward).
+  hydraIssuer: ""
+  hydraClientId: ""
+  redirectUri: ""
+  apiBaseUrl: ""
+  # Port Applications and Functions are served on; empty means the standard 443.
+  appsPublicPort: ""
+  # Extra origins the Console may connect to (CSP connect-src, ADR-0101).
+  # Hydra and apiBaseUrl are added automatically; list the Storage Service's
+  # public S3 endpoint here (STORAGE_ADMIN_PUBLIC_S3_ENDPOINT), e.g.
+  #   - https://s3.minerva.example
+  cspConnectSrcExtra: []
+
+# Resource-minimization architecture decision (2026-09-09): every container
+# declares both requests (so the scheduler bin-packs accurately) and limits
+# (so it can never grow unbounded). This container only serves a static SPA
+# build via nginx (deploy/images/web-console/Dockerfile, ADR-0016), so its
+# steady-state footprint is small.
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1); see ai-admin/values.yaml.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+podDisruptionBudget:
+  enabled: true
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# Ingress allow-list (IMP-03). traefikNamespace is required; prometheusNamespace
+# opens /metrics to Prometheus when set.
+networkPolicy:
+  traefikNamespace: ""

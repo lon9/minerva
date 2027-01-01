@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: release-admin
+spec:
+  selector:
+    app: release-admin
+  ports:
+    - name: http
+      port: {{ .Values.service.httpPort }}
+      targetPort: http
+    - name: svc-operator
+      port: {{ .Values.service.serviceOperatorPort }}
+      targetPort: svc-operator

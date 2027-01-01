@@ -1,0 +1,54 @@
+image:
+  repository: REPLACE_ME/iam-nodeagent
+  tag: latest
+
+# gRPC address of iam-authz (host:port), e.g. iam-authz.<namespace>.svc:9095
+# (the iam-authz Service's `grpc` port). Required: the Node Agent exits at
+# startup without it, so rendering fails when this is empty.
+backendAddr: ""
+
+# mTLS for the upstream connection, for a workload cluster whose iam-authz is
+# in another cluster (reached through the Traefik workload entryPoint, which
+# requires a client certificate). Leave secretName empty for a same-cluster
+# deployment: the connection stays plaintext. The Secret holds tls.crt,
+# tls.key (this cluster's client certificate) and ca.crt (the CA that signed
+# the entryPoint certificate). serverName is the name on that certificate and
+# is required with secretName; backendAddr then points at the public address.
+backendTLS:
+  secretName: ""
+  serverName: ""
+
+# hostPath directory the Node Agent mounts read-write to create its UDS
+# listener socket (design doc 6.4). Other control-plane services' Helm
+# charts mount this same path read-only.
+socketDir: /var/run/minerva
+
+# GID that owns the socket file the Node Agent creates, paired with mode
+# 0660 in the Node Agent's own listener setup. Setting fsGroup here is one
+# of the two independent controls (the other being whether a client pod's
+# chart even mounts the hostPath at all) that gate access to the socket
+# (design doc 6.4, defense-in-depth).
+socketGID: 2000
+
+# Resource-minimization architecture decision (2026-09-09): every container
+# declares both requests (so the scheduler bin-packs accurately) and limits
+# (so it can never grow unbounded). This is especially important here since
+# the Node Agent runs as a DaemonSet (design doc 6.2) - one Pod per node -
+# so an unbounded container risks node-wide memory pressure, not just a
+# single Pod being OOMKilled.
+#
+# The memory figures are sized from the L1 cache's own bound
+# (services/iam/nodeagent/cache.go's NewCache, capacity 100_000 by default -
+# cmd/iam-nodeagent/config.go's defaultCacheSize, design doc 6.5): each
+# entry is a CacheKey (two UUIDs + a principal type + a permission_key,
+# roughly 100-150 bytes of string data) plus its map/list.Element/GC
+# overhead, so a full cache is on the order of 50-100MiB. The limit below
+# adds headroom for that plus the base gRPC/UDS server footprint; increase
+# it if IAM_NODEAGENT_CACHE_SIZE is ever overridden upward from its default.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi

@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  labels:
+    app: jaeger
+spec:
+  # ADR-0040: Badger is a single-process, non-horizontally-scalable store -
+  # deliberately hardcoded (not sourced from values.yaml, unlike every
+  # other chart in this repo) so a values override can't accidentally
+  # start a second replica writing to the same PVC.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jaeger
+  template:
+    metadata:
+      labels:
+        app: jaeger
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        # The image's user. fsGroup gives it the volume, which a block StorageClass creates as root's.
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: jaeger
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # The image's ENTRYPOINT is already the jaeger binary; these are
+          # appended CLI args, same as the upstream `docker run ...
+          # jaegertracing/jaeger:2.x --config /path/to/config.yaml` pattern.
+          args:
+            - "--config"
+            - "/etc/jaeger/config.yaml"
+          env:
+            - name: GOMEMLIMIT
+              value: {{ .Values.goMemLimit | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          ports:
+            - name: otlp-grpc
+              containerPort: {{ .Values.service.otlpGrpcPort }}
+            - name: otlp-http
+              containerPort: {{ .Values.service.otlpHttpPort }}
+            - name: ui
+              containerPort: {{ .Values.service.uiPort }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/jaeger/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            # Mounted at /badger/data, matching templates/configmap.yaml's
+            # badger.directories.keys/values ("/badger/data/keys",
+            # "/badger/data/values") - both live under this one PVC.
+            - name: badger-data
+              mountPath: /badger/data
+      volumes:
+        - name: config
+          configMap:
+            name: jaeger-config
+        - name: badger-data
+          persistentVolumeClaim:
+            claimName: jaeger-badger-data

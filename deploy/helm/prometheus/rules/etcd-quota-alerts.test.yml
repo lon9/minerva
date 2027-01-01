@@ -1,0 +1,48 @@
+# promtool test rules deploy/helm/prometheus/rules/etcd-quota-alerts.test.yml
+rule_files:
+  - etcd-quota-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: usage above 70% of the backend quota fires after the grace period
+    interval: 1m
+    input_series:
+      # 8 GiB quota; 6 GiB used = 75%.
+      - series: 'etcd_server_quota_backend_bytes{instance="etcd-0"}'
+        values: '8589934592x60'
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="etcd-0"}'
+        values: '6442450944x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PaasEtcdDatabaseNearQuota
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PaasEtcdDatabaseNearQuota
+        exp_alerts:
+          - exp_labels:
+              instance: etcd-0
+              severity: warning
+            exp_annotations:
+              summary: "etcd database is above 70% of its backend quota"
+              description: "etcd-0 uses 75% of --quota-backend-bytes (ADR-0082). At 100% etcd goes read-only (NOSPACE) and every CRD write fails; raise the quota or compact/defragment."
+  - name: usage at or below 70% does not fire
+    interval: 1m
+    input_series:
+      - series: 'etcd_server_quota_backend_bytes{instance="etcd-0"}'
+        values: '8589934592x60'
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="etcd-0"}'
+        values: '6012954214x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaasEtcdDatabaseNearQuota
+        exp_alerts: []
+  - name: a missing quota series never divides into a false alert
+    interval: 1m
+    input_series:
+      - series: 'etcd_mvcc_db_total_size_in_bytes{instance="etcd-0"}'
+        values: '6442450944x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaasEtcdDatabaseNearQuota
+        exp_alerts: []

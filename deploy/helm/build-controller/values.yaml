@@ -1,0 +1,130 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+# Above 1, the controller elects a leader through a Lease in the release namespace
+# (workload-rbac grants it); spread replicas with the cluster's own scheduling policy.
+replicas: 1
+
+image:
+  repository: ""
+  tag: ""
+
+# The images and registry host below are required, mirroring the controller's
+# own startup validation (cmd/build-controller/config.go): a wrong image would
+# run unreviewed code inside tenant builds, so the chart fails at render time
+# instead of guessing. Everything else is optional; unset keeps ADR-0083's value.
+config:
+  registryHost: ""
+  # Development registries without TLS only: own-registry digest resolution then
+  # uses http. Leave false in production.
+  registryPlainHTTP: false
+  # CPU architecture of the cluster the build Pods run on (ADR-0144): amd64 or
+  # arm64. Buildpacks has amd64 builders only, so on arm64 buildpacksImage,
+  # buildpacksRunImage and functionBuildpacks are ignored and Buildpacks Builds fail.
+  arch: amd64
+  buildkitImage: ""
+  buildpacksImage: ""
+  # <registry host>/<repo>:<tag>
+  buildpacksRunImage: ""
+  # Builder for Functions (Google Cloud Buildpacks, FaaS). Optional, but all four
+  # values are required together; unset refuses function source builds.
+  functionBuildpacks:
+    image: ""
+    runImage: ""
+    uid: ""
+    gid: ""
+  gitImage: ""
+  pushImage: ""
+  # Resource requests/limits of the build Pod, e.g. {cpu: 500m, memory: 1Gi}.
+  podRequests: {}
+  podLimits: {}
+  # Registries an existing external image may be pinned from (ADR-0088); empty
+  # records references as given.
+  allowedImageRegistries: []
+  concurrencyPerEnv: 0
+  concurrencyGlobal: 0
+  # Go durations such as "30m"; empty keeps the default.
+  timeoutDefault: ""
+  timeoutMax: ""
+  # Retention of a finished, unreferenced Build. Empty means 7 days when
+  # tagCleanup is on and off otherwise (the Build finalizer must remove the tag).
+  unreferencedTTL: ""
+  # Push-credential issuer (ADR-0069). All-or-nothing: set every field or none.
+  registryToken:
+    url: ""
+    service: ""
+    clientID: ""
+    clientSecretRef:
+      name: ""
+      key: ""
+
+# Hydra client of the Build Service's trusted system service. Required once
+# tagCleanup, logArchive or notification is on; the secret is read from an existing Secret.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# Removes a deleted Build's pushed tag via registry-admin (host:port).
+tagCleanup:
+  registryAdminAddr: ""
+
+# Archives Build logs to the sys-build-logs bucket. All-or-nothing with hydra.
+logArchive:
+  storagePlatformAdminAddr: ""
+  # Empty falls back to global.storage.internalS3Endpoint; a value set here wins over it. Applies only while storagePlatformAdminAddr is set.
+  s3Endpoint: ""
+  # Uploaded sources (ADR-0164) use the same storage settings. Empty makes Build Pods download from
+  # the storage cell's public S3 endpoint; set an http(s) origin, e.g. the in-cluster Traefik web
+  # entryPoint, to connect there instead (the public name is still sent as Host).
+  sourceFetchURL: ""
+
+# build.succeeded / build.failed notifications. Off unless workerAddr is set;
+# then the hydra client above is required too. It is the Build Service's trusted
+# account, so sourceService stays empty (the default, "build") unless that
+# account is registered under another name.
+notification:
+  workerAddr: ""
+  sourceService: ""
+
+# Builds of a github-app GitCredential (ADR-0121): the controller mints a one-repository
+# installation token through Application Service's ApplicationPlatformService (the internal
+# Traefik entryPoint, host:port) just before it creates the Build Pod. Off unless set; then
+# the hydra client above is required too. Without it such a Build fails with
+# GitHubInstallationUnavailable.
+githubApp:
+  applicationPlatformAddr: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Keeps one replica up through a node drain; rendered only when replicas > 1, because a
+# budget on a single replica would block the drain.
+podDisruptionBudget:
+  enabled: true
+
+metrics:
+  port: 9092
+
+# Admits only this Namespace, on the metrics port. Empty leaves the port open to every Pod.
+networkPolicy:
+  prometheusNamespace: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# Parallel reconciles per controller (IMP-19; pkg/reconcileconc, 1-64, default 1). `all` sets the
+# process default; any other key is a controller name (application, environment, ...). Raise it
+# only after measuring (TST-09): the same-hostname race between Applications is unverified above 1.
+reconcileConcurrency: {}
+
+# Workload-only cluster: the ConfigMap (key ca.crt) in the release Namespace holding the server CA of
+# the Platform's workload entryPoint (deploy/infra/vultr/wire/wire.sh creates it). When set, the
+# connections to the Platform use TLS and trust it. Empty keeps in-cluster plaintext.
+platformCA:
+  configMapName: ""

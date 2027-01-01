@@ -1,0 +1,26 @@
+{
+  "name": "registry_list_repositories",
+  "description": "Lists the Project's container image repositories in name order, paginated via page_size/page_token. Repository names are relative to the Project (the Project id prefix is not included). Does not list tags; use ListTags for those.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of repositories to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose repositories to list."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

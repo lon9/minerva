@@ -1,0 +1,18 @@
+# ACME issuer for the tenant wildcard. Wildcards require DNS-01. The DNS
+# provider block and its API credentials Secret belong to the infrastructure
+# owner (ADR-0080); this repo only fixes the shape.
+#   __ACME_EMAIL__    contact address
+#   __DNS01_SOLVER__  provider block, e.g. `cloudflare: {apiTokenSecretRef: {...}}`
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: apps-acme-dns01
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: __ACME_EMAIL__
+    privateKeySecretRef:
+      name: apps-acme-account-key
+    solvers:
+      - dns01:
+          __DNS01_SOLVER__

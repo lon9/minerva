@@ -1,0 +1,9 @@
+apiVersion: v2
+name: routing-controller
+description: >-
+  routing-controller (CustomDomain reconciler) for one workload cluster. It
+  turns each CustomDomain into a cert-manager Certificate and a Traefik
+  IngressRoute; install it in every workload cluster that serves custom domains.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

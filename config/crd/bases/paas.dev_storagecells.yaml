@@ -1,0 +1,102 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: storagecells.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: StorageCell
+    listKind: StorageCellList
+    plural: storagecells
+    singular: storagecell
+  scope: Cluster
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          StorageCell is one SeaweedFS instance Buckets can be placed in. The
+          metadata.name is the cell name stored in Bucket.status.cell.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: StorageCellSpec describes one SeaweedFS the platform can
+              place Buckets in.
+            properties:
+              credentialsSecretRef:
+                description: |-
+                  CredentialsSecretRef names the Secret with the cell's admin key and STS
+                  credentials. Each cell has its own keys (ADR-0148 Decision 7).
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                  namespace:
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                - namespace
+                type: object
+              publicS3Endpoint:
+                description: PublicS3Endpoint is what tenants receive as s3_endpoint.
+                minLength: 1
+                type: string
+              s3Endpoint:
+                description: |-
+                  S3Endpoint is the in-platform S3 endpoint storage-controller manages
+                  buckets through.
+                minLength: 1
+                type: string
+              state:
+                default: Active
+                description: State gates new assignments; only Active cells receive
+                  Buckets.
+                enum:
+                - Active
+                - ReadOnly
+                - Draining
+                type: string
+              stsEndpoint:
+                description: STSEndpoint is the endpoint storage-admin calls AssumeRole
+                  on.
+                minLength: 1
+                type: string
+              weight:
+                default: 1
+                description: |-
+                  Weight biases assignment: the cell with the lowest assigned/weight wins.
+                  Zero is not allowed here; use state to stop assignments.
+                format: int32
+                minimum: 1
+                type: integer
+            required:
+            - credentialsSecretRef
+            - publicS3Endpoint
+            - s3Endpoint
+            - state
+            - stsEndpoint
+            - weight
+            type: object
+        type: object
+    served: true
+    storage: true

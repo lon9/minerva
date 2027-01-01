@@ -1,0 +1,38 @@
+# Local-dev-only copy of ../storage-s3-ingress-routers.yml: Host rewritten to
+# the s3.localtest.me wildcard-DNS name (always resolves to 127.0.0.1) and the
+# backend to localhost:8333, where `make dev FEATURES=application`'s seaweedfs-s3-forward
+# exposes SeaweedFS's S3 gateway. No ForwardAuth, same as production (guarded
+# by ../storage_s3_ingress_test.go). Loaded on the "web" entryPoint (:8000), so
+# the Web Console reaches S3 at http://s3.localtest.me:8000
+# (STORAGE_ADMIN_PUBLIC_S3_ENDPOINT).
+
+http:
+  routers:
+    storage-s3:
+      rule: "Host(`s3.localtest.me`)"
+      entryPoints:
+        - web
+      service: storage-s3
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-storage-s3-ratelimit
+        - minerva-storage-s3-headers
+
+  middlewares:
+    minerva-storage-s3-ratelimit:
+      rateLimit:
+        average: 100
+        burst: 200
+
+    # Objects are attacker-chosen content on this origin; do not let a browser
+    # sniff a different type than the one declared.
+    minerva-storage-s3-headers:
+      headers:
+        customResponseHeaders:
+          X-Content-Type-Options: "nosniff"
+
+  services:
+    storage-s3:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:8333"

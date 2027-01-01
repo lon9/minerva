@@ -1,0 +1,10 @@
+{
+  "name": "notification_mark_all_as_read",
+  "description": "Marks every unread notification addressed to the calling user as read, and returns how many changed. It affects only your own notifications and takes no parameters. There is no unread-again operation, so use MarkAsRead when you only mean to clear specific items.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": false
+}

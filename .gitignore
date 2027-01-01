@@ -1,0 +1,69 @@
+# Binaries
+/bin/
+*.exe
+*.test
+
+# Stray root-level binaries from `go build ./cmd/<name>` without -o (one per
+# cmd/ entrypoint; go build ./... with multiple main packages does not write
+# these, only a single-package build does)
+/audit-admin
+/audit-writer
+/iam-admin
+/iam-authz
+/iam-nodeagent
+/mcp-adapter
+/notification-admin
+/notification-worker
+/organization-admin
+/project-admin
+
+# air (Go hot reload, .air/*.toml) build output
+/tmp/
+
+# Go build/test artifacts
+*.out
+coverage.txt
+coverage.html
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# IDE / editor. .vscode/ is personal (mcp.json holds local endpoints) except the shared
+# settings, extension recommendations and debug configs.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.swp
+
+# OS
+.DS_Store
+
+# buf
+.buf-cache/
+
+# Node (root-level buf TS codegen tooling)
+node_modules/
+
+# Vite build output (web/console, web/operator-console)
+dist/
+
+# Playwright (web/e2e)
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Load-test scratch data/output (scripts/loadtest-seed/)
+scripts/loadtest-seed/*/cold-principals.json
+scripts/loadtest-seed/auditwriter/token.txt
+scripts/loadtest-seed/auditwriter/events.json
+scripts/loadtest-seed/notificationworker/token.txt
+scripts/loadtest-seed/notificationworker/events.json
+scripts/loadtest-seed/notificationworkerfanout/token.txt
+scripts/loadtest-seed/notificationworkerfanout/events.json
+scripts/loadtest-seed/createproject/token.txt
+*.pprof

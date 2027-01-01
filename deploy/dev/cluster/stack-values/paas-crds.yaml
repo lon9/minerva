@@ -1,0 +1,3 @@
+# The chart has no values: the paas.dev CRDs are generated from config/crd/bases.
+# Kept as an (empty) file because every release has a values file.
+{}

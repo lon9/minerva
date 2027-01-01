@@ -1,0 +1,54 @@
+# The VictoriaLogs image is third-party and its tag is deliberately not
+# defaulted: pin it after spike 15 (docs/spikes/application-execution-spike-plan.md)
+# has measured disk growth and query latency on the chosen version.
+image:
+  repository: victoriametrics/victoria-logs
+  tag: ""
+
+# The upstream image runs as root and names no numeric user, so runAsNonRoot
+# needs an explicit uid; it also owns the data volume through fsGroup.
+runAsUser: 65532
+
+# The Service name and port are what workloadobs-admin's `backends.victoriaLogs`
+# defaults and its RBAC `resourceNames` name (deploy/helm/workloadobs-admin).
+service:
+  name: victorialogs
+  port: 9428
+
+# Single-process local store on a ReadWriteOnce volume: this chart does not
+# expose a replica count (templates/deployment.yaml is fixed at 1) and updates
+# by Recreate so two instances never share the data directory.
+persistence:
+  size: 20Gi
+  # Empty string means "use the cluster's default StorageClass".
+  storageClassName: ""
+
+# Logs are kept 7 days (ADR-0079); retention is global, not per tenant.
+retentionPeriod: 7d
+
+# Optional hard cap (-retention.maxDiskSpaceUsageBytes): VictoriaLogs drops the
+# oldest data once the data directory reaches it. Unset by default so
+# retentionPeriod alone governs; set it a little below persistence.size when
+# the 70%/85% disk alerts (workload-observability-design.md 9章) are not
+# enough protection against a runaway workload.
+maxDiskSpaceUsageBytes: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# Who may connect (CiliumNetworkPolicy). namespace defaults to the release's own.
+networkPolicy:
+  # The apiserver's service proxy carries workloadobs-admin's queries. Anything with the
+  # services/proxy RBAC on this Service can therefore still read it. A managed control plane may
+  # connect from a different source; check that log queries still work there.
+  # remote-node is needed beside kube-apiserver: an apiserver on another node arrives through the
+  # tunnel as that node's Cilium address, which carries only remote-node. It also admits hostNetwork
+  # Pods and node processes of other nodes (tenant Pods cannot use hostNetwork).
+  fromEntities: [kube-apiserver, remote-node]
+  ingressFrom:
+    - podLabels: {app: log-collector}
+    - podLabels: {app: prometheus}

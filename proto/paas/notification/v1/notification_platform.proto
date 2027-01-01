@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package paas.notification.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/notification/v1;notificationv1";
+
+import "paas/mcp/v1/annotations.proto";
+import "paas/notification/v1/notification_destination.proto";
+import "paas/notification/v1/notification.proto";
+import "paas/notification/v1/notification_common.proto";
+
+// notification-service-design.md chapter 2. Notification queries for Operators and trusted system
+// services (the same pattern as AuditPlatformAdminService). Exposed by cmd/notification-admin, but
+// only on an internal route that is not reachable externally (ForwardAuth with AuthN only). The
+// guard is the is_operator claim of the access token (ADR-0049); CheckPermission is not used.
+//
+// It reuses the same message types as NotificationService (design doc chapter 7). The recipient is
+// the calling Operator (the principal of the Traefik ForwardAuth headers), and queries cannot be
+// made on behalf of another Operator.
+service NotificationPlatformAdminService {
+  rpc ListNotifications(ListNotificationsRequest) returns (ListNotificationsResponse) {
+    // Operator-only service: exposed on the Operator MCP listener only (ADR-0036).
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the notifications addressed to the calling Operator, newest first, with their id, event type, source service, scope, severity, payload and read state. Use unread_only to list only the unread ones, and min_severity to filter out lower severities. Returns at most one page; pass the returned next_page_token back to fetch the next page. Read-only: it never marks anything as read." };
+  }
+  // WatchNotifications is a server stream and is therefore not an MCP tool
+  // (MCP tools are unary); it is reachable from the SDK and minerva-operator only.
+  // It ends when the token expires, like NotificationService's.
+  rpc WatchNotifications(WatchNotificationsRequest) returns (stream Notification);
+  rpc MarkAsRead(MarkAsReadRequest) returns (MarkAsReadResponse) {
+    // Operator-only service: exposed on the Operator MCP listener only (ADR-0036).
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Marks one notification addressed to the calling Operator as read, by notification_id. Only the caller's own notifications can be marked; others are reported as not found. Marking an already read notification again succeeds without change. Use ListNotifications to find ids." };
+  }
+  // SendNotification lets an Operator author and send a notification
+  // directly (unlike the three RPCs above, which only ever read the
+  // caller's own). It is not ingest: the request goes to notification-worker
+  // exactly the same way any other source service's event does
+  // (pkg/platformevents, ADR-0053) - this RPC only builds that event from the
+  // Operator's input and confirms it was accepted.
+  rpc SendNotification(SendNotificationRequest) returns (SendNotificationResponse) {
+    // Operator-only service: exposed on the Operator MCP listener only (ADR-0036).
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Sends a new notification to the audience chosen by scope: one principal (principal_id), every member of one Project (project_id), every principal (global), or the Operators (operator). It is delivered exactly like an event from any other service and cannot be recalled. Returns the new notification id. The message becomes the displayed event type, so keep it short and human readable." };
+  }
+
+  rpc CreateDestination(CreateDestinationRequest) returns (CreateDestinationResponse);
+  rpc ListDestinations(ListDestinationsRequest) returns (ListDestinationsResponse);
+  rpc GetDestination(GetDestinationRequest) returns (GetDestinationResponse);
+  // resource.etag is required: INVALID_ARGUMENT if missing, ABORTED if stale.
+  rpc UpdateDestination(UpdateDestinationRequest) returns (UpdateDestinationResponse);
+  rpc DeleteDestination(DeleteDestinationRequest) returns (DeleteDestinationResponse);
+  rpc TestDestination(TestDestinationRequest) returns (TestDestinationResponse);
+}
+
+message SendNotificationRequest {
+  Scope scope = 1 [(paas.mcp.v1.field) = { description: "Audience of the notification: SCOPE_PRINCIPAL (one principal), SCOPE_PROJECT (one Project), SCOPE_GLOBAL or SCOPE_OPERATOR. SCOPE_UNSPECIFIED is rejected." }];
+  // Required for scope=PROJECT, ignored otherwise.
+  string project_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Project to notify. Required when scope is SCOPE_PROJECT; ignored otherwise.", required: true }];
+  // Required for scope=PRINCIPAL, ignored otherwise.
+  string principal_id = 3 [(paas.mcp.v1.field) = { description: "Id of the principal to notify. Required when scope is SCOPE_PRINCIPAL; ignored otherwise." }];
+  // Becomes the resulting Notification's event_type verbatim - the same
+  // "free display string" every other source service's event_type already
+  // is (notification.proto's own doc comment), so it is capped at the same
+  // 128 bytes and rendered by the bell exactly like any other event, with no
+  // special-casing.
+  string message = 4 [(paas.mcp.v1.field) = { description: "Short display text shown as the notification's title, at most 128 bytes. Required." }];
+  // SEVERITY_UNSPECIFIED is rejected the same as every other source
+  // service's event - the Operator composing this notification must pick
+  // one explicitly (notification.proto's Severity doc comment).
+  Severity severity = 5 [(paas.mcp.v1.field) = { description: "Severity: SEVERITY_INFO, SEVERITY_WARNING or SEVERITY_ERROR. SEVERITY_UNSPECIFIED is rejected; pick one explicitly." }];
+}
+
+message SendNotificationResponse {
+  string notification_id = 1;
+}

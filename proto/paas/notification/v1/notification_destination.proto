@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package paas.notification.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/notification/v1;notificationv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/api/v1/options.proto";
+import "paas/notification/v1/notification_common.proto";
+
+// ADR-0135. Management messages for external notification destinations (Slack / Discord).
+// NotificationService (Project destinations; project_id is required and authorized with
+// notification.destinations.*) and NotificationPlatformAdminService (PLATFORM destinations;
+// project_id is empty; Operators only) share the same message types.
+//
+// The Webhook URL is a write-only secret and is not included in responses (only webhook_host and a
+// fingerprint of the tail).
+
+enum DestinationChannel {
+  DESTINATION_CHANNEL_UNSPECIFIED = 0;
+  DESTINATION_CHANNEL_SLACK = 1;
+  DESTINATION_CHANNEL_DISCORD = 2;
+}
+
+enum DestinationScope {
+  DESTINATION_SCOPE_UNSPECIFIED = 0;
+  DESTINATION_SCOPE_PLATFORM = 1;
+  DESTINATION_SCOPE_PROJECT = 2;
+}
+
+message Destination {
+  string destination_id = 1;
+  DestinationScope scope = 2;
+  // The Project when scope=PROJECT. Empty for PLATFORM.
+  string project_id = 3;
+  DestinationChannel channel = 4;
+  string name = 5;
+  // Host of the Webhook URL (for display).
+  string webhook_host = 6;
+  // Fingerprint of the tail of the Webhook URL (a value only for telling two Webhooks apart).
+  string webhook_fingerprint = 7;
+  // All event_types if empty.
+  repeated string event_type_prefixes = 8;
+  Severity min_severity = 9;
+  bool enabled = 10;
+  // Reason for enabled=false (such as automatic disabling after consecutive failures).
+  string disabled_reason = 11;
+  string created_by = 12;
+  google.protobuf.Timestamp create_time = 13;
+  google.protobuf.Timestamp update_time = 14;
+  // Write-only value used only in resource of UpdateDestinationRequest. It is not included in
+  // responses (only webhook_host and the fingerprint). It must be in the format of the same channel.
+  string webhook_url = 15 [(paas.api.v1.input_only) = true];
+  // Opaque string. Required in resource.etag of UpdateDestination, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 16;
+}
+
+message CreateDestinationRequest {
+  // Required for PROJECT destinations, empty for PLATFORM destinations (NotificationPlatformAdminService).
+  string project_id = 1;
+  DestinationChannel channel = 2;
+  string name = 3;
+  // Write-only. It does not appear in responses, logs or audit.
+  string webhook_url = 4;
+  repeated string event_type_prefixes = 5;
+  // SEVERITY_UNSPECIFIED is treated as INFO (everything).
+  Severity min_severity = 6;
+}
+
+message CreateDestinationResponse {
+  Destination destination = 1;
+}
+
+message ListDestinationsRequest {
+  // Required for PROJECT destinations, empty for PLATFORM destinations.
+  string project_id = 1;
+}
+
+message ListDestinationsResponse {
+  repeated Destination destinations = 1;
+}
+
+message GetDestinationRequest {
+  string project_id = 1;
+  string destination_id = 2;
+}
+
+message GetDestinationResponse {
+  Destination destination = 1;
+}
+
+// Replaces only the fields listed in update_mask with the values of resource. The changeable ones
+// are name, webhook_url, event_type_prefixes (can also be emptied), min_severity and enabled.
+// enabled=true re-enables it (disabled_reason and the consecutive failure count are reset too),
+// and false disables it manually. Fields not listed are not changed. Other paths are INVALID_ARGUMENT.
+message UpdateDestinationRequest {
+  string project_id = 1;
+  string destination_id = 2;
+  Destination resource = 3;
+  google.protobuf.FieldMask update_mask = 4;
+}
+
+message UpdateDestinationResponse {
+  Destination destination = 1;
+}
+
+message DeleteDestinationRequest {
+  string project_id = 1;
+  string destination_id = 2;
+}
+
+message DeleteDestinationResponse {}
+
+// Sends one test message to the destination. No connectivity check is made at registration, so check explicitly with this.
+message TestDestinationRequest {
+  string project_id = 1;
+  string destination_id = 2;
+}
+
+message TestDestinationResponse {
+  // HTTP status returned by the destination. 0 if it could not be reached.
+  int32 http_status = 1;
+  // true on success (2xx).
+  bool delivered = 2;
+  // Reason for failure (does not include the URL or the other party's response body).
+  string error = 3;
+}

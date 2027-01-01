@@ -1,0 +1,99 @@
+{{- if .Values.archiveJob.enabled -}}
+{{- $a := .Values.archiveJob -}}
+{{- $ar := .Values.archive -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $r := .Values.clickhouse.runtimeDsnSecretRef -}}
+{{- $sk := $a.signingKeySecretRef -}}
+{{- $keyDir := "/etc/minerva/archive-signing" -}}
+{{- $archiveS3Endpoint := include "audit-admin.s3Endpoint" (dict "value" $a.s3Endpoint "root" .) -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "clickhouse.runtimeDsnSecretRef.name" $r.name "clickhouse.runtimeDsnSecretRef.key" $r.key "archiveJob.signingKeySecretRef.name" $sk.name "archiveJob.signingKeySecretRef.key" $sk.key "archive.storageAddr" $ar.storageAddr "archive.iamPlatformAdminAddr" $ar.iamPlatformAdminAddr "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" (printf "%s (archiveJob.enabled is true)" $name) "value" $value) -}}
+{{- end -}}
+# Exports expired-window events to each archive-enabled project's bucket and signs
+# the manifest (`audit-admin archive`). The Ed25519 signing key and the Storage
+# credentials live in this Job alone; the serving Deployment never holds them.
+# concurrencyPolicy Forbid keeps runs from overlapping; a failed run's range is
+# picked up by the next one.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: audit-admin-archive
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: audit-admin-archive
+spec:
+  schedule: {{ $a.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ $a.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $a.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ $a.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            app: audit-admin-archive
+        spec:
+          serviceAccountName: audit-admin
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            # The image runs as a non-root user; the group makes the signing key readable.
+            fsGroup: 65532
+          containers:
+            - name: archive
+              image: "{{ include "audit-admin.image" . }}"
+              args: [archive]
+              securityContext:
+                {{- include "audit-admin.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml $a.resources | nindent 16 }}
+              env:
+                - name: AUDIT_ADMIN_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $d.name | quote }}
+                      key: {{ $d.key | quote }}
+                - name: AUDIT_CLICKHOUSE_DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $r.name | quote }}
+                      key: {{ $r.key | quote }}
+                - name: AUDIT_ADMIN_STORAGE_ADDR
+                  value: {{ $ar.storageAddr | quote }}
+                - name: AUDIT_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+                  value: {{ $ar.iamPlatformAdminAddr | quote }}
+                - name: AUDIT_ADMIN_HYDRA_TOKEN_URL
+                  value: {{ $h.tokenURL | quote }}
+                - name: AUDIT_ADMIN_HYDRA_CLIENT_ID
+                  value: {{ $h.clientID | quote }}
+                - name: AUDIT_ADMIN_HYDRA_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $h.clientSecretRef.name | quote }}
+                      key: {{ $h.clientSecretRef.key | quote }}
+                - name: AUDIT_ADMIN_ARCHIVE_SIGNING_KEY_FILE
+                  value: {{ printf "%s/%s" $keyDir $sk.key | quote }}
+                {{- if $archiveS3Endpoint }}
+                - name: AUDIT_ADMIN_ARCHIVE_S3_ENDPOINT
+                  value: {{ $archiveS3Endpoint | quote }}
+                {{- end }}
+                {{- if $a.margin }}
+                - name: AUDIT_ADMIN_ARCHIVE_MARGIN
+                  value: {{ $a.margin | quote }}
+                {{- end }}
+                {{- if .Values.otlpEndpoint }}
+                - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                  value: {{ .Values.otlpEndpoint | quote }}
+                {{- end }}
+              volumeMounts:
+                - name: archive-signing-key
+                  mountPath: {{ $keyDir }}
+                  readOnly: true
+          volumes:
+            - name: archive-signing-key
+              secret:
+                secretName: {{ $sk.name | quote }}
+                defaultMode: 0440
+{{- end }}

@@ -1,0 +1,30 @@
+{
+  "name": "project_list_environments",
+  "description": "Lists the Environments under project_id, paginated via page_size/page_token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Optional: only the Environment with exactly this name (names are unique within the project)."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Environments to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose Environments to list."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

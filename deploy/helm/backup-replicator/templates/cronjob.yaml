@@ -1,0 +1,90 @@
+{{- $s := .Values.source -}}
+{{- $d := .Values.destination -}}
+{{- $a := .Values.auditArchives -}}
+# Copies each source bucket to <destination>/<clusterName>/<bucket>, encrypted. `copy` only adds:
+# nothing is deleted at the replica, so a delete or an overwrite with garbage at the source
+# does not remove history there. Retention is the replica bucket's lifecycle.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-replicator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: backup-replicator
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: backup-replicator
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: replicate
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  export RCLONE_CONFIG_CRYPT_PASSWORD="$(rclone obscure "$ENCRYPTION_KEY")"
+                  # One bucket's failure must not leave the others unreplicated: record it, go on,
+                  # and fail the run at the end.
+                  failed=0
+                  {{- range $s.buckets }}
+                  if rclone copy "src:{{ . }}" "crypt:{{ $.Values.clusterName }}/{{ . }}"{{ if $.Values.maxAge }} --max-age {{ $.Values.maxAge | quote }}{{ end }} --no-traverse; then
+                    echo "replicated {{ . }}"
+                  else
+                    echo "copy failed for {{ . }}" >&2; failed=1
+                  fi
+                  {{- end }}
+                  {{- if $a.enabled }}
+                  # Audit archives (OPS-03): the buckets are per-Project settings, so list them from
+                  # Audit, then read each with short-lived read-only credentials Storage issues for
+                  # that one bucket. Stored by project and logical name: a bkt-<uid> name would not
+                  # say whose data it is if the cluster were lost. busybox wget/sed only: the
+                  # responses are flat Connect JSON.
+                  rpc() { wget -qO- --header "Authorization: Bearer $token" --header "Content-Type: application/json" --header "Connect-Protocol-Version: 1" --post-data "$2" "$ARCHIVE_INTERNAL_URL/$1"; }
+                  field() { printf '%s' "$1" | sed -n "s/.*\"$2\":\"\([^\"]*\)\".*/\1/p"; }
+                  auth="$(printf '%s:%s' "$HYDRA_CLIENT_ID" "$HYDRA_CLIENT_SECRET" | base64 | tr -d '\n')"
+                  tokenResp="$(wget -qO- --header "Authorization: Basic $auth" --post-data "grant_type=client_credentials&audience=minerva-gateway" "$HYDRA_TOKEN_URL")"
+                  token="$(field "$tokenResp" access_token)"
+                  [ -n "$token" ] || { echo "no access token from Hydra" >&2; exit 1; }
+                  listed="$(rpc paas.audit.v1.AuditPlatformAdminService/ListArchiveBuckets '{}')"
+                  for entry in $(printf '%s' "$listed" | grep -o '"projectId":"[^"]*","bucketName":"[^"]*"' | sed 's/"projectId":"\([^"]*\)","bucketName":"\([^"]*\)"/\1,\2/'); do
+                    project="${entry%%,*}"; bucket="${entry#*,}"
+                    if ! creds="$(rpc paas.storage.v1.StoragePlatformAdminService/GetBucketReadCredentials "{\"projectId\":\"$project\",\"bucketName\":\"$bucket\"}")"; then
+                      echo "no read credentials for $project/$bucket" >&2; failed=1; continue
+                    fi
+                    physical="$(field "$creds" physicalBucket)"
+                    RCLONE_CONFIG_ARC_TYPE=s3 RCLONE_CONFIG_ARC_PROVIDER=Other RCLONE_CONFIG_ARC_ENDPOINT="$SOURCE_ENDPOINT" \
+                    RCLONE_CONFIG_ARC_ACCESS_KEY_ID="$(field "$creds" accessKeyId)" \
+                    RCLONE_CONFIG_ARC_SECRET_ACCESS_KEY="$(field "$creds" secretAccessKey)" \
+                    RCLONE_CONFIG_ARC_SESSION_TOKEN="$(field "$creds" sessionToken)" \
+                      rclone copy "arc:$physical" "crypt:{{ $.Values.clusterName }}/audit-archive/$project/$bucket"{{ if $.Values.maxAge }} --max-age {{ $.Values.maxAge | quote }}{{ end }} --no-traverse || { echo "copy failed for $project/$bucket" >&2; failed=1; continue; }
+                    echo "replicated audit archive $project/$bucket"
+                  done
+                  {{- end }}
+                  [ "$failed" = 0 ]
+              env:
+                {{- if $a.enabled }}
+                - name: ARCHIVE_INTERNAL_URL
+                  value: {{ $a.internalURL | quote }}
+                - name: SOURCE_ENDPOINT
+                  value: {{ include "backup-replicator.s3Endpoint" (dict "value" $s.endpointURL "root" $) | quote }}
+                - name: HYDRA_TOKEN_URL
+                  value: {{ $a.hydra.tokenURL | quote }}
+                - name: HYDRA_CLIENT_ID
+                  value: {{ $a.hydra.clientID | quote }}
+                - name: HYDRA_CLIENT_SECRET
+                  valueFrom: {secretKeyRef: {name: {{ $a.hydra.clientSecretRef.name | quote }}, key: {{ $a.hydra.clientSecretRef.key | quote }}}}
+                {{- end }}
+                {{- include "backup-replicator.env" (dict "root" $ "sourceSecret" $s.credentialsSecret "replicaSecret" $d.credentialsSecret) | nindent 16 }}
+              securityContext:
+                {{- include "backup-replicator.securityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}

@@ -1,0 +1,27 @@
+{
+  "name": "config_get_config_revision",
+  "description": "Returns one revision of a config, including its non-secret data and its references (never secret values).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "config_revision_name": {
+        "type": "string",
+        "description": "Revision name, \u003cconfig_name\u003e-\u003crevision\u003e."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the config belongs to."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

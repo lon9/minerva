@@ -1,0 +1,73 @@
+{{- if eq .Values.filer.metadataStore.type "postgres" }}
+{{- $pg := .Values.filer.metadataStore.postgres }}
+# Postgres filer store. The password comes from WEED_POSTGRES2_PASSWORD (the
+# Secret), not from this file. name is COLLATE "C" so S3 listings sort by bytes;
+# without it the filer warns and falls back to a slow sort.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-filer-toml
+  namespace: {{ .Release.Namespace }}
+data:
+  filer.toml: |
+    [leveldb2]
+    enabled = false
+
+    [postgres2]
+    enabled = true
+    createTable = """
+      CREATE TABLE IF NOT EXISTS "%s" (
+        dirhash   BIGINT,
+        name      VARCHAR(65535) COLLATE "C",
+        directory VARCHAR(65535),
+        meta      bytea,
+        PRIMARY KEY (dirhash, name)
+      );
+    """
+    # The proxy beside the filer (haproxy.cfg below).
+    hostname = "127.0.0.1"
+    port = 5432
+    username = {{ $pg.username | quote }}
+    database = {{ $pg.database | quote }}
+    schema = ""
+    sslmode = {{ $pg.sslmode | quote }}
+    connection_max_idle = {{ int $pg.maxConnections }}
+    connection_max_open = {{ int $pg.maxConnections }}
+  # SeaweedFS runs some queries with no deadline, one of them (a bucket's creation) under a lock that
+  # every bucket operation takes, and has no TCP timeout to set. When the primary's node died, buckets
+  # hung until the kernel gave up. tcp-ut closes a connection whose data goes unacknowledged; the
+  # keepalive does the same for one with nothing in flight.
+  haproxy.cfg: |
+    global
+      # Set, or HAProxy sizes itself by the node's file descriptor limit.
+      maxconn {{ add (mul 2 (int $pg.maxConnections)) 50 }}
+      log stdout format raw local0 notice
+
+    resolvers cluster
+      parse-resolv-conf
+      hold valid 5s
+
+    defaults
+      mode tcp
+      log global
+      timeout connect 5s
+      # The filer's pool ends idle connections itself, after 5 minutes.
+      timeout client 1h
+      timeout server 1h
+
+    listen postgres
+      bind 127.0.0.1:5432
+      option srvtcpka
+      srvtcpka-idle 20s
+      srvtcpka-intvl 5s
+      srvtcpka-cnt 3
+      # HAProxy silently ignores tcp-ut on a server given by name, so the name is looked up for each
+      # connection (a recreated Postgres has a new Service address) and the server is written as
+      # 0.0.0.0: "the address set above". Without an answer it would connect to itself, so refuse. The delay is
+      # how long the lookup may take; without it the rules do not wait for the answer.
+      tcp-request inspect-delay 5s
+      tcp-request content do-resolve(txn.primary,cluster,ipv4) str({{ include "seaweedfs.metadataHost" $pg.host }})
+      tcp-request content reject unless { var(txn.primary) -m found }
+      tcp-request content set-dst var(txn.primary)
+      server primary 0.0.0.0:{{ int $pg.port }} tcp-ut 35s
+{{- end }}

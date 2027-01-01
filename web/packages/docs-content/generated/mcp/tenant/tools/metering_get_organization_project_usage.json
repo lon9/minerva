@@ -1,0 +1,54 @@
+{
+  "name": "metering_get_organization_project_usage",
+  "description": "Returns a Project's metered usage to an Organization owner, including a Project that has been deleted (a deleted Project can no longer be read with GetProjectUsage). Only the usage rows recorded under organization_id are returned. The fields other than organization_id mean the same as in GetProjectUsage.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "end_time": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "granularity": {
+        "type": "string",
+        "enum": [
+          "GRANULARITY_UNSPECIFIED",
+          "GRANULARITY_HOUR",
+          "GRANULARITY_DAY",
+          "GRANULARITY_MONTH"
+        ]
+      },
+      "group_by": {
+        "type": "string",
+        "enum": [
+          "GROUP_BY_UNSPECIFIED",
+          "GROUP_BY_NONE",
+          "GROUP_BY_SERVICE"
+        ]
+      },
+      "meters": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "organization_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "start_time": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

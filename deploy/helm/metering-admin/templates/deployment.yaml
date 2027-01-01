@@ -1,0 +1,158 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $a := .Values.audit -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "config.projectPlatformAdminAddr" $c.projectPlatformAdminAddr "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "metering-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metering-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: metering-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: metering-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.httpPort }}"
+      labels:
+        app: metering-admin
+    spec:
+      serviceAccountName: metering-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: metering-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: metering-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: metering-admin
+          image: "{{ include "metering-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "metering-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: METERING_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: METERING_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: METERING_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: METERING_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.httpPort) | quote }}
+            - name: METERING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.serviceOperatorPort) | quote }}
+            - name: METERING_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: METERING_ADMIN_PROJECT_PLATFORM_ADMIN_ADDR
+              value: {{ $c.projectPlatformAdminAddr | quote }}
+            {{- if $c.organizationPlatformAdminAddr }}
+            - name: METERING_ADMIN_ORGANIZATION_PLATFORM_ADMIN_ADDR
+              value: {{ $c.organizationPlatformAdminAddr | quote }}
+            {{- end }}
+            - name: METERING_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: METERING_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: METERING_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: METERING_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- range $source, $addr := .Values.sources }}
+            {{- if $addr }}
+            - name: {{ printf "METERING_ADMIN_%s_USAGE_ADDR" ($source | upper) }}
+              value: {{ $addr | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $c.tickInterval }}
+            - name: METERING_ADMIN_TICK_INTERVAL
+              value: {{ $c.tickInterval | quote }}
+            {{- end }}
+            {{- if $c.backfillHorizon }}
+            - name: METERING_ADMIN_BACKFILL_HORIZON
+              value: {{ $c.backfillHorizon | quote }}
+            {{- end }}
+            {{- if $c.lateWindow }}
+            - name: METERING_ADMIN_LATE_WINDOW
+              value: {{ $c.lateWindow | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: METERING_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: METERING_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: METERING_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory

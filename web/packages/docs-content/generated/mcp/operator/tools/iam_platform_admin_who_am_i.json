@@ -1,0 +1,10 @@
+{
+  "name": "iam_platform_admin_who_am_i",
+  "description": "Returns whether the currently authenticated caller is a registered platform Operator, and their identity. Takes no parameters; unlike GetCurrentUser this also reports Operator status, which is what gates access to every other IamPlatformAdminService tool.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

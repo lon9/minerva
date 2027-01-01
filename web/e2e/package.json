@@ -1,0 +1,18 @@
+{
+  "name": "@minerva/web-console-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:mock": "playwright test -c playwright.mock.config.ts",
+    "test:headed": "playwright test --headed",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^26.6.12",
+    "typescript": "7.0.2"
+  }
+}

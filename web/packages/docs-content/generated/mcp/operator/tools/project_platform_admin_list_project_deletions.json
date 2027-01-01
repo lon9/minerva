@@ -1,0 +1,30 @@
+{
+  "name": "project_platform_admin_list_project_deletions",
+  "description": "Lists Projects being deleted (DELETE_REQUESTED, DELETING or DELETED), optionally filtered by state, with per-state task counts so a Project stuck on a FAILED task is easy to spot. Read-only and paged. Use GetProjectDeletion for the full task breakdown of one Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "state_filter": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "PROJECT_STATE_UNSPECIFIED",
+            "PROJECT_STATE_ACTIVE",
+            "PROJECT_STATE_DELETE_REQUESTED",
+            "PROJECT_STATE_DELETING",
+            "PROJECT_STATE_DELETED"
+          ]
+        }
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

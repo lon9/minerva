@@ -1,0 +1,9 @@
+# How Traefik connects to the h2c upstreams. It sends every request for one over a single connection, so
+# a node that dies without closing it would hold them all until the kernel gives up (about 15 minutes).
+# Here a connection silent for 10 seconds is pinged and, without an answer in 5, replaced.
+http:
+  serversTransports:
+    h2c-upstream:
+      forwardingTimeouts:
+        readIdleTimeout: 10s
+        pingTimeout: 5s

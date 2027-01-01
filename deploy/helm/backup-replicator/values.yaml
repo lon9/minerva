@@ -1,0 +1,69 @@
+# Name of the cluster the source SeaweedFS belongs to; the first path segment in the replica bucket.
+clusterName: ""
+
+# The in-cluster object store the backups are read from.
+source:
+  # Empty falls back to global.storage.internalS3Endpoint; a value set here wins over it.
+  endpointURL: ""
+  # An existing Secret created out of band (never through values) with ACCESS_KEY_ID and
+  # ACCESS_SECRET_KEY: a static read-only key on the buckets below.
+  credentialsSecret: ""
+  # Buckets to replicate, e.g. sys-database-backups and the audit archive bucket.
+  buckets: []
+
+# Tenant audit archive buckets (OPS-03). Each archiving Project's bucket is a per-Project setting,
+# so the job lists them from Audit (AuditPlatformAdminService.ListArchiveBuckets) and reads each
+# with short-lived read-only credentials Storage issues for that one bucket
+# (StoragePlatformAdminService.GetBucketReadCredentials). Both are called through the internal
+# entryPoint as a platform-automation ServiceAccount (ADR-0125): no long-lived key over tenant
+# buckets. Copied under <clusterName>/audit-archive/<project_id>/<bucket name>/.
+auditArchives:
+  enabled: false
+  # The internal Traefik entryPoint (ForwardAuth), e.g. http://traefik-internal.traefik.svc.cluster.local:8001
+  internalURL: ""
+  hydra:
+    tokenURL: ""
+    clientID: ""
+    # An existing Secret holding the client secret.
+    clientSecretRef: {name: "", key: ""}
+
+# The off-cluster destination (ADR-0137 Decision 1). Enable object lock on the bucket with a
+# default retention of at least 14 days; prune by the bucket's lifecycle, not from here.
+destination:
+  endpointURL: ""
+  # The bucket's region, e.g. ap-northeast-1. AWS refuses a request signed for another one, and without
+  # it requests are signed for us-east-1. Most other S3 servers do not care: leave it empty.
+  region: ""
+  bucket: ""
+  # An existing Secret created out of band with ACCESS_KEY_ID, ACCESS_SECRET_KEY (a key that may
+  # read, list and write in this bucket but not delete: rclone checks what is there already) and
+  # ENCRYPTION_KEY (keep a copy outside the cluster; the replica cannot be read without it).
+  credentialsSecret: ""
+
+# A one-off Job that copies the replica back after SeaweedFS lost it. Leave it off in a release.
+restore:
+  enabled: false
+  # <bucket> or <bucket>/<prefix>; the objects there are overwritten. An audit archive goes back to
+  # its physical bucket: audit-archive/<project id>/<bucket name>=<physical bucket>.
+  paths: []
+  # An existing Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY that may write those buckets.
+  writeCredentialsSecret: ""
+  # A Secret of the destination's form that reads the replica. Empty uses destination's.
+  readCredentialsSecret: ""
+
+# ADR-0137: the replica lags the primary by up to a day (RPO 24h for a whole-cluster loss).
+schedule: "30 2 * * *"
+# Only objects newer than this are scanned, so a run stays cheap; the first run (or a catch-up
+# after a long outage) sets it to "" in an override to copy everything.
+maxAge: 3d
+
+image:
+  repository: docker.io/rclone/rclone
+  tag: 1.76.1
+
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 256Mi}
+
+successfulJobsHistoryLimit: 1
+failedJobsHistoryLimit: 3

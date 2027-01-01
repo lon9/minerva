@@ -1,0 +1,111 @@
+# Labels selecting audit-writer's own Pods (the policy target: who may be
+# reached).
+auditWriterPodSelector:
+  app.kubernetes.io/name: audit-writer
+
+# The services allowed to send audit events: one {namespace, podLabels} per
+# trusted system service registered as an ingest sender (docs/guides/RUNBOOK.md
+# "Adding an ingest sender"). Adding a sender means adding it here as well as
+# registering it in IAM, or its events are dropped by the network. The defaults
+# are every chart that can send, in the namespaces deploy/helmfile installs them
+# in; deploy/dev/cluster/stack-values/audit_ingest_senders_test.go fails when a
+# release sends and is missing here. An install that uses other namespaces must
+# replace the whole list.
+#
+# namespace is required: a podSelector alone only matches Pods in the policy's
+# own namespace, so a sender in another namespace would be blocked. The
+# namespace and the Pod labels are ANDed in one peer. Must not be empty, and no
+# entry may lack a namespace or labels: any of them would admit every source.
+# `app` is the label every control-plane chart puts on its Pods.
+ingestSenders:
+  - namespace: iam
+    podLabels:
+      app: iam-admin
+  - namespace: organization
+    podLabels:
+      app: organization-admin
+  - namespace: project
+    podLabels:
+      app: project-admin
+  - namespace: notification
+    podLabels:
+      app: notification-admin
+  - namespace: audit
+    podLabels:
+      app: audit-admin
+  - namespace: storage
+    podLabels:
+      app: storage-admin
+  - namespace: registry
+    podLabels:
+      app: registry-admin
+  - namespace: config
+    podLabels:
+      app: config-admin
+  - namespace: application
+    podLabels:
+      app: application-admin
+  - namespace: paas-system
+    podLabels:
+      app: application-webhook
+  - namespace: paas-system
+    podLabels:
+      app: orchestrator
+  - namespace: release
+    podLabels:
+      app: release-admin
+  - namespace: build
+    podLabels:
+      app: build-admin
+  - namespace: workloadobs
+    podLabels:
+      app: workloadobs-admin
+  - namespace: database
+    podLabels:
+      app: database-admin
+  - namespace: kv
+    podLabels:
+      app: kv-admin
+  - namespace: workspace
+    podLabels:
+      app: workspace-admin
+  - namespace: metering
+    podLabels:
+      app: metering-admin
+  - namespace: ai
+    podLabels:
+      app: ai-admin
+  - namespace: secret
+    podLabels:
+      app: secret-admin
+  - namespace: manifest
+    podLabels:
+      app: manifest-admin
+  - namespace: pubsub
+    podLabels:
+      app: pubsub-admin
+  - namespace: function
+    podLabels:
+      app: function-admin
+  - namespace: routing
+    podLabels:
+      app: routing-admin
+  # Workload-only clusters' orchestrators arrive through the Platform's Traefik
+  # (the workload entryPoint, traefik/dynamic/workload-platform-routers.yml,
+  # which requires a client certificate). The ingest token is still verified.
+  - namespace: traefik
+    podLabels:
+      app.kubernetes.io/name: traefik
+
+# audit-writer's default AUDIT_WRITER_GRPC_ADDR / AUDIT_WRITER_METRICS_ADDR
+# ports (cmd/audit-writer/config.go). Change them together with those.
+ingestPort: 9096
+metricsPort: 8087
+
+# The Prometheus Pods that scrape audit-writer's /metrics
+# (deploy/helm/prometheus). The policy isolates every port of audit-writer, so
+# without this rule scraping would stop.
+prometheus:
+  namespace: monitoring
+  podLabels:
+    app: prometheus

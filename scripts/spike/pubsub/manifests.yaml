@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: nats-a, namespace: spike16}
+data:
+  nats.conf: |
+    port: 4222
+    http_port: 8222
+    proxy_protocol: true
+    tls { cert_file: "/tls/tls.crt", key_file: "/tls/tls.key", handshake_first: true }
+    websocket { port: 8443, tls { cert_file: "/tls/tls.crt", key_file: "/tls/tls.key" } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: nats-b, namespace: spike16}
+data:
+  nats.conf: |
+    port: 4222
+    http_port: 8222
+    tls { cert_file: "/tls/tls.crt", key_file: "/tls/tls.key", handshake_first: true }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nats-a, namespace: spike16}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: nats-a}}
+  template:
+    metadata: {labels: {app: nats-a}}
+    spec:
+      containers:
+        - name: nats
+          image: nats:2.15-alpine
+          args: ["-c", "/etc/nats/nats.conf"]
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nats}
+            - {name: tls, mountPath: /tls}
+      volumes:
+        - {name: conf, configMap: {name: nats-a}}
+        - {name: tls, secret: {secretName: nats-tls}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nats-b, namespace: spike16}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: nats-b}}
+  template:
+    metadata: {labels: {app: nats-b}}
+    spec:
+      containers:
+        - name: nats
+          image: nats:2.15-alpine
+          args: ["-c", "/etc/nats/nats.conf"]
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nats}
+            - {name: tls, mountPath: /tls}
+      volumes:
+        - {name: conf, configMap: {name: nats-b}}
+        - {name: tls, secret: {secretName: nats-tls}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nats-a, namespace: spike16}
+spec:
+  selector: {app: nats-a}
+  ports:
+    - {name: client, port: 4222}
+    - {name: ws, port: 8443}
+    - {name: monitor, port: 8222}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nats-b, namespace: spike16}
+spec:
+  selector: {app: nats-b}
+  ports:
+    - {name: client, port: 4222}
+    - {name: monitor, port: 8222}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: traefik, namespace: spike16}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: spike16-traefik}
+rules:
+  - apiGroups: [""]
+    resources: [services, endpoints, secrets, configmaps, namespaces, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [traefik.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: spike16-traefik}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: spike16-traefik}
+subjects: [{kind: ServiceAccount, name: traefik, namespace: spike16}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: traefik, namespace: spike16}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: traefik}}
+  template:
+    metadata: {labels: {app: traefik}}
+    spec:
+      serviceAccountName: traefik
+      containers:
+        - name: traefik
+          image: docker.io/traefik:v3.7.13
+          args:
+            - --entryPoints.nats.address=:4222/tcp
+            - --providers.kubernetescrd
+            - --providers.kubernetescrd.namespaces=spike16
+            - --log.level=DEBUG
+---
+apiVersion: v1
+kind: Service
+metadata: {name: traefik, namespace: spike16}
+spec:
+  selector: {app: traefik}
+  ports: [{name: nats, port: 4222}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: nats-a, namespace: spike16}
+spec:
+  entryPoints: [nats]
+  routes:
+    - match: HostSNI(`a.pubsub.spike.test`)
+      services: [{name: nats-a, port: 4222, proxyProtocol: {version: 2}}]
+  tls: {passthrough: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: nats-b, namespace: spike16}
+spec:
+  entryPoints: [nats]
+  routes:
+    - match: HostSNI(`b.pubsub.spike.test`)
+      services: [{name: nats-b, port: 4222}]
+  tls: {passthrough: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: ws-a-proxy, namespace: spike16}
+spec:
+  entryPoints: [nats]
+  routes:
+    - match: HostSNI(`ws-proxy.pubsub.spike.test`)
+      services: [{name: nats-a, port: 8443, proxyProtocol: {version: 2}}]
+  tls: {passthrough: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: ws-a-plain, namespace: spike16}
+spec:
+  entryPoints: [nats]
+  routes:
+    - match: HostSNI(`ws-plain.pubsub.spike.test`)
+      services: [{name: nats-a, port: 8443}]
+  tls: {passthrough: true}

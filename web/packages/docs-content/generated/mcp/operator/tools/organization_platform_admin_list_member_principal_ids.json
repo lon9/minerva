@@ -1,0 +1,20 @@
+{
+  "name": "organization_platform_admin_list_member_principal_ids",
+  "description": "Lists the principal ids that are members of organization_id, paginated via page_size/page_token. Read-only. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

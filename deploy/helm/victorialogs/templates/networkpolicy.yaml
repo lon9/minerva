@@ -1,0 +1,30 @@
+# VictoriaLogs holds every tenant's logs and authenticates nobody (N-2), so reaching it is reading
+# them. Only the listed Pods, and the apiserver (workloadobs-admin queries through its service
+# proxy, which no Pod selector can name), may connect.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .Values.service.name }}-ingress
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ .Values.service.name }}
+  ingress:
+    {{- with .Values.networkPolicy.fromEntities }}
+    - fromEntities:
+        {{- toYaml . | nindent 8 }}
+      toPorts:
+        - ports:
+            - {port: {{ $.Values.service.port | quote }}, protocol: TCP}
+    {{- end }}
+    {{- if .Values.networkPolicy.ingressFrom }}
+    - fromEndpoints:
+        {{- range .Values.networkPolicy.ingressFrom }}
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | default $.Release.Namespace }}
+            {{- toYaml (required "networkPolicy.ingressFrom[].podLabels needs a label: an empty selector matches every Pod of the namespace" .podLabels) | nindent 12 }}
+        {{- end }}
+      toPorts:
+        - ports:
+            - {port: {{ .Values.service.port | quote }}, protocol: TCP}
+    {{- end }}

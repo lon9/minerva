@@ -1,0 +1,6 @@
+dependencies:
+- name: flagger
+  repository: https://flagger.app
+  version: 1.45.0
+digest: sha256:285e4fd09a0b57cdd0ce774f24f66bbc071a9f8ef3f463e36449ee65287afe2a
+generated: "2026-10-03T09:49:05.292421985+09:00"

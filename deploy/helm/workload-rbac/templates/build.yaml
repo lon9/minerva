@@ -1,0 +1,147 @@
+{{- if .Values.components.build }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for the Build Service processes.
+#
+# build-admin only touches CRDs: it creates/reads Build CRDs and reads the
+# Environment, Application and GitCredential they hang off. It never touches Secrets. The only Pod
+# access is the read-only follow of a Build's log (FollowBuildLogs, ADR-0138; see the pods rule).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: build-admin
+  namespace: {{ .Values.buildNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: build-admin
+rules:
+  - apiGroups: [paas.dev]
+    resources: [builds]
+    # patch: CancelBuild sets the paas.dev/cancel-requested annotation (the spec is immutable).
+    verbs: [get, list, create, patch]
+  - apiGroups: [paas.dev]
+    resources: [environments, applications]
+    verbs: [get]
+  # TriggerBuild resolves the GitCredential a git Build names (a github-app one also
+  # supplies the URL). Reads only: the secret value is never in the CRD.
+  - apiGroups: [paas.dev]
+    resources: [gitcredentials]
+    verbs: [get]
+  # FollowBuildLogs (ADR-0138) reads the one Pod a Build owns (the Pod is named after the Build)
+  # and follows its log. get only: no list/watch, so it cannot enumerate Pods.
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: build-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: build-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "build-admin" "namespace" .Values.buildNamespace) | nindent 2 }}
+---
+# build-controller reconciles Build CRDs and runs the build Pods in the
+# tenant Namespaces.
+#
+# Secrets are deliberately get/create/delete only (no list/watch): the push
+# credential Secret (<build>-push, ADR-0069) is read around the cache with the
+# API reader, so the controller never holds a cluster-wide Secret informer and
+# cannot enumerate other Secrets. It can only delete a Secret it was told the
+# name of, and the code refuses to delete one the Build does not own.
+# The ServiceAccount is created by the build-controller chart itself, in every cluster layout.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: build-controller
+rules:
+  # update: the cleanup finalizer is added/removed with Update; delete: TTL expiry.
+  - apiGroups: [paas.dev]
+    resources: [builds]
+    verbs: [get, list, watch, update, patch, delete]
+  - apiGroups: [paas.dev]
+    resources: [builds/status]
+    verbs: [get, update, patch]
+  # Reads the GitCredential a git Build names (ADR-0084); its Secret is read and copied
+  # with the secrets rule below.
+  - apiGroups: [paas.dev]
+    resources: [gitcredentials]
+    verbs: [get]
+  # Reads Releases and Jobs to keep a Build one of them still references.
+  - apiGroups: [paas.dev]
+    resources: [jobs]
+    verbs: [get, list]
+  # AutoReleaseReconciler (ADR-0084): clones the latest Release for a successful
+  # webhook Build (create), watches them for the "already released" check, and
+  # patches builds (paas.dev/auto-release) and, with Environment.autoActivate,
+  # applications (spec.activeReleaseRef). watch is for the informer cache.
+  - apiGroups: [paas.dev]
+    resources: [releases]
+    verbs: [get, list, watch, create]
+  # CreateRelease marks a Release Failed when its Build was GC'd mid-create.
+  - apiGroups: [paas.dev]
+    resources: [releases/status]
+    verbs: [get, update, patch]
+  - apiGroups: [paas.dev]
+    resources: [applications]
+    verbs: [get, list, watch, patch]
+  # FunctionDeployReconciler (docs/design/function-design.md): when a Build started by DeployFunction
+  # succeeds, creates the FunctionVersion (and marks it Failed if the Build vanished),
+  # points the Function at it (patch spec.activeVersionRef) and marks the Build
+  # (paas.dev/function-deployed, covered by the builds rule above).
+  - apiGroups: [paas.dev]
+    resources: [functions]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [paas.dev]
+    resources: [functionversions]
+    verbs: [get, list, watch, create]
+  - apiGroups: [paas.dev]
+    resources: [functionversions/status]
+    verbs: [get, update, patch]
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    # patch: annotates a build Pod once its push Secret exists, so the kubelet mounts it at once
+    # (services/build/push_credentials.go). confine-controller-writes limits updates to annotations.
+    verbs: [get, list, watch, create, delete, patch]
+  # Archives the Pod log to the system log bucket once the Build is terminal.
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  # Reads (get) are granted per Environment Namespace by env-secret-reader-build-controller
+  # (env-secret-readers.yaml); only the writes are cluster-wide, and the confine-controller-writes
+  # policy confines those to env- Namespaces. update rewrites a Build's git credential copy: a
+  # Pod the tenant quota refused leaves it behind, and a GitHub App token is new on each attempt.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, delete, update]
+  # Copy of an inline source's files for the materialize step (ADR-0114); read directly
+  # (no informer), created before the Pod and deleted once the step has exited.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, delete]
+  # Leader election (more than one replica).
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: build-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: build-controller
+subjects:
+  - kind: ServiceAccount
+    name: build-controller
+    namespace: {{ .Values.buildNamespace }}
+{{- end }}

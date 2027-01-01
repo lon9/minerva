@@ -1,0 +1,46 @@
+{
+  "name": "routing_create_custom_domain",
+  "description": "Claims hostname for a kind=web Application or a Function (set exactly one of application_id and function_id) and returns the DNS records the owner must publish (an ownership TXT and a routing CNAME/A). The domain starts in PENDING_DNS and is only provisioned after both records verify. Fails with INVALID_ARGUMENT for reserved or malformed hostnames.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Id of the kind=web Application to serve the domain. Set this or function_id, not both."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application or Function runs in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function to serve the domain. The Function's invocation auth and limits apply on the custom hostname too. Set this or application_id, not both."
+      },
+      "hostname": {
+        "type": "string",
+        "description": "Fully qualified hostname to claim, e.g. www.example.com. Wildcards, IP literals and public suffixes are rejected."
+      },
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see CustomDomain.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Application or Function."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Optional: id of an open Task of this Project that will own the domain. The domain is removed when the Task expires or is closed. Needs the permission to delete it. Ownership cannot be changed later."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

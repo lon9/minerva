@@ -1,0 +1,20 @@
+{
+  "name": "routing_platform_admin_block_hostname",
+  "description": "Blocks an exact hostname so that no Project can register it as a custom domain. It does not release a domain that is already registered; use ForceReleaseCustomDomain for that. reason records why. Idempotent. Also callable by a trusted system service. The caller must re-confirm the hostname.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "hostname": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "hostname"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

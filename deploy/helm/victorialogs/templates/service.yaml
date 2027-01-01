@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.service.name }}
+  labels:
+    app: {{ .Values.service.name }}
+spec:
+  # ClusterIP only: tenants must not reach the log store; the sole read path is
+  # workloadobs-admin through the API server's service proxy.
+  type: ClusterIP
+  selector:
+    app: {{ .Values.service.name }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.port }}

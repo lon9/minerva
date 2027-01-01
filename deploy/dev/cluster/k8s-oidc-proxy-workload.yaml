@@ -1,0 +1,59 @@
+# Dev-only: the k8s-oidc-proxy.yaml counterpart for a workload-only cluster (ADR-0097). IAM reads the
+# cluster's service-account JWKS over plain HTTP without credentials, so this Pod runs
+# `kubectl proxy` against that cluster's API server with a ServiceAccount token (any authenticated
+# ServiceAccount may read the discovery paths) and exposes only those paths. CLUSTER_ID and
+# KUBECTL_IMAGE are substituted by kube-clusters.sh; the Secret k8s-oidc-proxy-CLUSTER_ID holds
+# the kubeconfig and token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-oidc-proxy-CLUSTER_ID
+  namespace: iam
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: k8s-oidc-proxy-CLUSTER_ID}
+  template:
+    metadata:
+      labels: {app: k8s-oidc-proxy-CLUSTER_ID}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: proxy
+          image: KUBECTL_IMAGE
+          args:
+            - proxy
+            - --kubeconfig=/etc/k8s-oidc/kubeconfig
+            - --address=0.0.0.0
+            - --port=8118
+            - --accept-hosts=.*
+            - --accept-paths=^/(openid/v1/jwks|\.well-known/openid-configuration)$
+          ports:
+            - containerPort: 8118
+          readinessProbe:
+            tcpSocket: {port: 8118}
+          volumeMounts:
+            - {name: credentials, mountPath: /etc/k8s-oidc, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: credentials
+          secret: {secretName: k8s-oidc-proxy-CLUSTER_ID}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: k8s-oidc-proxy-CLUSTER_ID
+  namespace: iam
+spec:
+  selector: {app: k8s-oidc-proxy-CLUSTER_ID}
+  ports:
+    - port: 8118
+      targetPort: 8118

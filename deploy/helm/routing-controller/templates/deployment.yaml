@@ -1,0 +1,72 @@
+{{- include "routing-controller.requireNonEmpty" (dict "name" "image.repository" "value" .Values.image.repository) -}}
+{{- include "routing-controller.requireNonEmpty" (dict "name" "image.tag" "value" .Values.image.tag) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: routing-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: routing-controller
+spec:
+  # More than one replica turns leader election on (LEADER_ELECT below), so only the
+  # leader reconciles; the others wait on the Lease.
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: routing-controller
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.metrics.port }}"
+      labels:
+        app: routing-controller
+    spec:
+      serviceAccountName: routing-controller
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: routing-controller
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          # The process has no health endpoint; every replica, leader or standby, serves
+          # /metrics, so the port answering is the signal (OPS-06).
+          readinessProbe:
+            tcpSocket:
+              port: metrics
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            {{- range $name, $count := .Values.reconcileConcurrency }}
+            - name: {{ if eq $name "all" }}RECONCILE_CONCURRENCY{{ else }}RECONCILE_CONCURRENCY_{{ $name | upper | replace "-" "_" }}{{ end }}
+              value: {{ $count | quote }}
+            {{- end }}
+            {{- if gt (int .Values.replicas) 1 }}
+            - name: LEADER_ELECT
+              value: "true"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- end }}
+            - name: ROUTING_CONTROLLER_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.metrics.port) | quote }}
+            {{- if .Values.issuerName }}
+            - name: ROUTING_CONTROLLER_ISSUER_NAME
+              value: {{ .Values.issuerName | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}

@@ -1,0 +1,13 @@
+# Knative 1.23 exports no metrics unless asked. The queue-proxy's
+# kn_serving_invocation_duration_seconds_* are what Workload Observability reads
+# for workload_kind=function (scraped by deploy/helm/prometheus's
+# knative-queue-proxy job, knativeFunctions.enabled). The setting reaches the
+# queue-proxy only for Revisions created after it is applied.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-observability
+  namespace: knative-serving
+data:
+  metrics-protocol: "prometheus"
+  request-metrics-protocol: "prometheus"

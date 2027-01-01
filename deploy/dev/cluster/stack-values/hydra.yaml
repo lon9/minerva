@@ -1,0 +1,21 @@
+replicas: {public: 1, admin: 1}
+database:
+  dsnSecretRef: {name: hydra-database, key: dsn}
+systemSecretRef: {name: hydra-system, key: secret}
+# Kind Pod CIDR; Hydra serves plain HTTP only to a TLS-terminating proxy in it.
+tlsTermination:
+  allowFromCIDRs: ["10.244.0.0/16"]
+urls:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  # The issuer is the cluster-internal https name; the browser reaches Hydra public through a port-forward on 4444.
+  publicURL: http://localhost:4444/
+  # Browser-facing; Traefik's web entryPoint reached through a port-forward on 8000.
+  login: http://localhost:8000/iam/login
+  consent: http://localhost:8000/iam/consent
+  logout: http://localhost:8000/iam/logout
+  deviceVerification: http://localhost:8000/iam/device/verify
+  deviceSuccess: http://localhost:8000/iam/device/done
+clientRegistrationURL: http://localhost:8000/iam/register
+tokenHookURL: http://iam-admin.iam.svc.cluster.local/iam/token-hook
+cors:
+  allowedOrigins: ["http://localhost:8000", "http://localhost:5174"]

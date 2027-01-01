@@ -1,0 +1,43 @@
+image:
+  # Pinned to the same version as the local dev docker-compose profile
+  # (docker-compose.yml's jaeger service, Phase 7) so dev/prod stay on the
+  # same Jaeger behavior - ADR-0040's stated goal of minimizing dev/prod
+  # configuration drift.
+  repository: jaegertracing/jaeger
+  tag: "2.23.0"
+
+service:
+  # otel-collector chart's default values.jaeger.endpoint ("jaeger:4317")
+  # assumes this exact Service name in the same namespace - keep in sync.
+  name: jaeger
+  otlpGrpcPort: 4317
+  otlpHttpPort: 4318
+  uiPort: 16686
+
+# ADR-0040: Badger is a single-process, non-horizontally-scalable store -
+# this chart deliberately does not expose a replicaCount value (see
+# templates/deployment.yaml, hardcoded to 1) since a second replica
+# writing to the same PVC would corrupt or lock-contend the store instead
+# of scaling it.
+persistence:
+  size: 2Gi
+  # Empty string means "use the cluster's default StorageClass".
+  storageClassName: ""
+
+# Badger's compaction briefly allocates hundreds of MiB of buffers, so 512Mi was
+# OOMKilled, even with an empty store. Raising the limit alone does not fix it: the Go
+# runtime has to know the limit to collect those buffers in time. Keep goMemLimit at
+# about 80% of limits.memory (Go's unit is "MiB"); the rest is for memory it does not count.
+goMemLimit: 800MiB
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi
+
+networkPolicy:
+  # Where the otel-collector release runs. Empty means this release's own namespace.
+  collectorNamespace: ""

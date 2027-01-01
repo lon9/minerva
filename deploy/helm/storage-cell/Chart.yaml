@@ -1,0 +1,11 @@
+apiVersion: v2
+name: storage-cell
+description: >-
+  Registers one StorageCell (ADR-0148): a SeaweedFS that storage-controller and
+  storage-admin may place Buckets in. Install it into the Platform cluster after
+  paas-crds. The default release registers the cell named `default`; its
+  endpoints follow global.storage.internalS3Endpoint. The credentials Secret is
+  made by the operator and only referenced here.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

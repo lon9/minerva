@@ -1,0 +1,15 @@
+{
+  "name": "notification_platform_admin_mark_as_read",
+  "description": "Marks one notification addressed to the calling Operator as read, by notification_id. Only the caller's own notifications can be marked; others are reported as not found. Marking an already read notification again succeeds without change. Use ListNotifications to find ids.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "notification_id": {
+        "type": "string",
+        "description": "Id of one of the caller's notifications to mark as read (from ListNotifications)."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

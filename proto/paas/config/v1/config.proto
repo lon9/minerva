@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package paas.config.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/config/v1;configv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// application-execution-design.md section 3.5, ADR-0078. Config has no database of its own; the
+// ConfigRevision CRD in each Environment's Namespace is the source of truth (ADR-0082).
+// A revision is immutable once created, and "updating" means creating a new revision. A Release
+// pins the revision with configRef, so a Rollback also restores the configuration.
+// Secret values are held by Secret Service, and Config refers to them with secretRefs (ADR-0153).
+// No RPC returns a value.
+// Every RPC takes project_id and environment_id, and authorization is decided by project_id.
+
+service ConfigService {
+  rpc CreateConfigRevision(CreateConfigRevisionRequest) returns (ConfigRevision) {
+    option (paas.mcp.v1.tool) = { description: "Creates the next immutable revision of the named config in the Environment identified by environment_id under project_id. The revision number is assigned by the server (one more than the config's latest). `data` holds non-secret values, which are returned by later reads. `secret_refs` exposes versions of Secret Service secrets by name; you cannot read their values, and need secret.versions.access on the Project to reference them. `database_refs` and `kv_refs` expose Database credentials and KVStore connection values by reference. An environment variable name may be used only once across the four. To change a config, create a new revision and point a new Release's config_ref at the returned name; existing revisions are never modified. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetConfigRevision(GetConfigRevisionRequest) returns (ConfigRevision) {
+    option (paas.mcp.v1.tool) = { description: "Returns one revision of a config, including its non-secret data and its references (never secret values)." };
+  }
+  rpc ListConfigRevisions(ListConfigRevisionsRequest) returns (ListConfigRevisionsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the config revisions in the given Environment, optionally only those of one config_name, paginated via page_size/page_token." };
+  }
+  rpc DeleteConfigRevision(DeleteConfigRevisionRequest) returns (DeleteConfigRevisionResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "config_revision_name", description: "Permanently deletes one config revision and the secret values copied for it. Fails with FAILED_PRECONDITION while any Release still references it through config_ref. This cannot be undone; the caller must re-confirm the revision name." };
+  }
+}
+
+// DatabaseRef exposes one credential of a Database in the same Environment as
+// the environment variable `name`. The value is never copied into the config:
+// the Pod reads it from the Database's own Secret (database-service-design.md chapter 6).
+message DatabaseRef {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Environment variable the value is exposed as; must be a valid environment variable name and not also appear in data or secret_refs." }];
+  string database_id = 2 [(paas.mcp.v1.field) = { description: "Id of a Database in the same Environment." }];
+  string key = 3 [(paas.mcp.v1.field) = { description: "Which value to expose: one of uri, host, port, dbname, user, password, ca.crt." }];
+}
+
+// KVRef exposes one value of a KVStore in the same Environment as the environment variable
+// `name`. As with DatabaseRef the value is never copied into the config: the Pod reads it from the
+// KVStore's connection Secret (kv-service-design.md chapter 5).
+message KVRef {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Environment variable the value is exposed as; must be a valid environment variable name and not also appear in data, secret_refs or database_refs." }];
+  string kv_store_id = 2 [(paas.mcp.v1.field) = { description: "Id of a KVStore in the same Environment." }];
+  string key = 3 [(paas.mcp.v1.field) = { description: "Which value to expose: one of uri, host, port, password, ca.crt." }];
+}
+
+// SecretRef exposes one version of a secret of the same Project (Secret Service) as the
+// environment variable `name`. The value is copied when the revision is created: disabling or
+// destroying the version later does not take it back from workloads.
+message SecretRef {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Environment variable the value is exposed as; must be a valid environment variable name and not also appear in data, database_refs or kv_refs." }];
+  string secret = 2 [(paas.mcp.v1.field) = { description: "Name of a secret in the same Project." }];
+  int32 version = 3 [(paas.mcp.v1.field) = { description: "Version number, 1 or greater. The latest version cannot be referenced." }];
+}
+
+message ConfigRevision {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Revision name, <config_name>-<revision>. This is the value a Release's config_ref takes." }];
+  string project_id = 2;
+  string environment_id = 3;
+  string config_name = 4;
+  int32 revision = 5;
+  map<string, string> data = 6 [(paas.mcp.v1.field) = { description: "Non-secret key/value pairs." }];
+  repeated SecretRef secret_refs = 7 [(paas.mcp.v1.field) = { description: "Secrets exposed by reference, sorted by name. The values are never returned." }];
+  google.protobuf.Timestamp create_time = 8;
+  repeated DatabaseRef database_refs = 9 [(paas.mcp.v1.field) = { description: "Database credentials exposed by reference, sorted by name. The credential values are never returned." }];
+  repeated KVRef kv_refs = 10 [(paas.mcp.v1.field) = { description: "KVStore connection values exposed by reference, sorted by name. The values are never returned." }];
+}
+
+message CreateConfigRevisionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the config belongs to.", required: true }];
+  string config_name = 3 [(paas.mcp.v1.field) = { description: "Config name: a DNS label of at most 40 characters. A new name starts at revision 1." }];
+  map<string, string> data = 4 [(paas.mcp.v1.field) = { description: "Non-secret key/value pairs. Keys must be valid environment variable names." }];
+  repeated SecretRef secret_refs = 5 [(paas.mcp.v1.field) = { description: "Secrets to expose as environment variables, at most 50. The caller needs secret.versions.access on the Project (otherwise PERMISSION_DENIED); a version that does not exist is INVALID_ARGUMENT and a disabled or destroyed one is FAILED_PRECONDITION. If any one cannot be read, nothing is created. Values must be UTF-8 text without NUL bytes." }];
+  repeated DatabaseRef database_refs = 6 [(paas.mcp.v1.field) = { description: "Database credentials to expose as environment variables by reference. Each database_id must be a Database in this same Environment (otherwise INVALID_ARGUMENT); the Pod reads the value from the Database's own Secret when a Release or FunctionVersion that pins this revision runs. A name may appear in only one of data, secret_refs and database_refs." }];
+  repeated KVRef kv_refs = 7 [(paas.mcp.v1.field) = { description: "KVStore connection values to expose as environment variables by reference. Each kv_store_id must be a KVStore in this same Environment (otherwise INVALID_ARGUMENT); the Pod reads the value from the KVStore's connection Secret when a Release or FunctionVersion that pins this revision runs. A name may appear in only one of data, secret_refs, database_refs and kv_refs. A KVStore's contents are lost when it restarts or its password is rotated, and a running Pod keeps the password it started with." }];
+}
+
+message GetConfigRevisionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the config belongs to.", required: true }];
+  string config_revision_name = 3 [(paas.mcp.v1.field) = { description: "Revision name, <config_name>-<revision>." }];
+}
+
+message ListConfigRevisionsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose config revisions to list.", required: true }];
+  string config_name = 3 [(paas.mcp.v1.field) = { description: "Optional: list only the revisions of this config." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of revisions to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListConfigRevisionsResponse {
+  repeated ConfigRevision config_revisions = 1;
+  string next_page_token = 2;
+}
+
+message DeleteConfigRevisionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the config belongs to.", required: true }];
+  string config_revision_name = 3 [(paas.mcp.v1.field) = { description: "Revision name, <config_name>-<revision>; must be re-confirmed by the caller." }];
+}
+
+message DeleteConfigRevisionResponse {}

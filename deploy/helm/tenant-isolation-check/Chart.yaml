@@ -1,0 +1,11 @@
+apiVersion: v2
+name: tenant-isolation-check
+description: >-
+  Post-deploy network isolation check (ADR-0081) as a Helm test. Install once
+  per workload cluster, then run `helm test` with tenantNamespace set to an
+  existing Environment Namespace: the test Pod runs there, under the policies
+  the real EnvironmentReconciler generated, and fails if anything a tenant
+  must reach is closed or anything it must not reach is open.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

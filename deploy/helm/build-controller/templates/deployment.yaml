@@ -1,0 +1,240 @@
+{{- $c := .Values.config -}}
+{{- $rt := $c.registryToken -}}
+{{- $h := .Values.hydra -}}
+{{- $tc := .Values.tagCleanup -}}
+{{- $la := .Values.logArchive -}}
+{{- $n := .Values.notification -}}
+{{- $gh := .Values.githubApp -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "image.repository" "value" .Values.image.repository) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "image.tag" "value" .Values.image.tag) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.registryHost" "value" $c.registryHost) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.buildkitImage" "value" $c.buildkitImage) -}}
+{{- if not (has $c.arch (list "amd64" "arm64")) -}}
+{{- fail (printf "config.arch must be amd64 or arm64, got %q" (toString $c.arch)) -}}
+{{- end -}}
+{{- $buildpacks := eq $c.arch "amd64" -}}
+{{- if $buildpacks -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.buildpacksImage" "value" $c.buildpacksImage) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.buildpacksRunImage" "value" $c.buildpacksRunImage) -}}
+{{- end -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.gitImage" "value" $c.gitImage) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.pushImage" "value" $c.pushImage) -}}
+{{- $tokenSet := or $rt.url $rt.service $rt.clientID $rt.clientSecretRef.name $rt.clientSecretRef.key -}}
+{{- if $tokenSet -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.registryToken.url (registryToken is all-or-nothing)" "value" $rt.url) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.registryToken.service (registryToken is all-or-nothing)" "value" $rt.service) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.registryToken.clientID (registryToken is all-or-nothing)" "value" $rt.clientID) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.registryToken.clientSecretRef.name (registryToken is all-or-nothing)" "value" $rt.clientSecretRef.name) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "config.registryToken.clientSecretRef.key (registryToken is all-or-nothing)" "value" $rt.clientSecretRef.key) -}}
+{{- end -}}
+{{- /* The shared endpoint applies only once logArchive is on (storagePlatformAdminAddr set). */ -}}
+{{- $logS3Endpoint := $la.s3Endpoint -}}
+{{- if $la.storagePlatformAdminAddr -}}
+{{- $logS3Endpoint = include "build-controller.s3Endpoint" (dict "value" $la.s3Endpoint "root" .) -}}
+{{- end -}}
+{{- $logSet := or $la.storagePlatformAdminAddr $logS3Endpoint -}}
+{{- if $logSet -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "logArchive.storagePlatformAdminAddr (logArchive is all-or-nothing)" "value" $la.storagePlatformAdminAddr) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "logArchive.s3Endpoint (logArchive is all-or-nothing)" "value" $logS3Endpoint) -}}
+{{- end -}}
+{{- $hydraSet := or $h.tokenURL $h.clientID $h.clientSecretRef.name $h.clientSecretRef.key -}}
+{{- if or $tc.registryAdminAddr $logSet $hydraSet $n.workerAddr $gh.applicationPlatformAddr -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "hydra.tokenURL (tagCleanup/logArchive/notification/githubApp is on)" "value" $h.tokenURL) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "hydra.clientID (tagCleanup/logArchive/notification/githubApp is on)" "value" $h.clientID) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "hydra.clientSecretRef.name (tagCleanup/logArchive/notification/githubApp is on)" "value" $h.clientSecretRef.name) -}}
+{{- include "build-controller.requireNonEmpty" (dict "name" "hydra.clientSecretRef.key (tagCleanup/logArchive/notification/githubApp is on)" "value" $h.clientSecretRef.key) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: build-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: build-controller
+spec:
+  # More than one replica turns leader election on (LEADER_ELECT below), so only the
+  # leader reconciles; the others wait on the Lease.
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: build-controller
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.metrics.port }}"
+      labels:
+        app: build-controller
+    spec:
+      serviceAccountName: build-controller
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: build-controller
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          # The process has no health endpoint; every replica, leader or standby, serves
+          # /metrics, so the port answering is the signal (OPS-06).
+          readinessProbe:
+            tcpSocket:
+              port: metrics
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            {{- if .Values.platformCA.configMapName }}
+            - name: BUILD_CONTROLLER_PLATFORM_CA_FILE
+              value: /etc/minerva/platform-ca/ca.crt
+            {{- end }}
+            {{- range $name, $count := .Values.reconcileConcurrency }}
+            - name: {{ if eq $name "all" }}RECONCILE_CONCURRENCY{{ else }}RECONCILE_CONCURRENCY_{{ $name | upper | replace "-" "_" }}{{ end }}
+              value: {{ $count | quote }}
+            {{- end }}
+            {{- if gt (int .Values.replicas) 1 }}
+            - name: LEADER_ELECT
+              value: "true"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- end }}
+            - name: BUILD_CONTROLLER_REGISTRY_HOST
+              value: {{ $c.registryHost | quote }}
+            {{- if $c.registryPlainHTTP }}
+            - name: BUILD_CONTROLLER_REGISTRY_PLAIN_HTTP
+              value: "true"
+            {{- end }}
+            - name: BUILD_CONTROLLER_BUILDKIT_IMAGE
+              value: {{ $c.buildkitImage | quote }}
+            - name: BUILD_CONTROLLER_ARCH
+              value: {{ $c.arch | quote }}
+            {{- if $buildpacks }}
+            - name: BUILD_CONTROLLER_BUILDPACKS_IMAGE
+              value: {{ $c.buildpacksImage | quote }}
+            - name: BUILD_CONTROLLER_BUILDPACKS_RUN_IMAGE
+              value: {{ $c.buildpacksRunImage | quote }}
+            {{- with $c.functionBuildpacks }}
+            {{- if .image }}
+            - name: BUILD_CONTROLLER_FUNCTION_BUILDPACKS_IMAGE
+              value: {{ .image | quote }}
+            - name: BUILD_CONTROLLER_FUNCTION_BUILDPACKS_RUN_IMAGE
+              value: {{ .runImage | quote }}
+            - name: BUILD_CONTROLLER_FUNCTION_BUILDPACKS_UID
+              value: {{ .uid | quote }}
+            - name: BUILD_CONTROLLER_FUNCTION_BUILDPACKS_GID
+              value: {{ .gid | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            - name: BUILD_CONTROLLER_GIT_IMAGE
+              value: {{ $c.gitImage | quote }}
+            - name: BUILD_CONTROLLER_PUSH_IMAGE
+              value: {{ $c.pushImage | quote }}
+            - name: BUILD_CONTROLLER_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.metrics.port) | quote }}
+            {{- if $c.podRequests }}
+            - name: BUILD_CONTROLLER_POD_REQUESTS
+              value: {{ include "build-controller.resourceList" $c.podRequests | quote }}
+            {{- end }}
+            {{- if $c.podLimits }}
+            - name: BUILD_CONTROLLER_POD_LIMITS
+              value: {{ include "build-controller.resourceList" $c.podLimits | quote }}
+            {{- end }}
+            {{- if $c.allowedImageRegistries }}
+            - name: PLATFORM_ALLOWED_IMAGE_REGISTRIES
+              value: {{ join "," $c.allowedImageRegistries | quote }}
+            {{- end }}
+            {{- if $c.concurrencyPerEnv }}
+            - name: BUILD_CONTROLLER_CONCURRENCY_PER_ENV
+              value: {{ $c.concurrencyPerEnv | int | quote }}
+            {{- end }}
+            {{- if $c.concurrencyGlobal }}
+            - name: BUILD_CONTROLLER_CONCURRENCY_GLOBAL
+              value: {{ $c.concurrencyGlobal | int | quote }}
+            {{- end }}
+            {{- if $c.timeoutDefault }}
+            - name: BUILD_CONTROLLER_TIMEOUT_DEFAULT
+              value: {{ $c.timeoutDefault | quote }}
+            {{- end }}
+            {{- if $c.timeoutMax }}
+            - name: BUILD_CONTROLLER_TIMEOUT_MAX
+              value: {{ $c.timeoutMax | quote }}
+            {{- end }}
+            {{- if $c.unreferencedTTL }}
+            - name: BUILD_CONTROLLER_UNREFERENCED_TTL
+              value: {{ $c.unreferencedTTL | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+            {{- if $tokenSet }}
+            - name: BUILD_CONTROLLER_REGISTRY_TOKEN_URL
+              value: {{ $rt.url | quote }}
+            - name: BUILD_CONTROLLER_REGISTRY_TOKEN_SERVICE
+              value: {{ $rt.service | quote }}
+            - name: BUILD_CONTROLLER_REGISTRY_CLIENT_ID
+              value: {{ $rt.clientID | quote }}
+            - name: BUILD_CONTROLLER_REGISTRY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $rt.clientSecretRef.name | quote }}
+                  key: {{ $rt.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if $tc.registryAdminAddr }}
+            - name: BUILD_CONTROLLER_REGISTRY_ADMIN_ADDR
+              value: {{ $tc.registryAdminAddr | quote }}
+            {{- end }}
+            {{- if $logSet }}
+            - name: BUILD_CONTROLLER_STORAGE_PLATFORM_ADMIN_ADDR
+              value: {{ $la.storagePlatformAdminAddr | quote }}
+            - name: BUILD_CONTROLLER_LOGS_S3_ENDPOINT
+              value: {{ $logS3Endpoint | quote }}
+            {{- if $la.sourceFetchURL }}
+            - name: BUILD_CONTROLLER_SOURCE_FETCH_URL
+              value: {{ $la.sourceFetchURL | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: BUILD_CONTROLLER_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: BUILD_CONTROLLER_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $gh.applicationPlatformAddr }}
+            - name: BUILD_CONTROLLER_APPLICATION_PLATFORM_ADDR
+              value: {{ $gh.applicationPlatformAddr | quote }}
+            {{- end }}
+            {{- if or $tc.registryAdminAddr $logSet $n.workerAddr $gh.applicationPlatformAddr }}
+            - name: BUILD_CONTROLLER_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: BUILD_CONTROLLER_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: BUILD_CONTROLLER_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+          {{- if .Values.platformCA.configMapName }}
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /etc/minerva/platform-ca
+              readOnly: true
+      volumes:
+        - name: platform-ca
+          configMap:
+            name: {{ .Values.platformCA.configMapName | quote }}
+          {{- end }}

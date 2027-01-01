@@ -1,0 +1,23 @@
+{
+  "name": "project_get_task",
+  "description": "Returns a Task. status is AVAILABLE/Active while it is open, DELETING/Closing while its Environments are being deleted (DELETING/DeletionBlocked if something such as a protected Database refuses; status.message says what) and DELETED/Closed afterwards. A closed Task is removed after 90 days.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Task."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Id of the Task."
+      }
+    },
+    "required": [
+      "project_id",
+      "task_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,105 @@
+# zot for the dev cluster (deploy/dev/cluster/zot.sh renders and applies this).
+# Same bearer-auth shape as deploy/helm/zot, with two dev-only differences:
+#  - no registry-s3-credentials sidecar: the Pod would need to reach the host's
+#    storage-admin and Hydra, which on WSL2 means IPv4 proxies. zot uses the
+#    SeaweedFS admin key instead (docs/guides/RUNBOOK.md "Dev environments without
+#    STS"); the key never renews, which does not matter for a throwaway cluster.
+#  - runs in the `registry` namespace next to the plain dev registry (created by
+#    registry.yaml, no production Pod Security label) because the seaweedfs chart's
+#    NetworkPolicy lets only zot Pods of that namespace reach the S3 gateway.
+# Placeholders (__X__) are filled in by zot.sh; nothing credential-like is committed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-config
+  namespace: registry
+data:
+  config.json: |
+    {
+      "distSpecVersion": "1.1.0",
+      "storage": {
+        "rootDirectory": "/var/lib/zot",
+        "dedupe": false,
+        "gc": true,
+        "gcDelay": "1h",
+        "gcInterval": "24h",
+        "storageDriver": {
+          "name": "s3",
+          "rootdirectory": "/zot",
+          "region": "us-east-1",
+          "regionendpoint": "http://seaweedfs-s3.paas-storage.svc:8333",
+          "bucket": "__BUCKET__",
+          "accesskey": "__S3_ACCESS_KEY__",
+          "secretkey": "__S3_SECRET_KEY__",
+          "forcepathstyle": true,
+          "secure": false
+        }
+      },
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5000",
+        "compat": ["docker2s2"],
+        "auth": {
+          "bearer": {
+            "realm": "__TOKEN_REALM__",
+            "service": "__TOKEN_SERVICE__",
+            "cert": "/etc/zot/token/tls.crt"
+          }
+        }
+      },
+      "log": {"level": "info"}
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot
+  namespace: registry
+spec:
+  selector: {app.kubernetes.io/name: zot}
+  ports:
+    - {name: http, port: 5000, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zot
+  namespace: registry
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: zot}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: zot}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: zot
+          image: __ZOT_IMAGE__
+          args: [serve, /etc/zot/config.json]
+          ports:
+            - {name: http, containerPort: 5000}
+          readinessProbe:
+            # tcpSocket: /v2/ answers 401 without a token.
+            tcpSocket: {port: http}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/zot/config.json, subPath: config.json, readOnly: true}
+            - {name: token-cert, mountPath: /etc/zot/token, readOnly: true}
+            - {name: state, mountPath: /var/lib/zot}
+      volumes:
+        - name: config
+          configMap: {name: zot-config}
+        - name: token-cert
+          secret: {secretName: zot-token-cert}
+        - name: state
+          emptyDir: {}

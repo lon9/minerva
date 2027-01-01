@@ -1,0 +1,45 @@
+# ADR-0081: Pods in tenant `env-*` Namespaces must run under the gVisor
+# RuntimeClass. Fail-closed: no runtimeClassName, or any other class, is denied.
+# Flagger's `<application-id>-primary` copies inherit the Pod template, so they
+# are covered too.
+#
+# Two exceptions. KVStore Pods (label paas.dev/workload-kind=kv, set by the Orchestrator) run
+# under the node's default runtime too: the Valkey image is platform-fixed and holds no tenant
+# code, and gVisor's network overhead hurts a latency-bound store (ADR-0154 Decision 13).
+#
+# Database Pods (label paas.dev/workload-kind=database, set by
+# the Orchestrator through the CNPG Cluster's inheritedMetadata) run under the
+# node's default runtime, because a CloudNativePG Cluster cannot set
+# runtimeClassName and the Pods carry no tenant code (ADR-0116 Decision 7).
+# Tenants cannot create Pods or choose labels in env-* Namespaces, so the label
+# is a platform assertion; PSS-restricted is still enforced on these Pods by
+# require-restricted-pod-security.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: require-gvisor-runtimeclass
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: tenant-environment-namespace
+      expression: "request.namespace.startsWith('env-')"
+    - name: not-a-database-or-kv-pod
+      expression: "!(has(object.metadata.labels) && 'paas.dev/workload-kind' in object.metadata.labels && object.metadata.labels['paas.dev/workload-kind'] in ['database', 'kv'])"
+  validations:
+    - expression: "has(object.spec.runtimeClassName) && object.spec.runtimeClassName == 'gvisor'"
+      message: "Pods in env-* namespaces must set runtimeClassName to gvisor (ADR-0081)"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: require-gvisor-runtimeclass
+spec:
+  policyName: require-gvisor-runtimeclass
+  validationActions: [Deny]

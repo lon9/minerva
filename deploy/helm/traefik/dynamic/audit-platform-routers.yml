@@ -1,0 +1,44 @@
+# Traefik dynamic configuration (file provider) for AuditPlatformAdminService
+# (audit-log-design.md 3.4節, ADR-0023): a deliberately *separate* file from
+# routers.yml so this Operator-only, CheckPermission-free surface never shares
+# routers.yml's public "web" entryPoint even by accident. Load this file only on
+# Traefik static config's internal-only entryPoint (e.g. "internal", bound to a
+# loopback/VPN-only interface) - never add "web" to entryPoints below, and
+# never merge this router into routers.yml
+# (audit_platform_routers_test.go's
+# TestRouters_PublicFilesNeverReferenceAuditPlatformAdminService guards the latter).
+#
+# AuditPlatformAdminService serves the platform-scope events of the internal
+# Project (logins, Operator management, internal service accounts) and takes no
+# project_id, so it has no tenant data to leak. It has no CheckPermission (AuthZ)
+# guard: the handler admits a caller only with the is_operator claim (ADR-0049),
+# which ForwardAuth verifies locally and forwards as
+# X-Minerva-Principal-Operator, and this entryPoint is unreachable from outside
+# the deployment's internal network/VPN. ForwardAuth (AuthN only) is required
+# below: it is the only thing that sets the X-Minerva-Principal-* headers the
+# handler reads, so without it every call fails closed with Unauthenticated.
+#
+# The backend is audit-admin's dedicated platform listener
+# (AUDIT_ADMIN_PLATFORM_HTTP_ADDR, :8088), not its main listener (:8086), which
+# does not serve this service at all. The Operator Console is meant to live
+# behind this same entryPoint and call this router directly.
+
+http:
+  routers:
+    audit-platform-api:
+      rule: "PathPrefix(`/paas.audit.v1.AuditPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: audit-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - same reasoning as platform-admin-routers.yml's
+    # backend: this router carries real HTTP/2 gRPC traffic (CLI/SDK callers,
+    # and the Operator Console's Connect calls), not just Connect-JSON.
+    audit-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://audit-admin.audit.svc.cluster.local:8088"

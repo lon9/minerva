@@ -1,0 +1,12 @@
+# Values for deploy/helm/seaweedfs when it is the only workload of a dedicated Storage cluster
+# (docs/design/storage-cluster-separation-design.md, decision D1: Traefik is the entrance).
+# Install:  helm install seaweedfs deploy/helm/seaweedfs -n storage -f seaweedfs-values.yaml \
+#             --set allowedOrigin=https://console.<domain>
+# The Secret named by s3SecretName (s3.json + iam.json) is created by the operator, as on the Platform.
+networkPolicy:
+  enabled: true
+  # The Platform namespaces do not exist here. Every client, including the Platform's own services
+  # and tenant Pods, arrives through Traefik, so only Traefik (and Prometheus) may reach S3.
+  platformClients: false
+  storageNamespace: storage
+  traefikNamespace: traefik

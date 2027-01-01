@@ -1,0 +1,10 @@
+{
+  "name": "iam_admin_list_permissions",
+  "description": "Lists every permission registered in the platform catalog as service and permission_key pairs, in one unpaginated response. It is not scoped to a Project and needs only an authenticated caller. Use it to choose the permission_keys for CreateCustomRole. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": false
+}

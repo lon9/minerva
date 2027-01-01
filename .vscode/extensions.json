@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "golang.go",
+    "biomejs.biome",
+    "editorconfig.editorconfig",
+    "bufbuild.vscode-buf"
+  ]
+}

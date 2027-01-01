@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package paas.application.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/application/v1;applicationv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/application/v1/application.proto";
+import "paas/application/v1/volume.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0085. A Job is the definition of a run that terminates (batch, migration, cron); the Job CRD
+// in each Environment's Namespace is the source of truth (ADR-0082). Execution itself is left to
+// K8s batch/v1 (CronJob/Job), and execution history is volatile (10 of each, 7 days for manual
+// runs). It is served by the same process as ApplicationService (application-admin); every RPC
+// takes project_id and environment_id, and authorization is decided by project_id.
+
+service JobService {
+  rpc CreateJob(CreateJobRequest) returns (Job) {
+    option (paas.mcp.v1.tool) = { description: "Creates a Job in the Environment identified by environment_id under project_id and returns it with its newly assigned job_id. name must be unique among the Jobs of the Environment (ALREADY_EXISTS otherwise). A Job runs the image of a succeeded Build to completion, either when RunJob is called, on a cron schedule, or both. Fails with NOT_FOUND if the Build does not exist, and with FAILED_PRECONDITION if the Build has not succeeded. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetJob(GetJobRequest) returns (Job) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Job identified by job_id in the given Environment, including when it last ran on its schedule. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Jobs in the given Environment, paginated via page_size/page_token. Set name to return only the Job with that name." };
+  }
+  rpc UpdateJob(UpdateJobRequest) returns (Job) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: settings.displayName, settings.buildId, settings.container, settings.configRef, settings.resources, settings.schedule, settings.concurrencyPolicy, settings.startingDeadlineSeconds, settings.activeDeadlineSeconds, settings.backoffLimit or labels (paths are lowerCamelCase). labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Job. An update without it is refused (INVALID_ARGUMENT); if the Job changed since that read it fails with ABORTED, so read it again and retry. Runs already started are not affected; a changed schedule or Build applies to later runs." };
+  }
+  rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "job_id", description: "Permanently deletes the Job identified by job_id together with its schedule and, through Kubernetes garbage collection, its run history. Runs in progress are stopped. This cannot be undone; the caller must re-confirm the job_id." };
+  }
+  rpc RunJob(RunJobRequest) returns (RunJobResponse) {
+    option (paas.mcp.v1.tool) = { description: "Starts one run of the Job now, independent of its schedule, and returns the run's name. The run is started asynchronously; use ListJobRuns to follow it. Fails with FAILED_PRECONDITION while the Job's Build has no image." };
+  }
+  rpc ListJobRuns(ListJobRunsRequest) returns (ListJobRunsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the recent runs of a Job, newest first: at most the last 10 scheduled runs per outcome and the manual runs of the last 7 days. History is not kept beyond that." };
+  }
+}
+
+// JobConcurrencyPolicy is what a scheduled Job does when its previous run is still going.
+enum JobConcurrencyPolicy {
+  JOB_CONCURRENCY_POLICY_UNSPECIFIED = 0;
+  JOB_CONCURRENCY_POLICY_FORBID = 1;
+  JOB_CONCURRENCY_POLICY_ALLOW = 2;
+}
+
+enum JobRunTrigger {
+  JOB_RUN_TRIGGER_UNSPECIFIED = 0;
+  JOB_RUN_TRIGGER_MANUAL = 1;
+  JOB_RUN_TRIGGER_SCHEDULE = 2;
+}
+
+message EnvVar {
+  string name = 1;
+  string value = 2;
+}
+
+message JobContainer {
+  repeated string command = 1 [(paas.mcp.v1.field) = { description: "Overrides the image entrypoint." }];
+  repeated string args = 2;
+  repeated EnvVar env = 3 [(paas.mcp.v1.field) = { description: "Literal, non-secret environment variables. Secrets must not be placed here; use config_ref." }];
+}
+
+// JobSettings are the mutable settings shared by CreateJob and UpdateJob.
+message JobSettings {
+  string display_name = 1 [(paas.mcp.v1.field) = { description: "Human-readable name, 1-128 characters." }];
+  string build_id = 2 [(paas.mcp.v1.field) = { description: "Id of the succeeded Build whose image the Job runs." }];
+  JobContainer container = 3;
+  string config_ref = 4 [(paas.mcp.v1.field) = { description: "Optional name of a ConfigRevision in the same Environment, expanded into the environment like a Release's." }];
+  ResourceRequirements resources = 5 [(paas.mcp.v1.field) = { description: "Per-run CPU/memory requests and limits; omit for the platform default." }];
+  string schedule = 6 [(paas.mcp.v1.field) = { description: "Optional five-field cron expression evaluated in UTC (e.g. \"0 3 * * *\"). Descriptors such as @hourly, a seconds field and time zone prefixes are not accepted. Empty means the Job only runs when RunJob is called." }];
+  JobConcurrencyPolicy concurrency_policy = 7 [(paas.mcp.v1.field) = { description: "FORBID (default when unspecified) skips a scheduled run while the previous one is going; ALLOW starts it anyway." }];
+  int32 starting_deadline_seconds = 8 [(paas.mcp.v1.field) = { description: "How late a scheduled run may still start, in seconds. Defaults to 60." }];
+  int32 active_deadline_seconds = 9 [(paas.mcp.v1.field) = { description: "Longest one run may take, in seconds, at most 21600 (6 hours). Defaults to 3600." }];
+  int32 backoff_limit = 10 [(paas.mcp.v1.field) = { description: "How many times a failed Pod is retried within one run, 0-6. Defaults to 0." }];
+  repeated VolumeMount volumes = 11 [(paas.mcp.v1.field) = { description: "Volumes mounted into each run (ADR-0176). A Job with a Volume cannot use concurrency_policy ALLOW. The call is refused while a Job whose runs could overlap, or an Application, already mounts the same Volume. Needs the volume mount permission." }];
+}
+
+message JobCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+message Job {
+  string job_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  JobSettings settings = 4;
+  repeated JobCondition conditions = 5;
+  google.protobuf.Timestamp last_schedule_time = 6;
+  google.protobuf.Timestamp last_success_time = 7;
+  google.protobuf.Timestamp create_time = 8;
+  // Name unique within the Environment (DNS-1035 label, up to 40 characters). It cannot be changed after creation (ADR-0130).
+  string name = 9 [(paas.api.v1.immutable) = true];
+  // Opaque version. When passed to UpdateJob, it fails with ABORTED if the resource changed since it was read. Required by UpdateJob (ADR-0130).
+  string etag = 10;
+  // Derived from conditions (ADR-0136).
+  paas.common.v1.ResourceStatus status = 11;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 12 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Job. `apply --prune` deletes only Jobs that carry its own manager value." }];
+}
+
+message JobRun {
+  string run_name = 1;
+  string job_id = 2;
+  JobRunTrigger trigger = 3;
+  // RUNNING reports IN_PROGRESS/Running, SUCCEEDED AVAILABLE/Succeeded, FAILED FAILED with
+  // the K8s Job condition reason (BackoffLimitExceeded, DeadlineExceeded, ...) (ADR-0136).
+  paas.common.v1.ResourceStatus status = 4;
+  google.protobuf.Timestamp start_time = 5;
+  google.protobuf.Timestamp completion_time = 6;
+  // Number of Pods that failed and were retried during the run.
+  int32 failed_pods = 7;
+}
+
+message CreateJobRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to create the Job in.", required: true }];
+  JobSettings settings = 3;
+  string name = 4 [(paas.mcp.v1.field) = { description: "Unique name of the Job in the Environment: a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. Cannot be changed later." }];
+  map<string, string> labels = 5 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Job.labels)." }];
+}
+
+message GetJobRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Job lives in.", required: true }];
+  string job_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Job to fetch." }];
+}
+
+message ListJobsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose Jobs to list.", required: true }];
+  int32 page_size = 3 [(paas.mcp.v1.field) = { description: "Maximum number of Jobs to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 4 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 5 [(paas.mcp.v1.field) = { description: "Return only the Job with this name; omit to list all." }];
+}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+  string next_page_token = 2;
+}
+
+message UpdateJobRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Job lives in.", required: true }];
+  string job_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Job to update." }];
+  Job resource = 4 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 5 [(paas.mcp.v1.field) = { description: "Paths of the fields to change, e.g. \"settings.schedule,settings.backoffLimit\" (lowerCamelCase). Fields not listed are kept. container is replaced as a whole when named; labels replaces the whole label set." }];
+}
+
+message DeleteJobRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Job lives in.", required: true }];
+  string job_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Job to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteJobResponse {}
+
+message RunJobRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Job lives in.", required: true }];
+  string job_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Job to run." }];
+  string request_id = 4 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id and job_id returns the run_name of the first call instead of starting another run. A run is remembered until it is cleaned up, 7 days after it finishes. Use a fresh value (for example a UUID) per intended run." }];
+}
+
+message RunJobResponse {
+  string run_name = 1 [(paas.mcp.v1.field) = { description: "Name of the run that was requested; it appears in ListJobRuns once it has started." }];
+}
+
+message ListJobRunsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Job lives in.", required: true }];
+  string job_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Job whose runs to list." }];
+}
+
+message ListJobRunsResponse {
+  repeated JobRun runs = 1;
+}

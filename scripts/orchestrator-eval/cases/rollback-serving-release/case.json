@@ -1,0 +1,9 @@
+{
+  "fix": "fbf9451de",
+  "test": [
+    "./services/orchestrator",
+    "./services/release",
+    "-run",
+    "TestApplicationReconciler|TestService_"
+  ]
+}

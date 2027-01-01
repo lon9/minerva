@@ -1,0 +1,23 @@
+{
+  "name": "project_delete_environment",
+  "description": "Permanently deletes the Environment identified by environment_id. This cannot be undone; the caller must re-confirm the environment_id. Does not delete the parent Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to permanently delete. Must be re-supplied as the confirmation value."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

@@ -1,0 +1,328 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: releases.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: Release
+    listKind: ReleaseList
+    plural: releases
+    singular: release
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: Release pins an Application to a Build's image plus how to run
+          and roll it out.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ReleaseSpec defines one deployable version of an Application. It is immutable
+              after creation.
+            properties:
+              applicationRef:
+                minLength: 1
+                type: string
+              buildRef:
+                minLength: 1
+                type: string
+              configRef:
+                description: ConfigRef optionally names a ConfigRevision in the same
+                  Namespace (ADR-0078).
+                type: string
+              container:
+                description: |-
+                  ContainerSpec is how the Release's container is started; it lives in the
+                  Release so a Rollback brings it back along with the image (ADR-0078).
+                properties:
+                  args:
+                    items:
+                      type: string
+                    type: array
+                  command:
+                    items:
+                      type: string
+                    type: array
+                  env:
+                    items:
+                      description: |-
+                        EnvVar is a literal, non-secret environment variable. Secrets go through
+                        ConfigRevision (ADR-0078), never here.
+                      properties:
+                        name:
+                          minLength: 1
+                          type: string
+                        value:
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                  livenessProbe:
+                    description: ProbeSpec is a readiness or liveness check (ADR-0078).
+                    properties:
+                      command:
+                        description: Command is run in the container (type=exec).
+                        items:
+                          type: string
+                        type: array
+                      failureThreshold:
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      initialDelaySeconds:
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      path:
+                        description: Path is the HTTP path probed on the container
+                          port (type=http).
+                        type: string
+                      periodSeconds:
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      type:
+                        description: ProbeType selects how a probe checks the container.
+                        enum:
+                        - HTTP
+                        - TCP
+                        - Exec
+                        type: string
+                    required:
+                    - type
+                    type: object
+                    x-kubernetes-validations:
+                    - message: path is required when type is HTTP
+                      rule: self.type != 'HTTP' || (has(self.path) && size(self.path)
+                        > 0)
+                    - message: command is required when type is Exec
+                      rule: self.type != 'Exec' || (has(self.command) && size(self.command)
+                        > 0)
+                  port:
+                    description: |-
+                      Port is the container port traffic is routed to. It is required for a web
+                      Application. A worker receives no traffic (ADR-0085) and may leave it unset,
+                      or declare one cluster-internal TCP port (ADR-0177) that gets a ClusterIP
+                      Service only. CreateRelease enforces that because it depends on the kind.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  readinessProbe:
+                    description: ProbeSpec is a readiness or liveness check (ADR-0078).
+                    properties:
+                      command:
+                        description: Command is run in the container (type=exec).
+                        items:
+                          type: string
+                        type: array
+                      failureThreshold:
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      initialDelaySeconds:
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      path:
+                        description: Path is the HTTP path probed on the container
+                          port (type=http).
+                        type: string
+                      periodSeconds:
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      type:
+                        description: ProbeType selects how a probe checks the container.
+                        enum:
+                        - HTTP
+                        - TCP
+                        - Exec
+                        type: string
+                    required:
+                    - type
+                    type: object
+                    x-kubernetes-validations:
+                    - message: path is required when type is HTTP
+                      rule: self.type != 'HTTP' || (has(self.path) && size(self.path)
+                        > 0)
+                    - message: command is required when type is Exec
+                      rule: self.type != 'Exec' || (has(self.command) && size(self.command)
+                        > 0)
+                type: object
+              rolloutStrategy:
+                description: RolloutStrategy is the Release's rollout policy.
+                properties:
+                  analysis:
+                    description: |-
+                      RolloutAnalysis selects a platform-defined MetricTemplate profile; tenants
+                      never supply PromQL (ADR-0071).
+                    properties:
+                      enabled:
+                        type: boolean
+                      profile:
+                        type: string
+                    required:
+                    - enabled
+                    type: object
+                  canarySteps:
+                    items:
+                      description: CanaryStep is one traffic-weight step of a canary
+                        rollout.
+                      properties:
+                        weight:
+                          format: int32
+                          maximum: 100
+                          minimum: 1
+                          type: integer
+                      required:
+                      - weight
+                      type: object
+                    maxItems: 20
+                    type: array
+                  type:
+                    description: |-
+                      RolloutType is how a new Release replaces the running one. BlueGreen is
+                      deliberately absent: Flagger's Traefik provider cannot analyse it (spike 5).
+                    enum:
+                    - RollingUpdate
+                    - Canary
+                    type: string
+                required:
+                - type
+                type: object
+                x-kubernetes-validations:
+                - message: canarySteps is required when type is Canary
+                  rule: self.type != 'Canary' || (has(self.canarySteps) && size(self.canarySteps)
+                    > 0)
+                - message: canarySteps is only allowed when type is Canary
+                  rule: self.type == 'Canary' || !has(self.canarySteps)
+            required:
+            - applicationRef
+            - buildRef
+            - container
+            - rolloutStrategy
+            type: object
+            x-kubernetes-validations:
+            - message: spec is immutable
+              rule: self == oldSelf
+          status:
+            description: ReleaseStatus is the observed state of a Release, written
+              by the Orchestrator.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              phase:
+                description: |-
+                  ReleasePhase is the coarse lifecycle state of a Release, mapped by the
+                  Orchestrator from the rollout's state (ADR-0071).
+                enum:
+                - Pending
+                - RollingOut
+                - Active
+                - Superseded
+                - Failed
+                type: string
+              progressingSince:
+                description: |-
+                  ProgressingSince is when the Release last entered RollingOut; a canary
+                  that has not moved since is eventually given up on.
+                format: date-time
+                type: string
+              rolloutStartedAt:
+                description: |-
+                  RolloutStartedAt is when the canary rollout of this Release started. A
+                  result the canary reached before it belongs to another Release. A resume
+                  keeps it.
+                format: date-time
+                type: string
+              trafficPercentage:
+                description: TrafficPercentage is the share of traffic on this Release
+                  (0-100).
+                format: int32
+                maximum: 100
+                minimum: 0
+                type: integer
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

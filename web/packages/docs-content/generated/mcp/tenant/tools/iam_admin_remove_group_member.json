@@ -1,0 +1,34 @@
+{
+  "name": "iam_admin_remove_group_member",
+  "description": "Removes a Principal from the Group identified by group_id. Does not delete the group itself, and does not touch any RoleBinding - a removed member loses access only insofar as it came from this group's own RoleBindings.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "group_id": {
+        "type": "string",
+        "description": "Id of the Group to remove the member from."
+      },
+      "member": {
+        "type": "object",
+        "properties": {
+          "principal_id": {
+            "type": "string"
+          },
+          "principal_type": {
+            "type": "string",
+            "enum": [
+              "PRINCIPAL_TYPE_UNSPECIFIED",
+              "PRINCIPAL_TYPE_USER",
+              "PRINCIPAL_TYPE_SERVICE_ACCOUNT",
+              "PRINCIPAL_TYPE_GROUP",
+              "PRINCIPAL_TYPE_PROJECT_AGENT"
+            ]
+          }
+        },
+        "description": "The user, service account, or group to remove from the group's membership."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

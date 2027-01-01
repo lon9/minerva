@@ -1,0 +1,97 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+# Only the Storage Service processes, zot, build-controller, Traefik and tenant Environment
+# Namespaces may reach the S3 endpoint; master/volume/filer are internal.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seaweedfs-internal
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+{{- if $np.platformClients }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.storageNamespace | quote }}}
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [storage-admin, storage-controller]
+      ports:
+        - {port: 8333}
+    # Tenant Pods talk to S3 directly with their STS session credentials
+    # (ADR-0066); the Environment's allow-egress-storage policy opens only the
+    # egress half. Only the Orchestrator creates Namespaces carrying the
+    # paas.dev/project-id label, so that label identifies a tenant Environment.
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - {key: paas.dev/project-id, operator: Exists}
+      ports:
+        - {port: 8333}
+    # zot reads and writes its blobs through the S3 gateway directly with the
+    # STS session credentials (ADR-0093). Without this it hangs at startup.
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.registryNamespace | quote }}}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: zot}
+      ports:
+        - {port: 8333}
+    # build-controller archives Build logs to sys-build-logs, and build-admin reads them back for
+    # GetBuildLogs, through the S3 gateway with STS session credentials (ADR-0092). The Build
+    # Service labels its Pods with the legacy `app` key. Without build-admin here, `builds logs`
+    # hangs until the client gives up (IMP-32).
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.buildNamespace | quote }}}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [build-controller, build-admin]}
+      ports:
+        - {port: 8333}
+    # The platform Postgres archives WAL and base backups to its own bucket with a static key
+    # (deploy/helm/postgres `backup`); the Barman Cloud plugin sidecar runs in the instance Pods.
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.postgresNamespace | quote }}}
+          podSelector:
+            matchLabels: {cnpg.io/cluster: {{ $np.postgresClusterName | quote }}}
+      ports:
+        - {port: 8333}
+{{- end }}
+    # Traefik's public S3 ingress (ADR-0101). Only the S3 port: the filer and
+    # master stay internal.
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.traefikNamespace | quote }}}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports:
+        - {port: 8333}
+{{- if $np.prometheusNamespace }}
+    # Prometheus scrapes the disk gauges of the volume servers and the replica counts of the masters.
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.prometheusNamespace | quote }}}
+      ports:
+        {{- range uniq (list (int $.Values.volume.metricsPort) (int $.Values.master.metricsPort)) }}
+        - {port: {{ . }}}
+        {{- end }}
+{{- end }}
+{{- if $np.s3ClientCIDRs }}
+    # Workload clusters' nodes (ADR-0097): Database WAL/backups and Build artifacts are written
+    # to this S3 from outside the cluster. Only the S3 port.
+    - from:
+        {{- range $np.s3ClientCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        - {port: 8333}
+{{- end }}
+{{- end }}

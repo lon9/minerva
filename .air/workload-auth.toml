@@ -1,0 +1,20 @@
+root = "."
+tmp_dir = "tmp/workload-auth"
+
+[build]
+  cmd = "mkdir -p tmp && flock tmp/air-build.lock go build -ldflags='-s -w' -o ./tmp/workload-auth/main ./cmd/workload-auth"
+  bin = "./tmp/workload-auth/main"
+  entrypoint = ["./tmp/workload-auth/main"]
+  include_ext = ["go"]
+  exclude_dir = ["tmp", "node_modules", "web", "dist", ".git", "docs", "e2e", "scripts", "deploy", "cli", "cli-operator", "config", "sdk"]
+  exclude_regex = ["_test.go"]
+  delay = 300
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "2s"
+
+[log]
+  time = false
+
+[misc]
+  clean_on_exit = true

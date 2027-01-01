@@ -1,0 +1,6 @@
+# Fluent Bit tails the env-* namespaces' container logs and forwards them to the
+# victorialogs release (same namespace, monitoring).
+image:
+  tag: 5.2.2
+victorialogs:
+  host: victorialogs.monitoring.svc

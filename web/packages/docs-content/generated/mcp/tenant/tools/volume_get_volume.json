@@ -1,0 +1,27 @@
+{
+  "name": "volume_get_volume",
+  "description": "Returns the Volume identified by volume_id in the given Environment. status.phase PENDING with reason WaitingForFirstConsumer means no Pod has used it yet and is not an error; FAILED means provisioning failed. used_by lists the Applications and Jobs that mount it.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Volume lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "volume_id": {
+        "type": "string",
+        "description": "Id of the Volume to fetch."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

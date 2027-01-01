@@ -1,0 +1,11 @@
+# Knative autoscaler settings (ADR-0108, ADR-0109). Functions are created at
+# scale zero and woken by the activator; the idle grace period is the
+# platform-wide 30s of ADR-0109, not a per-Function setting.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-autoscaler
+  namespace: knative-serving
+data:
+  allow-zero-initial-scale: "true"
+  scale-to-zero-grace-period: "30s"

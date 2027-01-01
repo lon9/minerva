@@ -1,0 +1,23 @@
+# Mutual TLS on the workload entryPoint (iam-authz, OTLP). Both Secrets are issued by cert-manager
+# (deploy/cluster/cert-manager/workload-mtls.yaml) and read by Traefik's Kubernetes CRD provider,
+# which watches them: a rotated server certificate or client CA is served within seconds and needs
+# no restart. They must not be mounted and named as files in dynamic/*.yml, because the file
+# provider does not re-read a path whose content changed.
+#
+# The server certificate is listed in the default TLSStore (templates/apps.yaml); the router refers
+# to these options as traefik-<name>@kubernetescrd, so the release Namespace must be traefik.
+{{- range $name := list "workload-iam-authz-mtls" "workload-otlp-mtls" }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  minVersion: VersionTLS13
+  clientAuth:
+    # Only the client CA: the server CA must never admit a client.
+    secretNames:
+      - {{ $.Values.workloadMTLS.clientCASecret }}
+    clientAuthType: RequireAndVerifyClientCert
+{{- end }}

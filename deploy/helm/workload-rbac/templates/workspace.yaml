@@ -1,0 +1,92 @@
+{{- if .Values.components.workspace }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for workspace-admin (ADR-0161, the Workspace Service RPCs).
+#
+# Cluster-scoped because Workspaces live in per-Environment Namespaces created on demand. It touches:
+#   - Workspace (paas.dev): create, read and delete, plus a cluster-wide list for the per-Project
+#     ceiling and for deleting a Project's workspaces.
+#   - Lease: name reservations (ADR-0130 decision 8).
+#   - pods/exec: the commands and files of a workspace. RBAC cannot pick Pods, so
+#     confine-workspace-exec limits it to ws- Pods in env-* Namespaces.
+# The Orchestrator makes the Pods; workspace-admin never creates or changes one.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workspace-admin
+  namespace: {{ .Values.workspaceNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: workspace-admin
+rules:
+  # pkg/envensure ensures the Environment CRD of the Environment a workspace is created in.
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, create]
+  - apiGroups: [paas.dev]
+    resources: [workspaces]
+    verbs: [get, list, create, delete]
+  # Read to check that a Volume a workspace shows exists and is ReadWriteMany (ADR-0176).
+  - apiGroups: [paas.dev]
+    resources: [volumes]
+    verbs: [get]
+  # Read to check that an Application a workspace may reach is Ready and declares the port
+  # (ADR-0174): the Application, then its active Release.
+  - apiGroups: [paas.dev]
+    resources: [applications, releases]
+    verbs: [get, list]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: workspace-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: workspace-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "workspace-admin" "namespace" .Values.workspaceNamespace) | nindent 2 }}
+---
+# ADR-0161: pods/exec does not select Pods, so admission does. A CONNECT request carries the
+# options and not the Pod, so the Namespace and the name are all there is to check; confine-workspace-pods
+# ties the ws- name to the labels that close the network.
+{{- $workspaceAdmin := include "workload-rbac.platformUser" (dict "root" . "name" "workspace-admin" "namespace" .Values.workspaceNamespace) }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: confine-workspace-exec
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CONNECT"]
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/proxy"]
+  matchConditions:
+    - name: workspace-admin
+      expression: "request.userInfo.username == '{{ $workspaceAdmin }}'"
+  validations:
+    - expression: "request.subResource == 'exec' && request.namespace.startsWith('env-') && request.name.startsWith('ws-')"
+      message: "workspace-admin may only exec into ws- Pods in env-* Namespaces (ADR-0161)"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: confine-workspace-exec
+spec:
+  policyName: confine-workspace-exec
+  validationActions: [Deny]
+{{- end }}

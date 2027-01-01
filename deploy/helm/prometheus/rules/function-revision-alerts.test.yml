@@ -1,0 +1,82 @@
+# promtool test rules deploy/helm/prometheus/rules/function-revision-alerts.test.yml
+rule_files:
+  - function-revision-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: the settled ratio of two Revisions per Function never fires
+    interval: 1m
+    input_series:
+      - series: 'paas_crd_objects{kind="Function"}'
+        values: '5x180'
+      - series: 'paas_crd_objects{kind="KnativeRevision"}'
+        values: '10x180'
+      - series: 'paas_crd_objects{kind="FunctionVersion"}'
+        values: '40x180'
+    alert_rule_test:
+      - eval_time: 170m
+        alertname: FunctionRevisionsLeaking
+        exp_alerts: []
+      - eval_time: 170m
+        alertname: FunctionVersionsLeaking
+        exp_alerts: []
+
+  - name: Revisions above three per Function fire after the grace period
+    interval: 1m
+    input_series:
+      - series: 'paas_crd_objects{kind="Function"}'
+        values: '2x180'
+      - series: 'paas_crd_objects{kind="KnativeRevision"}'
+        values: '4x10 7x170'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: FunctionRevisionsLeaking
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: FunctionRevisionsLeaking
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Knative Revisions are not being deleted"
+              description: "7 Revisions for 2 Functions (more than 3 per Function for 30 minutes). The FunctionReconciler keeps the newest two per Function; see the RUNBOOK section 'Leaked Revisions (Revision GC)'."
+
+  - name: a rollout that briefly holds three Revisions per Function does not fire
+    interval: 1m
+    input_series:
+      - series: 'paas_crd_objects{kind="Function"}'
+        values: '2x120'
+      - series: 'paas_crd_objects{kind="KnativeRevision"}'
+        values: '4x5 7x10 4x105'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: FunctionRevisionsLeaking
+        exp_alerts: []
+
+  - name: FunctionVersions above ten per Function fire after the grace period
+    interval: 1m
+    input_series:
+      - series: 'paas_crd_objects{kind="Function"}'
+        values: '3x180'
+      - series: 'paas_crd_objects{kind="FunctionVersion"}'
+        values: '31x180'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: FunctionVersionsLeaking
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "FunctionVersions are piling up"
+              description: "31 FunctionVersions for 3 Functions (more than 10 per Function for 30 minutes). Retention keeps ten plus the active and serving ones; see the RUNBOOK section 'Leaked Revisions (Revision GC)'."
+
+  - name: without Functions nothing is compared (Knative off, or none created)
+    interval: 1m
+    input_series:
+      - series: 'paas_crd_objects{kind="Application"}'
+        values: '9x180'
+    alert_rule_test:
+      - eval_time: 170m
+        alertname: FunctionRevisionsLeaking
+        exp_alerts: []

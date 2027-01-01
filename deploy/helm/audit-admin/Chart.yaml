@@ -1,0 +1,12 @@
+apiVersion: v2
+name: audit-admin
+description: >-
+  audit-admin (Audit Log Service query process, docs/design/audit-log-design.md 2章) for
+  the Platform cluster: the tenant AuditService, the internal-only
+  AuditPlatformAdminService and ServiceOperatorService, and the migrate Job that
+  applies Postgres and ClickHouse schema before any replica rolls. It reads
+  ClickHouse (events) and Postgres (retention policies, archive runs). The
+  archive and prune Jobs are separate credentials and are not rendered here.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

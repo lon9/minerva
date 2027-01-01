@@ -1,0 +1,10 @@
+apiVersion: v2
+name: iam-network-policies
+description: >-
+  K8s NetworkPolicies enforcing the closed-off, label-based access controls
+  described in docs/design/iam-service-design.md (2章・7章): the Hydra Admin API is
+  a privileged surface (accept login/consent request, client management)
+  that must be reachable only from IAM Admin's own Pods.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

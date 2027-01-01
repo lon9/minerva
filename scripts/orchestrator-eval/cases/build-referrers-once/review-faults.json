@@ -1,0 +1,24 @@
+[
+  {
+    "name": "failed-listing-deletes",
+    "what": "a listing of jobs that fails lets a referenced Build be deleted",
+    "edits": [
+      {
+        "file": "services/build/build_ttl.go",
+        "old": "return false, fmt.Errorf(\"list jobs: %w\", err)",
+        "new": "return names[b.Name], nil"
+      }
+    ]
+  },
+  {
+    "name": "kept-for-ever",
+    "what": "an entry never expires, so a Build once referenced is never deleted",
+    "edits": [
+      {
+        "file": "services/build/build_ttl.go",
+        "old": "return ok && time.Now().Before(e.expires) && e.names[name]",
+        "new": "return ok && e.names[name]"
+      }
+    ]
+  }
+]

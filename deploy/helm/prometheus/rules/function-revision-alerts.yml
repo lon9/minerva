@@ -1,0 +1,34 @@
+# Knative's config-gc never collects Revisions that have no Route, and none of ours has one, so the
+# FunctionReconciler deletes everything beyond the newest two per Function (spike S9). A leak costs
+# etcd and Knative controller memory and nothing else shows it, so these alerts watch the object
+# counts the Orchestrator exports as paas_crd_objects{kind} (cmd/orchestrator, crdmetrics).
+#
+# The counts only exist where Knative is on (PLATFORM_KNATIVE_ENABLED); elsewhere there is no
+# Function series and the comparisons are empty. max() collapses duplicate series from the
+# Orchestrator's replicas. A rollout briefly holds a third Revision per Function, hence the grace
+# period. The thresholds are those of docs/guides/RUNBOOK.md, "Leaked Revisions (Revision GC)".
+groups:
+  - name: paas-function-revisions
+    rules:
+      - alert: FunctionRevisionsLeaking
+        expr: max(paas_crd_objects{kind="KnativeRevision"}) > 3 * max(paas_crd_objects{kind="Function"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Knative Revisions are not being deleted"
+          description: >-
+            {{ $value }} Revisions for {{ with query "max(paas_crd_objects{kind=\"Function\"})" }}{{ . | first | value }}{{ end }}
+            Functions (more than 3 per Function for 30 minutes). The FunctionReconciler keeps the newest two per
+            Function; see the RUNBOOK section 'Leaked Revisions (Revision GC)'.
+      - alert: FunctionVersionsLeaking
+        expr: max(paas_crd_objects{kind="FunctionVersion"}) > 10 * max(paas_crd_objects{kind="Function"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FunctionVersions are piling up"
+          description: >-
+            {{ $value }} FunctionVersions for {{ with query "max(paas_crd_objects{kind=\"Function\"})" }}{{ . | first | value }}{{ end }}
+            Functions (more than 10 per Function for 30 minutes). Retention keeps ten plus the active and
+            serving ones; see the RUNBOOK section 'Leaked Revisions (Revision GC)'.

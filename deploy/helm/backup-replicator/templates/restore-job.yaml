@@ -1,0 +1,42 @@
+{{- $r := .Values.restore -}}
+{{- if $r.enabled }}
+# Copies the replica back into SeaweedFS after its data was lost (R-06). Not part of the release:
+# render this file alone and apply it by hand (docs/guides/runbook/incidents-and-recovery.md).
+{{- $_ := required "restore.writeCredentialsSecret is required" $r.writeCredentialsSecret }}
+{{- if not $r.paths }}{{ fail "restore.paths is required" }}{{ end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backup-replicator-restore
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: backup-replicator
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: backup-replicator
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: restore
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: [/bin/sh, -ec]
+          # --ignore-times: an object whose data is lost can still have its entry, with the same size
+          # and time, and rclone would take it for present.
+          args:
+            - |
+              export RCLONE_CONFIG_CRYPT_PASSWORD="$(rclone obscure "$ENCRYPTION_KEY")"
+              {{- range $r.paths }}
+              {{- $p := splitList "=" . }}
+              rclone copy "crypt:{{ $.Values.clusterName }}/{{ first $p }}" "src:{{ last $p }}" --ignore-times --stats 30s --stats-log-level NOTICE
+              echo "restored {{ . }}"
+              {{- end }}
+          env:
+            {{- include "backup-replicator.env" (dict "root" $ "sourceSecret" $r.writeCredentialsSecret "replicaSecret" ($r.readCredentialsSecret | default .Values.destination.credentialsSecret)) | nindent 12 }}
+          securityContext:
+            {{- include "backup-replicator.securityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+{{- end }}

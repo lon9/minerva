@@ -1,0 +1,103 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-ratelimit
+  namespace: {{ .Release.Namespace }}
+spec:
+  rateLimit:
+    average: {{ .Values.apps.rateLimit.average }}
+    period: {{ .Values.apps.rateLimit.period }}
+    burst: {{ .Values.apps.rateLimit.burst }}
+---
+# Caps each tenant host as a whole (noisy neighbor); see deploy/dev/traefik/apps/middlewares.yaml.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-ratelimit-host
+  namespace: {{ .Release.Namespace }}
+spec:
+  rateLimit:
+    average: {{ .Values.apps.hostRateLimit.average }}
+    period: {{ .Values.apps.hostRateLimit.period }}
+    burst: {{ .Values.apps.hostRateLimit.burst }}
+    sourceCriterion:
+      requestHost: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-body-limit
+  namespace: {{ .Release.Namespace }}
+spec:
+  buffering:
+    maxRequestBodyBytes: {{ .Values.apps.maxRequestBodyBytes }}
+    memRequestBodyBytes: {{ .Values.apps.memRequestBodyBytes }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-default
+  namespace: {{ .Release.Namespace }}
+spec:
+  chain:
+    middlewares:
+      - name: apps-ratelimit
+      - name: apps-ratelimit-host
+      - name: apps-body-limit
+---
+apiVersion: traefik.io/v1alpha1
+kind: TLSStore
+metadata:
+  name: default
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Name it only where its Secret exists: without it Traefik drops the whole store, the certificate
+  # below included, and serves its built-in self-signed one.
+  {{- with .Values.apps.defaultCertificateSecret }}
+  defaultCertificate:
+    secretName: {{ . }}
+  {{- end }}
+  # The workload entryPoint's certificate (see templates/workload-mtls.yaml), chosen by SNI. A missing
+  # Secret skips only this certificate; the default certificate above keeps being served.
+  certificates:
+    - secretName: {{ .Values.workloadMTLS.serverSecret }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: {{ .Release.Namespace }}
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+# Plain HTTP only exists to redirect to HTTPS, and as the path of the ACME
+# HTTP-01 challenge for custom domains (ADR-0105). The redirect therefore is
+# a router, not an entryPoint-level redirection (which runs before routing and
+# would bounce /.well-known/acme-challenge/ too). priority: 1 is below every
+# solver Ingress, whose priority is its rule length.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: http-to-https
+  namespace: {{ .Release.Namespace }}
+spec:
+  entryPoints:
+    - appshttp
+  routes:
+    - match: HostRegexp(`.+`)
+      kind: Rule
+      priority: 1
+      middlewares:
+        - name: redirect-https
+      services:
+        - kind: TraefikService
+          name: noop@internal
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: acme-solver
+spec:
+  controller: traefik.io/ingress-controller

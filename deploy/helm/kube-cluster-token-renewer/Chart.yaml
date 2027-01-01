@@ -1,0 +1,13 @@
+apiVersion: v2
+name: kube-cluster-token-renewer
+description: >-
+  Fallback for workload clusters whose apiserver cannot trust the Platform's
+  issuer (ADR-0097, option B). A CronJob asks each workload cluster for a
+  short-lived ServiceAccount token (TokenRequest) and writes it into the
+  Platform services' kube-clusters Secret as <cluster id>.token; the services'
+  kubeconfigs point tokenFile there and client-go re-reads it. Prefer the OIDC
+  trust (kubeClusters.tokenAudiencePrefix): this chart's issuer kubeconfig is itself a
+  long-lived credential.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

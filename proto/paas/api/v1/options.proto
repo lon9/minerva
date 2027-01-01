@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package paas.api.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/lon9/minerva/proto/paas/api/v1;apiv1";
+
+// ADR-0130 Decision 7. Fields that cannot be changed after creation are given
+// `[(paas.api.v1.immutable) = true]`.
+//
+// If the update_mask of an UpdateXxx includes an immutable field and the given value differs from
+// the current one, the server (pkg/fieldmask) rejects it with FAILED_PRECONDITION. The same
+// value is ignored. minerva plan reads the same information, and treats a diff that reaches an
+// immutable field as a "replacement" (delete and recreate).
+//
+// Apply it only to fields that are unconditionally immutable. Conditional or monotonic constraints
+// such as "can only increase" or "cannot change while enabled" stay in the service's validation.
+extend google.protobuf.FieldOptions {
+  bool immutable = 50103;
+  // Applied to write-only values (API keys, client secrets and so on). Place them in the request's
+  // `resource`; they can be updated with update_mask. The server never includes this value in any
+  // response (whether it is set is expressed by a separate field).
+  bool input_only = 50104;
+}

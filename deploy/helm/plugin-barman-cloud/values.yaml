@@ -1,0 +1,12 @@
+# Passed through to the upstream plugin-barman-cloud chart.
+plugin-barman-cloud:
+  replicaCount: 1
+  # The plugin streams WAL and base backups for every Cluster that names it, so
+  # memory scales with concurrent backups and archiving; re-measure at the
+  # target Database count (capacity plan, Phase 6).
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: paas-crds
+description: >-
+  The paas.dev CRDs (Environment/Application/Build/Release/ConfigRevision/Job/
+  Bucket/GitCredential). Install this release into every cluster that runs a
+  controller or serves these resources BEFORE the controller charts: a
+  controller that starts without its CRDs fails its informer sync. The CRDs
+  live in templates/ (not crds/) so that `helm upgrade` applies schema
+  changes; they carry helm.sh/resource-policy: keep so uninstalling the chart
+  never deletes the CRDs and, with them, every tenant object.
+  templates/ is generated from config/crd/bases by `make generate-crds`.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

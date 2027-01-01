@@ -1,0 +1,10 @@
+apiVersion: v2
+name: postgres
+description: >-
+  The platform Postgres: one CloudNativePG Cluster holding every control-plane
+  service's database (iam, project, audit, ...), each with its own owner role
+  (deploy/dev/compose/postgres-init in production form). Needs the CloudNativePG operator
+  (deploy/helm/cloudnative-pg) and its CRDs to be installed first.
+type: application
+version: 0.1.0
+appVersion: "18"

@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package paas.common.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/common/v1;commonv1";
+
+// ResourcePhase is the coarse state every resource reports (ADR-0136).
+// Finer distinctions (AwaitingPromotion, Superseded, Suspended, ...) go in
+// ResourceStatus.reason, never in new enum values.
+enum ResourcePhase {
+  RESOURCE_PHASE_UNSPECIFIED = 0;
+  // Preparing, running, or waiting (including for a person: see reason).
+  RESOURCE_PHASE_IN_PROGRESS = 1;
+  // Usable, or finished successfully.
+  RESOURCE_PHASE_AVAILABLE = 2;
+  RESOURCE_PHASE_FAILED = 3;
+  // Deliberately not running, retired, or nothing deployed yet (Suspended,
+  // Superseded, Skipped, NoActiveRelease, NoActiveVersion).
+  RESOURCE_PHASE_STOPPED = 4;
+  RESOURCE_PHASE_DELETING = 5;
+  RESOURCE_PHASE_DELETED = 6;
+}
+
+// ResourceStatus is the one contract clients read to decide whether a resource
+// is done, failed, or still moving. Settled phases are AVAILABLE, FAILED,
+// STOPPED and DELETED; IN_PROGRESS and DELETING are in flight.
+message ResourceStatus {
+  ResourcePhase phase = 1;
+  // Machine-readable PascalCase cause, e.g. ProgressDeadlineExceeded. Always
+  // set when phase is IN_PROGRESS, FAILED or STOPPED.
+  string reason = 2;
+  // Human-readable detail for the reason; may be empty.
+  string message = 3;
+}

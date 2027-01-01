@@ -1,0 +1,8 @@
+{{- range $name, $value := dict "clusterName" .Values.clusterName "source.endpointURL" (include "backup-replicator.s3Endpoint" (dict "value" .Values.source.endpointURL "root" .)) "source.credentialsSecret" .Values.source.credentialsSecret "source.buckets" .Values.source.buckets "destination.endpointURL" .Values.destination.endpointURL "destination.bucket" .Values.destination.bucket "destination.credentialsSecret" .Values.destination.credentialsSecret -}}
+{{- if not $value }}{{ fail (printf "%s is required" $name) }}{{ end -}}
+{{- end -}}
+{{- if .Values.auditArchives.enabled -}}
+{{- range $name, $value := dict "auditArchives.internalURL" .Values.auditArchives.internalURL "auditArchives.hydra.tokenURL" .Values.auditArchives.hydra.tokenURL "auditArchives.hydra.clientID" .Values.auditArchives.hydra.clientID "auditArchives.hydra.clientSecretRef.name" .Values.auditArchives.hydra.clientSecretRef.name "auditArchives.hydra.clientSecretRef.key" .Values.auditArchives.hydra.clientSecretRef.key -}}
+{{- if not $value }}{{ fail (printf "%s is required when auditArchives.enabled" $name) }}{{ end -}}
+{{- end -}}
+{{- end -}}

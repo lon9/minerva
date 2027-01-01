@@ -1,0 +1,154 @@
+# Image is built and pushed outside this chart (`make image-ai-admin`); nothing
+# has a default so a release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: every replica serves the API; there is no leader.
+replicas: 2
+
+# ai's own Postgres database (db/ai). The URL is read from an existing Secret,
+# never a value. The serving process never migrates (the migration Job does, ADR-0143).
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Master key ring "<key_id>=<ref>[,...]" that seals the stored provider API
+# keys (pkg/secretbox); the first entry is the active key. It is a reference
+# (env:NAME), not key material; the env var it names comes from secretEnv.
+secretEncryptionKeyRef: ""
+
+# Extra environment variables sourced from existing Secrets, for the env vars
+# secretEncryptionKeyRef names when it uses env:NAME (a file:/path ref needs none).
+# Each entry is {name, secretRef: {name, key}}.
+secretEnv: []
+
+# Required by the process at startup (cmd/ai-admin/config.go); there are no
+# defaults for the addresses.
+config:
+  # OrganizationPlatformAdminService: resolves a caller's Organization role
+  # (ORGANIZATION credentials are owner-only).
+  organizationPlatformAddr: ""
+  # ProjectPlatformAdminService: resolves a Project's Organization.
+  projectPlatformAdminAddr: ""
+  # Gateway host (host:port) the AI features call with the caller's own token:
+  # their tools and the manifest validation. Empty leaves AnalyzeFailure, Chat
+  # and DesignArchitecture Unimplemented.
+  gatewayURL: ""
+
+# ai-admin's own trusted ServiceAccount (Client Credentials Grant), registered
+# as the trusted system service `ai`. The secret is read from an existing
+# Secret, never a value.
+# Run results of the AI features are kept here (ADR-0159); required with
+# config.gatewayURL. username and passwordSecretName (key "password") name ai's
+# ACL user on a shared Valkey (ADR-0158); empty connects without authentication.
+valkey:
+  addr: ""
+  username: ""
+  passwordSecretName: ""
+
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Audit recording of credential changes and runs. Off unless writerAddr is set;
+# sourceService empty keeps the process default ("ai"), which audit-writer
+# compares exactly. internalProjectID scopes events that have no tenant
+# project; empty keeps the seeded internal Project.
+audit:
+  writerAddr: ""
+  sourceService: ""
+  internalProjectID: ""
+
+# Required: admits ingress to both listeners from the Traefik namespace only
+# (every caller comes through Traefik), and, with prometheusNamespace, the
+# metrics scrape on the tenant port from Prometheus. prometheusNamespace has no
+# effect without traefikNamespace. Egress is left open (IAM, Organization,
+# Project, Hydra, mcp-adapter, the LLM providers).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` serves AiService and AiOperatorService behind Traefik (which of the two
+# a request reaches is decided by the Traefik routers) and /metrics.
+# `serviceOperator` serves ServiceOperatorService (ADR-0029) and must never sit
+# behind the public entryPoint.
+service:
+  httpPort: 8125
+  serviceOperatorPort: 8126
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+# Runs `ai-admin migrate` as a pre-install/pre-upgrade hook (ADR-0143).
+# databaseUrlSecretRef gives the Job a DDL-capable, session-mode URL of its own
+# (golang-migrate takes a session advisory lock, so it must not use a
+# transaction-mode Pooler); empty falls back to the runtime database Secret.
+migrationJob:
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

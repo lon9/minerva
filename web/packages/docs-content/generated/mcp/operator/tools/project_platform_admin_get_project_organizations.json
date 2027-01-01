@@ -1,0 +1,17 @@
+{
+  "name": "project_platform_admin_get_project_organizations",
+  "description": "Resolves the owning Organization of each given Project id in one batch. Read-only. Returns a map of project_id to organization_id and omits ids whose owner is unknown. Deleted Projects still resolve so that usage before deletion can be billed. At most 500 ids per call.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

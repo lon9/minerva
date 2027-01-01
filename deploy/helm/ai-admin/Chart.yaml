@@ -1,0 +1,10 @@
+apiVersion: v2
+name: ai-admin
+description: >-
+  ai-admin (AI Service, ADR-0128) for the Platform cluster: the tenant AiService
+  (BYOK LLM credentials, AnalyzeFailure, Chat), the operator AiOperatorService
+  on the same listener, and the internal-only ServiceOperatorService. It owns
+  the `ai` Postgres database and applies its migrations itself at startup.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

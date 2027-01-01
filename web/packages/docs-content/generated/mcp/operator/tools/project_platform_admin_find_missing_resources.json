@@ -1,0 +1,23 @@
+{
+  "name": "project_platform_admin_find_missing_resources",
+  "description": "Batch existence check for Projects and Environments: returns the given project_ids and environment_ids that do not exist or whose Project is deleted. Read-only. Use it to confirm which owners of orphaned resources are really gone. Each list accepts at most 500 ids per call; split larger sets client-side.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "project_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

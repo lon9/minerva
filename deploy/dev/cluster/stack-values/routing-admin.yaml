@@ -1,0 +1,43 @@
+image:
+  repository: ghcr.io/minerva/routing-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+config:
+  projectPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  # The routing-admin migration Job (pre-install hook) migrates this database.
+  databaseURLSecretRef: {name: routing-database, key: url}
+  iamPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  projectAddr: traefik.traefik.svc.cluster.local:8000
+  # The platform's tenant zone (stack.sh APPS_DOMAIN); routing-probe.<it> is served by dev-dns.
+  appsBaseDomain: apps.localtest.me
+  # dev-dns (routing.sh) at a pinned ClusterIP: the real zone of a custom domain does not
+  # exist on Kind, so TXT / A answers come from a zone the dev scripts write.
+  dnsResolvers: ["10.96.0.53:53"]
+  # Kind has no ACME rate limits to protect and no CAA records to read; CAA is only warned about.
+  verifyInterval: 5s
+  syncInterval: 5s
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until bootstrap.sh creates the ServiceAccount.
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: routing-admin-hydra-client, key: secret}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+# Events go to audit-writer's ingest listener and notification-worker; sourceService must
+# equal the service_name bootstrap.sh registers (both bind it to the token claim).
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+  sourceService: routing
+notification:
+  workerAddr: notification-worker.notification.svc.cluster.local:9097
+  sourceService: routing
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

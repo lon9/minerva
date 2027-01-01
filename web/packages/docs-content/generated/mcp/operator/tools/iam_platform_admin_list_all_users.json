@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_list_all_users",
+  "description": "Lists every User in the platform regardless of Organization, with id and email, paginated via page_size/page_token. Use it to look up a user id, for example before GrantOperator. The tenant IAM tool ListUsers only returns members of the caller's own Organization. Returns personal data (email addresses), so call it only when the task needs them. Read-only. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

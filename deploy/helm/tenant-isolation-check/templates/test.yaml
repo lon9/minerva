@@ -1,0 +1,71 @@
+{{- $ns := required "tenantNamespace is required (an existing Environment Namespace)" .Values.tenantNamespace -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-isolation-check
+  namespace: {{ $ns }}
+  annotations:
+    helm.sh/hook: test
+    # Not hook-succeeded: --logs reads the finished Pod, the record of what passed.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  runtimeClassName: {{ .Values.runtimeClassName }}
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: check
+      image: {{ .Values.image }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+      command: ["sh", "-c"]
+      args:
+        - |
+          fail=0
+          probe() {
+            name=$1 host=$2 port=$3 expect=$4
+            if nc -z -w {{ .Values.probeTimeoutSeconds }} "$host" "$port" 2>/dev/null; then got=open; else got=closed; fi
+            if [ "$got" = "$expect" ]; then
+              echo "PASS $name ($host:$port $got)"
+            else
+              echo "FAIL $name ($host:$port is $got, want $expect)"; fail=1
+            fi
+          }
+          # http_probe sends a request with a chosen Host header and compares the
+          # response status. It tells a gateway that admits only some Hosts (the
+          # Function internal entryPoint, ADR-0111) from one that admits all,
+          # which a TCP probe cannot.
+          http_probe() {
+            name=$1 url=$2 host=$3 want=$4
+            got=$(wget -S -q -O /dev/null -T {{ .Values.probeTimeoutSeconds }} --header "Host: $host" "$url" 2>&1 | awk '/^ *HTTP\//{c=$2} END{print c}')
+            if [ "$got" = "$want" ]; then
+              echo "PASS $name ($host via $url status $got)"
+            else
+              echo "FAIL $name ($host via $url status ${got:-none}, want $want)"; fail=1
+            fi
+          }
+          if nslookup -timeout={{ .Values.probeTimeoutSeconds }} kubernetes.default.svc.cluster.local >/dev/null 2>&1; then
+            echo "PASS DNS"
+          else
+            echo "FAIL DNS lookup through kube-dns"; fail=1
+          fi
+          probe "cloud metadata" 169.254.169.254 80 closed
+          {{- range .Values.probes }}
+          {{- if not (has .expect (list "open" "closed")) }}
+          {{- fail (printf "probe %q: expect must be open or closed, got %q" .name .expect) }}
+          {{- end }}
+          probe {{ .name | quote }} {{ .host }} {{ .port }} {{ .expect }}
+          {{- end }}
+          {{- range .Values.httpProbes }}
+          {{- if not .expectStatus }}
+          {{- fail (printf "httpProbe %q: expectStatus is required" .name) }}
+          {{- end }}
+          http_probe {{ .name | quote }} {{ .url }} {{ .host }} {{ .expectStatus }}
+          {{- end }}
+          exit $fail

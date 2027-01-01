@@ -1,0 +1,57 @@
+# Traefik dynamic configuration (file provider) for the Git push webhook
+# receiver (ADR-0084, cmd/application-webhook). Guarded by webhook_ingress_test.go.
+#
+# Deliberately a separate file from routers.yml: every router there sits behind
+# minerva-forwardauth-chain (the IAM JWT check, ADR-0002), but GitHub/GitLab
+# cannot present a Minerva JWT. Authentication is therefore not Traefik's job
+# here: application-webhook verifies each request against the Application's own
+# webhook secret (X-Hub-Signature-256 / X-Gitlab-Token) and answers every
+# authentication failure with the same 401. Never add minerva-forwardauth-chain
+# to this router, and never merge it into routers.yml.
+#
+# /webhooks/github-app (ADR-0121) is the GitHub App's single webhook URL for every installation,
+# authenticated by the App's own webhook secret (X-Hub-Signature-256) the same way.
+#
+# Shares the console/API origin (ADR-0084), so there is no Host rule, and it is
+# on the "web" entryPoint only - never the tenant "apps" entryPoint (ADR-0080).
+#
+# The body cap below equals services/application/webhook.DefaultMaxBodyBytes (1 MiB). The
+# receiver enforces the same cap itself (413); this one stops oversized bodies
+# at the edge. If APPLICATION_WEBHOOK_MAX_BODY_BYTES is raised, raise it here.
+# Buffering only holds bodies up to that cap in memory, unlike the registry
+# ingress where it would hold whole image layers.
+
+http:
+  routers:
+    # Higher priority so the path can never fall through to the static
+    # catch-all in routers.yml.
+    application-webhook:
+      rule: "PathPrefix(`/webhooks/git/`) || Path(`/webhooks/github-app`)"
+      priority: 200
+      entryPoints:
+        - web
+      service: application-webhook
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-webhook-ratelimit
+        - minerva-webhook-bodylimit
+
+  middlewares:
+    # Per client IP (the Git host's egress address). Failed-signature probes
+    # share it; a busy monorepo's burst of pushes fits well inside.
+    minerva-webhook-ratelimit:
+      rateLimit:
+        # minerva:web-client-ip
+        average: 50
+        burst: 100
+
+    minerva-webhook-bodylimit:
+      buffering:
+        maxRequestBodyBytes: 1048576
+
+  services:
+    # application-webhook's HTTP listener (APPLICATION_WEBHOOK_HTTP_ADDR, :8108).
+    application-webhook:
+      loadBalancer:
+        servers:
+          - url: "http://application-webhook.paas-system.svc.cluster.local:8108"

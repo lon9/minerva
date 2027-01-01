@@ -1,0 +1,220 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: every request reads ClickHouse and Postgres, so more replicas only
+# add query capacity. The platform listener is served by the same Pods.
+replicas: 2
+
+# After a 10s preStop wait, audit-admin drains in-flight requests for config.shutdownTimeout (20s by
+# default), then flushes telemetry for 5s. The grace period must cover both, or
+# kubelet SIGKILLs the drain (cmd/audit-admin/main.go). Raise it before raising
+# config.shutdownTimeout.
+terminationGracePeriodSeconds: 60
+
+# Postgres metadata database (retention policies, archive runs, ClickHouse
+# migration state). The URL is read from an existing Secret, never a value. Read
+# by the Deployment and by the migrate Job.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# ClickHouse, split by credential (audit-log-design.md 4.4節). Only the runtime
+# user reaches the serving Deployment: it can SELECT audit.audit_events. The
+# migrate user holds DDL and is wired into the migrate Job alone. Both DSNs carry
+# passwords and are read from existing Secrets.
+#
+# The two DSNs differ in the database: the runtime DSN must name it (`/audit`),
+# but the migrate DSN must NOT. `audit-admin migrate` creates the `audit`
+# database itself, so a DSN that already names it fails with `Database audit
+# does not exist` before the migration can run.
+clickhouse:
+  runtimeDsnSecretRef:
+    name: ""
+    key: ""
+  migrateDsnSecretRef:
+    name: ""
+    key: ""
+
+# Process settings (cmd/audit-admin/config.go). Empty keeps the process default.
+config:
+  # The platform-scope Project. Must equal audit-writer's config.internalProjectID.
+  internalProjectID: ""
+  shutdownTimeout: ""
+  databaseMaxConns: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Audit recording of retention policy changes (ADR-0050). Off unless writerAddr is
+# set. audit-admin sends as the audit-log-service ServiceAccount, so hydra below
+# becomes required. sourceService must equal the service_name the Operator
+# registered that ServiceAccount under, exactly; empty keeps the process default
+# ("audit").
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# Archive bucket verification (audit-log-design.md 4.5節). storageAddr turns it on,
+# and then iamPlatformAdminAddr and hydra are required. Without it, enabling
+# archive is refused.
+#
+# publicKeys is the PEM bundle of archive manifest verification keys served by
+# GetArchiveSigningKeys. It is public, so it comes from a ConfigMap, and the
+# file is mounted read-only. Set both fields or neither. The Ed25519 signing key
+# is not here: it is mounted into the archive Job alone.
+archive:
+  storageAddr: ""
+  iamPlatformAdminAddr: ""
+  publicKeys:
+    configMapName: ""
+    key: ""
+
+# audit-admin's own trusted ServiceAccount (Client Credentials Grant). Required
+# only when audit.writerAddr or archive.storageAddr is set. The secret is read
+# from an existing Secret, never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# Required: admits ingress to both listeners from the Traefik namespace only. The
+# platform listener's guard trusts only the claims ForwardAuth sets (is_operator),
+# and it must never sit behind the public entryPoint, so it is reachable through
+# the internal entryPoint alone. With prometheusNamespace, the metrics scrape on
+# the tenant port is admitted from Prometheus. prometheusNamespace has no effect
+# without traefikNamespace. Egress is left open (IAM, Hydra, Storage, ClickHouse,
+# Postgres).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` is the tenant-facing listener behind Traefik (it also serves /metrics,
+# scraped by deploy/helm/prometheus). `platform` serves AuditPlatformAdminService
+# and ServiceOperatorService and must never sit behind the public entryPoint.
+service:
+  httpPort: 80
+  platformPort: 8088
+
+# Container ports the process binds. The Service maps onto these; its http
+# port is 80 because deploy/helm/traefik/dynamic/routers.yml dials the bare host.
+listen:
+  httpPort: 8086
+  platformPort: 8088
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+migrationJob:
+  # Postgres URL for the Job alone, when the serving role has no DDL privilege
+  # (it needs none: serving never migrates). Empty falls back to
+  # database.urlSecretRef.
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres and
+  # ClickHouse still starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Archive export CronJob (`audit-admin archive`, audit-log-design.md 4.5節). Off
+# by default. It reuses archive.storageAddr / archive.iamPlatformAdminAddr and
+# hydra above (all required once enabled) plus the Ed25519 manifest signing key,
+# read from an existing Secret and mounted into this Job alone. The matching
+# public key goes to archive.publicKeys. Empty s3Endpoint / margin keep the
+# process defaults.
+archiveJob:
+  enabled: false
+  schedule: "0 * * * *"
+  signingKeySecretRef:
+    name: ""
+    key: ""
+  # Empty falls back to global.storage.internalS3Endpoint; a value set here wins over it.
+  s3Endpoint: ""
+  margin: ""
+  backoffLimit: 2
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+# Expired-partition prune CronJob (`audit-admin prune`, 4.3節). Off by default.
+# The pruning ClickHouse user can drop partitions and delete rows, so its DSN
+# goes to this Job alone, from an existing Secret.
+pruneJob:
+  enabled: false
+  schedule: "30 3 * * *"
+  clickhousePruneDsnSecretRef:
+    name: ""
+    key: ""
+  backoffLimit: 2
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""

@@ -1,0 +1,25 @@
+# The cell's name is what Bucket.status.cell stores and never changes once a Bucket has it.
+name: default
+
+# The in-platform S3 endpoint storage-controller manages buckets through. Empty falls back to
+# global.storage.internalS3Endpoint; a value set here wins over it.
+s3Endpoint: ""
+# The endpoint storage-admin calls AssumeRole on. Empty follows s3Endpoint (SeaweedFS serves S3
+# and STS on one entrance).
+stsEndpoint: ""
+# What tenants receive as s3_endpoint: an http(s) origin without a path. Must match the Traefik
+# S3 ingress host.
+publicS3Endpoint: ""
+
+# Active takes new Buckets; ReadOnly and Draining keep the existing ones only.
+state: Active
+# Assignment ratio: the cell with the lowest assigned-Buckets / weight wins. At least 1.
+weight: 1
+
+# The Secret holding this cell's keys, made by the operator (never a value here). Keys:
+#   s3-access-key, s3-secret-key             storage-controller (bucket management)
+#   sts-access-key, sts-secret-key, sts-role-arn   storage-admin (AssumeRole, system buckets)
+# The reader's RBAC (workload-rbac's storageCellSecrets) must name the same Secret.
+credentialsSecretRef:
+  name: ""
+  namespace: ""

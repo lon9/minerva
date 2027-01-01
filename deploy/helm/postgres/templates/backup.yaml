@@ -1,0 +1,54 @@
+{{- if .Values.backup.enabled }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ .Values.clusterName }}-backups
+  namespace: {{ .Release.Namespace }}
+spec:
+  retentionPolicy: {{ .Values.backup.retentionPolicy | quote }}
+  configuration:
+    destinationPath: {{ printf "s3://%s/%s" .Values.backup.bucket .Values.clusterName | quote }}
+    endpointURL: {{ include "postgres.s3Endpoint" (dict "value" .Values.backup.endpointURL "root" .) | quote }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ .Values.backup.credentialsSecret }}
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: {{ .Values.backup.credentialsSecret }}
+        key: ACCESS_SECRET_KEY
+      {{- if .Values.backup.region }}
+      region:
+        name: {{ .Values.clusterName }}-backup-region
+        key: region
+      {{- end }}
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+{{- with .Values.backup.region }}
+---
+# Not a secret: the ObjectStore reads the region from a Secret only.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $.Values.clusterName }}-backup-region
+  namespace: {{ $.Release.Namespace }}
+stringData:
+  region: {{ . | quote }}
+{{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ .Values.clusterName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  cluster:
+    name: {{ .Values.clusterName }}
+  immediate: true
+  backupOwnerReference: self
+{{- end }}

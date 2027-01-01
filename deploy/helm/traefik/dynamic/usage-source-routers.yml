@@ -1,0 +1,102 @@
+# Traefik dynamic configuration (file provider) for Metering Service's reads of
+# UsageSourceService (ADR-0123): the production counterpart of
+# local/usage-source-routers.yml, one Host per source because every source serves
+# the same procedure paths. Load this file only on the internal-only entryPoint,
+# never "web" (usage_source_routers_test.go keeps every public router from
+# reaching these paths): the sources let only the trusted system service
+# "metering" in, decided from the X-Minerva-Principal-* headers ForwardAuth
+# stamps, so metering-admin must dial this entryPoint with the source's Host
+# (metering-admin's `sources.<source>`) rather than a source's raw listener.
+#
+# Each backend is the source's internal listener: the one it shares with
+# ServiceOperatorService (service-operator-routers.yml), except
+# storage-controller, whose listener (:8122) is its own.
+
+http:
+  routers:
+    usage-source-workloadobs:
+      rule: "Host(`workloadobs-usage.traefik.svc.cluster.local`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-workloadobs
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-build:
+      rule: "Host(`build-usage.traefik.svc.cluster.local`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-build
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-registry:
+      rule: "Host(`registry-usage.traefik.svc.cluster.local`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-registry
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-storage:
+      rule: "Host(`storage-usage.traefik.svc.cluster.local`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-storage
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-database:
+      rule: "Host(`database-usage.traefik.svc.cluster.local`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-database
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-application:
+      rule: "Host(`application-usage.traefik.svc.cluster.local`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-application
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # workloadobs-admin's ServiceOperatorService listener.
+    usage-source-workloadobs:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://workloadobs-admin.workloadobs.svc.cluster.local:8110"
+    # build-admin's ServiceOperatorService listener.
+    usage-source-build:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://build-admin.build.svc.cluster.local:8098"
+    # registry-admin's ServiceOperatorService listener.
+    usage-source-registry:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://registry-admin.registry.svc.cluster.local:8104"
+    # storage-controller's own UsageSourceService listener (STORAGE_CONTROLLER_USAGE_HTTP_ADDR).
+    usage-source-storage:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://storage-controller.storage.svc.cluster.local:8122"
+    # database-admin's ServiceOperatorService listener.
+    usage-source-database:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://database-admin.database.svc.cluster.local:8120"
+    # application-admin's ServiceOperatorService listener.
+    usage-source-application:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://application-admin.application.svc.cluster.local:8096"

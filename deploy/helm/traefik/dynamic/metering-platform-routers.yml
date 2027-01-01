@@ -1,0 +1,24 @@
+# MeteringPlatformAdminService (docs/design/metering-service-design.md 6.2), the Operator-only surface of
+# metering-admin. Internal entryPoint only, behind ForwardAuth: the handler admits an Operator
+# (is_operator claim) and nobody else, trusted system services included (ADR-0022/0023). It shares
+# metering-admin's ServiceOperatorService listener (:8124), which the public "web" entryPoint
+# never reaches. The tenant MeteringService has its own router in routers.yml.
+
+http:
+  routers:
+    metering-platform-api:
+      rule: "PathPrefix(`/paas.metering.v1.MeteringPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: metering-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - this router carries real HTTP/2 gRPC traffic
+    # (CLI/SDK callers), not just Connect-JSON.
+    metering-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://metering-admin.metering.svc.cluster.local:8124"

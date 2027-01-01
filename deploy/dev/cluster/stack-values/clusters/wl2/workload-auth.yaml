@@ -1,0 +1,5 @@
+# wl2 has no Hydra Service: read the JWKS from the Platform's Hydra (platform-expose.yaml NodePort).
+# The issuer stays the one Hydra mints into the token; only the fetch address changes.
+# Authorization checks go through the cluster's own iam-nodeagent socket (the chart default).
+config:
+  jwksURL: http://minerva-dev-control-plane:30444/.well-known/jwks.json

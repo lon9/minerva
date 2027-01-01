@@ -1,0 +1,48 @@
+# Traefik static configuration for local dev. Previously passed entirely as
+# Procfile CLI flags (--providers.file.directory, --entrypoints.*.address),
+# but tracing/metrics are also static configuration (docs/design/observability-design.md,
+# 7章) and Traefik v3.1.7 ignores CLI flags once --configfile is set (verified
+# empirically), so everything that used to be a flag now lives here instead.
+#
+# This file sits inside the directory providers.file.directory scans below;
+# Traefik's file provider (dynamic config) parses it too but ignores its
+# unrecognized top-level keys (tracing/metrics/entryPoints/providers aren't
+# http/tcp/udp/tls), so it's harmless - verified empirically with no warnings
+# or errors logged.
+entryPoints:
+  web:
+    address: ":8000"
+  internal:
+    address: ":8001"
+  # Platform entryPoint for workload-cluster controllers (ADR-0097); only
+  # workload-platform-routers.yml binds to it.
+  workload:
+    address: ":8002"
+  # Prometheus scrape endpoint only; no routers are bound to it.
+  metrics:
+    address: ":9100"
+
+providers:
+  file:
+    directory: deploy/dev/traefik/local
+    watch: true
+
+# Sends both to the local OTel Collector (docker-compose's "observability"
+# profile, Phase 7) over plaintext OTLP/gRPC, matching every other service's
+# local OTEL_EXPORTER_OTLP_ENDPOINT.
+tracing:
+  otlp:
+    grpc:
+      endpoint: "127.0.0.1:4317"
+      insecure: true
+
+# Also exposed in Prometheus form with per-service labels: Flagger's built-in
+# Traefik queries (ADR-0071) read these, OTLP alone does not feed them.
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addServicesLabels: true
+  otlp:
+    grpc:
+      endpoint: "127.0.0.1:4317"
+      insecure: true

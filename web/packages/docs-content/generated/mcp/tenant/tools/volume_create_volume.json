@@ -1,0 +1,53 @@
+{
+  "name": "volume_create_volume",
+  "description": "Creates a persistent Volume in the Environment identified by environment_id under project_id and returns it with its newly assigned volume_id. name must be unique among the Volumes of the Environment (ALREADY_EXISTS otherwise). By default (access_mode READ_WRITE_ONCE) a Volume is a single-writer disk: it can be mounted by one Application (which then runs exactly one replica and cannot use canary or blue/green rollouts) or by Jobs that never overlap. With access_mode READ_WRITE_MANY it is a shared filesystem that several Workspaces and one Application (which may then run several replicas, if it mounts no READ_WRITE_ONCE Volume) can use at the same time; this needs the platform to have RWX enabled (FAILED_PRECONDITION otherwise, and it cannot be changed later). Changes are visible to the other mounts within tens of milliseconds, but file locks (flock, fcntl) do NOT work across Workspaces or replicas, so do not rely on them (use atomic rename or one writer per file); never use a shared Volume to run a database. It survives stopping the Application and is deleted only by DeleteVolume or when the Environment is deleted; there is NO backup, so do not keep the only copy of important data on it, and do not use it to run a database (use DatabaseService). size_gb is at most 10 per Volume and 50 per Environment. The Volume shows status PENDING until a Pod first uses it; that is normal. Fails with UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "access_mode": {
+        "type": "string",
+        "description": "READ_WRITE_ONCE (default): one Application or non-overlapping Jobs. READ_WRITE_MANY: shared by several Workspaces and one Application; file locks do not work across Workspaces, and it fails with FAILED_PRECONDITION when the platform has not enabled RWX. Cannot be changed later.",
+        "enum": [
+          "VOLUME_ACCESS_MODE_UNSPECIFIED",
+          "VOLUME_ACCESS_MODE_READ_WRITE_ONCE",
+          "VOLUME_ACCESS_MODE_READ_WRITE_MANY"
+        ]
+      },
+      "deletion_protection": {
+        "type": "boolean",
+        "description": "Defaults to true: DeleteVolume is refused until it is turned off with UpdateVolume."
+      },
+      "display_name": {
+        "type": "string",
+        "description": "Human-readable name, 1-128 characters; defaults to name."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to create the Volume in."
+      },
+      "name": {
+        "type": "string",
+        "description": "Unique name of the Volume in the Environment: a DNS-1035 label (lowercase letters, digits, hyphens; starts with a letter) of at most 40 characters. Cannot be changed later."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "size_gb": {
+        "type": "integer",
+        "description": "Capacity in GiB, 1-10."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Optional: id of an open Task of this Project that will own the Volume. The Volume and its data are permanently deleted when the Task expires or is closed, unless deletion_protection is on (then the Task stays open and reports why). Needs the permission to delete Volumes too. Ownership cannot be changed later."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "size_gb"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

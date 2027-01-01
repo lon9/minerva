@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fast pre-commit check: staged Go files must be gofmt-clean. Deliberately nothing heavier than
+# gofmt (no build, no lint): `make lint-changed` / `make lint-web` and CI cover the rest.
+# Enable with `make hooks`; skip once with `git commit --no-verify`.
+set -euo pipefail
+
+mapfile -t files < <(git diff --cached --name-only --diff-filter=ACM -- '*.go' | grep -v '\.pb\.go$' || true)
+[ "${#files[@]}" -gt 0 ] || exit 0
+
+# Check the staged content, not the working tree, so a partially staged file is judged as committed.
+bad=()
+for f in "${files[@]}"; do
+  if [ -n "$(git show ":$f" | gofmt -l 2>/dev/null)" ]; then
+    bad+=("$f")
+  fi
+done
+
+if [ "${#bad[@]}" -gt 0 ]; then
+  echo "pre-commit: these staged Go files are not gofmt-formatted:" >&2
+  printf '  %s\n' "${bad[@]}" >&2
+  echo "Fix with: gofmt -w ${bad[*]}  (then git add them again)" >&2
+  exit 1
+fi

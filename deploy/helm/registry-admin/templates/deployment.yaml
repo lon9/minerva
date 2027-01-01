@@ -1,0 +1,180 @@
+{{- $t := .Values.token -}}
+{{- $h := .Values.hydra -}}
+{{- $j := .Values.jwt -}}
+{{- $k := .Values.signingKeySecretRef -}}
+{{- $a := .Values.audit -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $hydraNeeded := or $a.writerAddr .Values.storage.platformAdminAddr .Values.iam.platformAdminAddr .Values.application.platformAddr -}}
+{{- $signingKeyPath := printf "/etc/registry-admin/signing/%s" $k.key -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "zot.url" .Values.zot.url "token.service" $t.service "token.realm" $t.realm "signingKeySecretRef.name" $k.name "signingKeySecretRef.key" $k.key "hydra.publicURL" $h.publicURL "jwt.jwksURL" $j.jwksURL "jwt.issuer" $j.issuer "jwt.audience" $j.audience -}}
+{{- include "registry-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $hydraNeeded -}}
+{{- range $name, $value := dict "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "registry-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: registry-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: registry-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.operatorPort }}"
+      labels:
+        app: registry-admin
+        app.kubernetes.io/name: registry-admin
+    spec:
+      serviceAccountName: registry-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: registry-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: registry-admin
+        {{- end }}
+      {{- end }}
+      # No Kubernetes API calls, so the token would only be an extra credential.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: registry-admin
+          image: "{{ include "registry-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "registry-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: token
+              containerPort: {{ .Values.service.tokenPort }}
+            - name: api
+              containerPort: {{ .Values.service.apiPort }}
+            - name: operator
+              containerPort: {{ .Values.service.operatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: token
+          livenessProbe:
+            tcpSocket:
+              port: token
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: REGISTRY_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.tokenPort) | quote }}
+            - name: REGISTRY_ADMIN_API_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.apiPort) | quote }}
+            - name: REGISTRY_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.operatorPort) | quote }}
+            - name: REGISTRY_ADMIN_ZOT_URL
+              value: {{ .Values.zot.url | quote }}
+            - name: REGISTRY_ADMIN_TOKEN_SERVICE
+              value: {{ $t.service | quote }}
+            - name: REGISTRY_ADMIN_TOKEN_REALM
+              value: {{ $t.realm | quote }}
+            {{- if $t.issuer }}
+            - name: REGISTRY_ADMIN_TOKEN_ISSUER
+              value: {{ $t.issuer | quote }}
+            {{- end }}
+            {{- if $t.ttl }}
+            - name: REGISTRY_ADMIN_TOKEN_TTL
+              value: {{ $t.ttl | quote }}
+            {{- end }}
+            - name: REGISTRY_ADMIN_SIGNING_KEY_PATH
+              value: {{ $signingKeyPath | quote }}
+            - name: REGISTRY_ADMIN_HYDRA_PUBLIC_URL
+              value: {{ $h.publicURL | quote }}
+            - name: REGISTRY_ADMIN_JWKS_URL
+              value: {{ $j.jwksURL | quote }}
+            - name: REGISTRY_ADMIN_JWT_ISSUER
+              value: {{ $j.issuer | quote }}
+            - name: REGISTRY_ADMIN_JWT_AUDIENCE
+              value: {{ $j.audience | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: REGISTRY_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $hydraNeeded }}
+            - name: REGISTRY_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: REGISTRY_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: REGISTRY_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: REGISTRY_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: REGISTRY_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.storage.platformAdminAddr }}
+            - name: REGISTRY_ADMIN_STORAGE_PLATFORM_ADMIN_ADDR
+              value: {{ .Values.storage.platformAdminAddr | quote }}
+            {{- end }}
+            {{- if .Values.application.platformAddr }}
+            - name: REGISTRY_ADMIN_APPLICATION_PLATFORM_ADDR
+              value: {{ .Values.application.platformAddr | quote }}
+            {{- end }}
+            {{- if .Values.iam.platformAdminAddr }}
+            - name: REGISTRY_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ .Values.iam.platformAdminAddr | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            - name: signing-key
+              mountPath: /etc/registry-admin/signing
+              readOnly: true
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        - name: signing-key
+          # No defaultMode: a restrictive mode would be unreadable to the non-root
+          # process without an fsGroup, which the chart does not assume.
+          secret:
+            secretName: {{ $k.name | quote }}

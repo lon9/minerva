@@ -1,0 +1,67 @@
+# Traefik dynamic configuration (file provider) for the Container Registry's
+# public ingress (docs/design/container-registry-design.md, "registry.<domain>の
+# Traefik IngressRoute", ADR-0073). Guarded by registry_ingress_test.go.
+#
+# Deliberately a separate file from routers.yml: every router there sits behind
+# minerva-forwardauth-chain (the IAM JWT check, ADR-0002), but docker/containerd
+# run the registry token flow themselves (401 + WWW-Authenticate -> realm ->
+# bearer token) and cannot present a Minerva JWT to the registry host.
+# Authentication is therefore not Traefik's job here:
+#   - /token  -> registry-admin's token endpoint, which verifies the Basic
+#                ServiceAccount / access-token credentials itself and checks
+#                CheckPermission per scope before signing a short-lived bearer.
+#   - /v2/... -> zot, which verifies that bearer (and rejects anonymous access).
+# Never add minerva-forwardauth-chain to these routers, and never merge them
+# into routers.yml.
+#
+# The Host and the zot realm (deploy/helm/zot `realm`/`service`,
+# REGISTRY_ADMIN_TOKEN_REALM) must be replaced together per environment.
+#
+# Not verified against a real cluster yet: large blob upload behaviour. Traefik
+# has no default request-body limit and no buffering middleware is attached
+# (it would hold whole layers in memory); entryPoint respondingTimeouts live in
+# the static config and must be raised there if long pushes are cut off.
+
+http:
+  routers:
+    # Higher priority so /token never falls through to the zot catch-all.
+    registry-token:
+      rule: "Host(`registry.minerva.example`) && Path(`/token`)"
+      priority: 200
+      entryPoints:
+        - web
+      service: registry-token
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-registry-ratelimit
+
+    registry-zot:
+      rule: "Host(`registry.minerva.example`)"
+      entryPoints:
+        - web
+      service: registry-zot
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-registry-ratelimit
+
+  middlewares:
+    # Per client IP. Guards /token against credential brute-force; the zot
+    # route shares it, sized for a docker pull's burst of manifest/blob requests.
+    minerva-registry-ratelimit:
+      rateLimit:
+        # minerva:web-client-ip
+        average: 100
+        burst: 200
+
+  services:
+    # registry-admin's public token listener (REGISTRY_ADMIN_HTTP_ADDR, :8103)
+    # - never :8104 (internal ServiceOperator) or :8105 (RegistryService).
+    registry-token:
+      loadBalancer:
+        servers:
+          - url: "http://registry-admin.registry.svc.cluster.local:8103"
+
+    registry-zot:
+      loadBalancer:
+        servers:
+          - url: "http://zot.registry.svc.cluster.local:5000"

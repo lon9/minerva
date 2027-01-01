@@ -1,0 +1,182 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+# Above 1, the controller elects a leader through a Lease in the release namespace
+# (workload-rbac grants it); spread replicas with the cluster's own scheduling policy.
+replicas: 1
+
+image:
+  repository: ""
+  tag: ""
+
+# Every config value below except flaggerEnabled and releaseRetentionCount is
+# required, mirroring the Orchestrator's own startup validation
+# (services/orchestrator/config.go): a wrong network setting silently blocks or
+# over-opens tenant traffic (ADR-0081), so the chart fails at render time
+# instead of guessing.
+config:
+  traefikNamespace: ""
+  # Pod/Service/node ranges that tenant egress must not reach.
+  egressDenyCIDRs: []
+  # Public addresses tenant egress reaches on the listed TCP ports only, e.g. a node that serves
+  # the public gateway next to a kube-apiserver:
+  #   - {cidr: 203.0.113.10/32, ports: [80, 443]}
+  # They must not overlap a deny range or each other. Optional.
+  egressPortLimits: []
+  storageNamespace: ""
+  # Labels of the SeaweedFS S3 Pods tenant egress may reach (ADR-0066).
+  storagePodLabels: {}
+  storagePort: null
+  # Addresses of a Storage cluster that runs apart from this one. Each gets an ipBlock on every
+  # Environment's allow-egress-storage (S3 port only). Needed only when an address lies inside
+  # egressDenyCIDRs (e.g. kind's Docker network 172.18.0.0/16 inside 172.16.0.0/12); a public
+  # address is already reached by the internet egress rule. Optional.
+  storageCIDRs: []
+  # IP addresses of that Storage cluster's ingress (IP literals, no DNS). The orchestrator refuses to
+  # start when one lies inside the deny ranges (the builtin private ranges plus egressDenyCIDRs) and
+  # no storageCIDRs entry covers it, instead of silently cutting tenants off from S3. Optional.
+  storageAddrs: []
+  # Addresses of a tenant NATS cluster that runs apart from this one (its load balancer). Each gets
+  # an ipBlock on every Environment's allow-egress-tenant-nats (NATS client port only). Needed only
+  # when an address lies inside egressDenyCIDRs; a public address is already reached by the
+  # internet egress rule. Optional.
+  tenantNATSCIDRs: []
+  # IP addresses of that cluster's entrance (IP literals, no DNS). The orchestrator refuses to start
+  # when one lies inside the deny ranges and no tenantNATSCIDRs entry covers it. Optional.
+  tenantNATSAddrs: []
+  # In-cluster registry (zot) that Build Pods push to. Optional, all or nothing:
+  # when set, each Environment gets allow-egress-registry for Build Pods, whose
+  # egress the internet rule otherwise cuts off from the cluster CIDRs.
+  registryNamespace: ""
+  registryPodLabels: {}
+  registryPort: null
+  # Port of Traefik's public entryPoint tenants call Minerva through.
+  gatewayPort: null
+  # Origin (scheme and host, no path) workloads call the Minerva API through;
+  # injected into every Application and Function as MINERVA_API_URL.
+  gatewayURL: ""
+  # e.g. "v1.34"; pins the pod-security.kubernetes.io/*-version labels.
+  podSecurityVersion: ""
+  # The single `aud` of the projected ServiceAccount token (ADR-0063).
+  workloadIdentityAudience: ""
+  # Per-cluster domain, e.g. "c1.apps.example.com" (ADR-0080 6.). A bare DNS
+  # name: no scheme, no wildcard.
+  appsBaseDomain: ""
+  # How each controller that reads Secrets appears to this cluster's apiserver (IMP-14): required
+  # for build-controller, config-admin, database-admin and kv-admin. Each is {kind, namespace, name}; it
+  # must agree with workload-rbac's platformIdentity (a ServiceAccount, or for oidcUser mode a
+  # User named "<userPrefix>system:serviceaccount:<ns>:<sa>", which needs no namespace). The
+  # Environment reconciler binds env-secret-reader-<service> to it in every env Namespace.
+  secretReaders: {}
+  # Off in clusters without Flagger's CRD; Canary Releases are then refused.
+  flaggerEnabled: false
+  # Off in clusters without Knative Serving's CRDs; the FunctionReconciler is
+  # then not registered and Functions never become Ready (ADR-0108).
+  knativeEnabled: false
+  # Workspaces (ADR-0161): run the WorkspaceReconciler and add the workspace deny and allow
+  # policies to every env Namespace. Needs Cilium, whose deny rules are what closes a workspace.
+  workspacesEnabled: false
+  # StorageClass for ReadWriteMany Volumes (ADR-0176). Empty leaves RWX off: the VolumeReconciler
+  # holds an RWX Volume at Pending (RWXNotEnabled). Must equal application-admin's value.
+  volumeRWXStorageClass: ""
+  # Namespace of the Prometheus that scrapes Function queue-proxy and Database
+  # exporter metrics. With knativeEnabled, each env Namespace then allows it
+  # ingress on port 9091 to Function Pods; each Database's NetworkPolicy allows it
+  # on port 9187. Empty leaves those scrape targets blocked by default-deny.
+  prometheusNamespace: ""
+  # ForwardAuth URL of workload-auth (ADR-0111). Empty means a Function in IAM
+  # mode is not published at all (fail closed).
+  workloadAuthAddress: ""
+  # cmd/function-invoker image the schedule CronJobs run (ADR-0110). Empty means
+  # a Function's schedules are not created. Platform images are published to
+  # GHCR (make image-function-invoker builds ghcr.io/minerva/function-invoker:<tag>),
+  # e.g. "ghcr.io/minerva/function-invoker:0.1.0".
+  functionInvokerImage: ""
+  # 0 keeps the Orchestrator's default (ADR-0083).
+  releaseRetentionCount: 0
+  # How long a canary may go without moving before its Release fails (Go
+  # duration). Empty keeps the Orchestrator's default, 30m.
+  canaryStallTimeout: ""
+
+# Database Service (ADR-0116). Off in clusters without the CloudNativePG
+# operator and its CRDs (deploy/helm/cloudnative-pg); the DatabaseReconciler is
+# then not registered. Everything below is optional: empty keeps the process
+# default (services/orchestrator/config.go).
+database:
+  enabled: false
+  # PostgreSQL image repository, tagged with the major version.
+  imageRepository: ""
+  # HA replicas must land on different nodes; leave off where one worker node
+  # could never place them.
+  requireAntiAffinity: false
+  # Where the CNPG operator runs; it must reach each instance manager on 8000.
+  operatorNamespace: ""
+  backup:
+    # Name of the Barman Cloud ObjectStore created in each Namespace holding a
+    # Database. Empty disables WAL archiving and scheduled backups.
+    objectStore: ""
+    # Storage Service system bucket (ADR-0092); empty keeps sys-database-backups.
+    bucket: ""
+    # S3 endpoint of the Storage Service. Required with objectStore.
+    endpointURL: ""
+    # Secret with ACCESS_KEY_ID, ACCESS_SECRET_KEY and ACCESS_SESSION_TOKEN,
+    # present in every Environment Namespace that holds a Database. Required
+    # with objectStore. The database-backup-credentials chart writes it.
+    credentialsSecret: ""
+
+# KV Service (ADR-0154). Needs no operator, so it is only an opt-in: the KVStoreReconciler is
+# registered when enabled. `image` is the Valkey image the Pods run; pin it by digest in production.
+# Empty keeps the process default (services/orchestrator/kvstore_valkey.go DefaultKVImage).
+kv:
+  enabled: false
+  image: ""
+
+# Deploy notifications. Off unless workerAddr is set; then the Hydra client is
+# required too, and its secret is read from an existing Secret (never a value).
+notification:
+  workerAddr: ""
+  sourceService: ""
+  hydraTokenURL: ""
+  hydraClientID: ""
+  hydraClientSecretRef:
+    name: ""
+    key: ""
+
+# Audit recording (DES-10, IMP-70): the Namespace, RoleBinding and NetworkPolicy changes the
+# Orchestrator makes itself. Off unless writerAddr is set. It reuses the Hydra client of
+# `notification` above (a trusted system ServiceAccount gets every ingest audience), so that
+# client is required whenever either sender is on. sourceService empty keeps the process
+# default ("orchestrator").
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Keeps one replica up through a node drain; rendered only when replicas > 1, because a
+# budget on a single replica would block the drain.
+podDisruptionBudget:
+  enabled: true
+
+metrics:
+  port: 9091
+
+# Sized for the informer cache of ~50,000 Applications (~4GB, ADR-0097); tune
+# after the 20,000-Application load measurement.
+resources:
+  requests:
+    cpu: 500m
+    memory: 2Gi
+  limits:
+    memory: 6Gi
+
+# Parallel reconciles per controller (IMP-19; pkg/reconcileconc, 1-64, default 1). `all` sets the
+# process default; any other key is a controller name (application, environment, ...). Raise it
+# only after measuring (TST-09): the same-hostname race between Applications is unverified above 1.
+reconcileConcurrency: {}
+
+# Workload-only cluster: the ConfigMap (key ca.crt) in the release Namespace holding the server CA of
+# the Platform's workload entryPoint (deploy/infra/vultr/wire/wire.sh creates it). When set, the
+# connections to the Platform use TLS and trust it. Empty keeps in-cluster plaintext.
+platformCA:
+  configMapName: ""

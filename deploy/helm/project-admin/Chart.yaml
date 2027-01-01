@@ -1,0 +1,10 @@
+apiVersion: v2
+name: project-admin
+description: >-
+  project-admin (Project Service) for the Platform cluster: the tenant
+  ProjectService, the internal-only ServiceOperatorService and
+  ProjectPlatformAdminService, and the workload cluster registry. It owns the
+  `project` Postgres database and applies its migrations itself at startup.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,33 @@
+{
+  "name": "notification_platform_admin_list_notifications",
+  "description": "Lists the notifications addressed to the calling Operator, newest first, with their id, event type, source service, scope, severity, payload and read state. Use unread_only to list only the unread ones, and min_severity to filter out lower severities. Returns at most one page; pass the returned next_page_token back to fetch the next page. Read-only: it never marks anything as read.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "min_severity": {
+        "type": "string",
+        "description": "Lowest severity to return: SEVERITY_INFO, SEVERITY_WARNING or SEVERITY_ERROR. Unspecified applies no filter.",
+        "enum": [
+          "SEVERITY_UNSPECIFIED",
+          "SEVERITY_INFO",
+          "SEVERITY_WARNING",
+          "SEVERITY_ERROR"
+        ]
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of notifications to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "unread_only": {
+        "type": "boolean",
+        "description": "If true, return only unread notifications. Defaults to false (read and unread)."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

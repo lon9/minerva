@@ -1,0 +1,51 @@
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $m := .Values.migrationJob.databaseUrlSecretRef -}}
+{{- $secretName := default $d.name $m.name -}}
+{{- $secretKey := default $d.key $m.key -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $secretName "database.urlSecretRef.key" $secretKey -}}
+{{- include "secret-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+# Applies the service's migrations before the new replicas start
+# (`secret-admin migrate`, ADR-0143). It needs only the database URL, so a DDL
+# credential can be given to it alone via migrationJob.databaseUrlSecretRef while
+# the serving Pods keep the runtime one. A pre-install hook runs before the
+# release's own ServiceAccount exists, so the pod uses the namespace default.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: secret-admin-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: secret-admin-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrationJob.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        app: secret-admin-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          args: [migrate]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.migrationJob.resources | nindent 12 }}
+          env:
+            - name: SECRET_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName | quote }}
+                  key: {{ $secretKey | quote }}

@@ -1,0 +1,27 @@
+{
+  "name": "job_get_job",
+  "description": "Returns the Job identified by job_id in the given Environment, including when it last ran on its schedule. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Job lives in."
+      },
+      "job_id": {
+        "type": "string",
+        "description": "Id of the Job to fetch."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

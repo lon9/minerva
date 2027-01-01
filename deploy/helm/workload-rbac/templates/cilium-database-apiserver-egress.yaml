@@ -1,0 +1,21 @@
+# ADR-0116: the CloudNativePG instance manager (and its initdb/join Jobs) watch
+# their Cluster through the kube-apiserver. The Environment egress rules deny
+# private ranges, and a standard NetworkPolicy ipBlock cannot select the
+# kube-apiserver on Cilium (it has its own reserved identity), so this opens it
+# by entity, for Database Pods only. Everything else about a Database Pod's
+# traffic stays on the standard NetworkPolicies (ADR-0081); this is the one
+# place the platform depends on Cilium for them.
+#
+# Pods carry paas.dev/workload-kind=database through the CNPG Cluster's
+# inheritedMetadata (services/orchestrator/database_cluster.go).
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: database-apiserver-egress
+spec:
+  endpointSelector:
+    matchLabels:
+      paas.dev/workload-kind: database
+  egress:
+    - toEntities:
+        - kube-apiserver

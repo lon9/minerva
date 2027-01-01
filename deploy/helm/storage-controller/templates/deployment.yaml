@@ -1,0 +1,102 @@
+{{- $c := .Values.config -}}
+{{- $n := .Values.notification -}}
+{{- $h := .Values.hydra -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag -}}
+{{- include "storage-controller.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $n.workerAddr -}}
+{{- range $name, $value := dict "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "storage-controller.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storage-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: storage-controller
+spec:
+  # More than one replica turns leader election on (LEADER_ELECT below), so only the
+  # leader reconciles; the others wait on the Lease.
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: storage-controller
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.metrics.port }}"
+      labels:
+        app: storage-controller
+        app.kubernetes.io/name: storage-controller
+    spec:
+      serviceAccountName: storage-controller
+      securityContext:
+        runAsNonRoot: true
+      # The preStop wait and the drain must fit before SIGKILL; the default 30s does not hold them.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: storage-controller
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "storage-controller.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+            - name: usage
+              containerPort: {{ .Values.usage.port }}
+          # The process has no health endpoint; the metrics port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: metrics
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            {{- range $name, $count := .Values.reconcileConcurrency }}
+            - name: {{ if eq $name "all" }}RECONCILE_CONCURRENCY{{ else }}RECONCILE_CONCURRENCY_{{ $name | upper | replace "-" "_" }}{{ end }}
+              value: {{ $count | quote }}
+            {{- end }}
+            {{- if gt (int .Values.replicas) 1 }}
+            - name: LEADER_ELECT
+              value: "true"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- end }}
+            - name: STORAGE_CONTROLLER_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.metrics.port) | quote }}
+            - name: STORAGE_CONTROLLER_USAGE_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.usage.port) | quote }}
+            {{- if $c.deletionGracePeriod }}
+            - name: STORAGE_CONTROLLER_DELETION_GRACE_PERIOD
+              value: {{ $c.deletionGracePeriod | quote }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: STORAGE_CONTROLLER_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: STORAGE_CONTROLLER_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            - name: STORAGE_CONTROLLER_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: STORAGE_CONTROLLER_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: STORAGE_CONTROLLER_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}

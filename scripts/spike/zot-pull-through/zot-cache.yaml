@@ -1,0 +1,44 @@
+# Cache zot for the pull-through spike: same Namespace as the upstream (its NetworkPolicy admits `registry`),
+# local emptyDir storage (an S3 backend would send the writes back to the Platform). Rendered by 01-sync.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: zot-cache-config, namespace: registry}
+data:
+  config.json: |
+    __CONFIG__
+  sync-credentials.json: |
+    __CREDS__
+---
+apiVersion: v1
+kind: Service
+metadata: {name: zot-cache, namespace: registry}
+spec:
+  selector: {app.kubernetes.io/name: zot-cache}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: zot-cache, namespace: registry}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: zot-cache}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: zot-cache}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: zot
+          image: __ZOT_IMAGE__
+          args: [serve, /etc/zot/config.json]
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe: {tcpSocket: {port: http}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/zot, readOnly: true}
+            - {name: token-cert, mountPath: /etc/zot/token, readOnly: true}
+            - {name: data, mountPath: /var/lib/zot}
+      volumes:
+        - {name: config, configMap: {name: zot-cache-config}}
+        - {name: token-cert, secret: {secretName: zot-token-cert}}
+        - {name: data, emptyDir: {}}

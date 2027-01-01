@@ -1,0 +1,34 @@
+# A scrape target that stops answering. `up` is recorded by Prometheus for
+# every scrape job (a service's /metrics, cAdvisor, ...), so this is the
+# liveness signal for every process we scrape; the service graph does not
+# probe liveness itself.
+#
+# Nothing routes these alerts (no Alertmanager; ADR-0041 uses the backend's own UI, and a
+# resident Alertmanager is not worth it at this scale): they are read on the Prometheus
+# Alerts page (or `up == 0` in the query page). Wire a receiver before relying on them to page.
+groups:
+  - name: target-down
+    rules:
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A scrape target is down"
+          description: "Prometheus has not been able to scrape job {{ $labels.job }} ({{ $labels.instance }}) for 2 minutes."
+  # A Pod that never reaches Running (Pending, ImagePullBackOff, Unschedulable) has no
+  # scrape target, so ScrapeTargetDown cannot see it. unavailable counts the replicas a
+  # Deployment wants but does not have, so a Deployment scaled to zero on purpose stays at
+  # 0 and does not fire. Ten minutes rides out a rolling update. Only the platform's own
+  # Deployments are watched: the family is dropped for env-* namespaces at scrape time.
+  - name: deployment-unavailable
+    rules:
+      - alert: DeploymentReplicasUnavailable
+        expr: kube_deployment_status_replicas_unavailable > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Deployment has had unavailable replicas for 10 minutes"
+          description: "{{ $labels.namespace }}/{{ $labels.deployment }} has {{ $value }} unavailable replica(s). A Pod that never reaches Running (Pending, ImagePullBackOff, Unschedulable) has no scrape target, so ScrapeTargetDown cannot see it."

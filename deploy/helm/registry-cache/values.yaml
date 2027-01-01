@@ -1,0 +1,59 @@
+# Nothing image-related has a default so a release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# The Platform's zot, as the host the Pods' image references use (no scheme). It is the
+# sync upstream and the key of the sync credentials file.
+upstream:
+  host: ""
+  # https in production. http only for the Kind dev stack, whose Platform zot is a plain-HTTP NodePort.
+  scheme: https
+
+# Must equal the Platform registry-admin's token.service / token.realm: the cache verifies the
+# kubelet's bearer token itself (same certificate as the upstream), then syncs with its own
+# credentials.
+token:
+  service: ""
+  realm: ""
+
+# Existing Secret holding the certificate that matches registry-admin's token signing key
+# (a copy of the Platform's zot-token-cert; rotate it together).
+tokenCertSecretRef:
+  name: zot-token-cert
+  key: tls.crt
+
+# Existing Secret written by `clusters join` (cache-sync step); this chart only mounts it.
+syncCredentialsSecretRef:
+  name: registry-cache-sync-credentials
+  key: sync-credentials.json
+
+# Local PVC. zot has no size-based eviction: when it fills, sync fails and clients get 404
+# (MANIFEST_UNKNOWN). Watch the usage and grow the claim (docs/design/zot-pull-through-cache-design.md 6).
+persistence:
+  size: 50Gi
+  storageClassName: ""
+
+# The node's containerd reaches the cache at http://127.0.0.1:<nodePort> (hosts.toml), because the
+# node cannot resolve cluster DNS. Must lie in the cluster's NodePort range.
+service:
+  nodePort: 30501
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# zot's default 60s timeouts drop large layers; same trap as the upstream chart.
+http:
+  readTimeout: 600s
+  writeTimeout: 600s
+
+# Opt-in (needs Cilium). Admits only this cluster's nodes to the cache (it is not read-only: a
+# publisher token could push) and limits egress to the upstream and DNS.
+networkPolicy:
+  enabled: false
+  # Ports of the upstream and its token realm (443 in production; the Kind stack uses NodePorts).
+  upstreamPorts: [443]

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: storage-controller
+description: >-
+  storage-controller (Storage Service Bucket reconciler) for the Platform
+  cluster: it creates the versioned SeaweedFS bucket behind each Bucket CRD and
+  purges it after the soft-delete grace period. Its internal-only
+  UsageSourceService feeds Metering's object_storage meter.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

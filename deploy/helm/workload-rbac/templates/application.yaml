@@ -1,0 +1,111 @@
+{{- if .Values.components.application }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for application-admin (ADR-0084 and the Application/Job RPCs).
+#
+# It only touches CRDs plus the batch/v1 Jobs and Pods it lists (to cap pending runs
+# and to explain a run that cannot start):
+#   - Environment (cluster-scoped): ensured on first use and updated by
+#     SetAutoActivate. Never deleted here (the Project Service owns its lifetime).
+#   - Application / Job: full lifecycle.
+#   - Volume (ADR-0176): full lifecycle. The Orchestrator's VolumeReconciler makes the PVC; it
+#     never needs PVC access here.
+#   - Lease: name reservations for Applications and Jobs (ADR-0130 decision 8).
+#   - GitCredential: get/list/create/delete, its Secret: create (ADR-0121). The Secret rule is
+#     cluster-wide because credentials live in each Environment's Namespace.
+#   - Build / Release: read-only (Job source resolution, orphan report).
+#   - Function: list only (Function quota return on Environment deletion).
+#   - Database: list only (refuses deleting an Environment that holds a protected one).
+#   - GitHubInstallation (ADR-0121): get/list/create/update/delete in paas-system only (a Role below).
+# It never reads Pods or Secrets (Secrets are only created). The webhook Secret it writes lives in
+# the webhook component of this chart, scoped to paas-system.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: application-admin
+  namespace: {{ .Values.applicationNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: application-admin
+rules:
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [paas.dev]
+    resources: [applications, jobs]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [paas.dev]
+    resources: [volumes]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [paas.dev]
+    resources: [builds, releases, configrevisions]
+    verbs: [get, list]
+  # Listed (never changed) for the orphan report (REL-012).
+  - apiGroups: [paas.dev]
+    resources: [kvstores, customdomains]
+    verbs: [list]
+  # Listed (never changed) to tell whether a Workspace shows a Volume before it is deleted (ADR-0176).
+  - apiGroups: [paas.dev]
+    resources: [workspaces]
+    verbs: [get, list]
+  # Listed (never changed) with Builds and Releases to tell Registry whether a running
+  # Function version uses an image before it deletes one (FindWorkloadsUsingImage).
+  - apiGroups: [paas.dev]
+    resources: [functionversions]
+    verbs: [list]
+  # Git credentials (ADR-0121): the CRD holds the metadata, the Secret of the same
+  # name the values. Secrets are create-only: the Secret is owned by the CRD and
+  # garbage collected with it, and nothing here reads a value back. Create is
+  # still cluster-wide, so a leaked token of this ServiceAccount could write
+  # Secrets into any Namespace; narrowing that needs an admission policy.
+  - apiGroups: [paas.dev]
+    resources: [gitcredentials]
+    verbs: [get, list, create, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # Counted (not changed) when an Environment is deleted, to return the Function
+  # quota units that go down with its Namespace. Read by name to tell whether the Function a
+  # name reservation was taken for exists (Applications and Functions share their names).
+  - apiGroups: [paas.dev]
+    resources: [functions]
+    verbs: [get, list]
+  # Listed (never changed) before an Environment is deleted: one that still holds a
+  # Database with deletion protection is refused, since the Namespace deletion would
+  # bypass the check Database Service makes in DeleteDatabase.
+  - apiGroups: [paas.dev]
+    resources: [databases]
+    verbs: [list]
+  # Name reservations (ADR-0130 decision 8): a Lease named name-<scope>-<name> makes a name unique
+  # in an Environment before the object is created. It is created, owned by the object it was
+  # taken for (update), taken over when its creator died (delete) and read to tell the two apart.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list]
+  # Listed so a Job run whose Pod cannot start (root image, image pull
+  # failure) reports why instead of "Running" until its deadline.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  # Listed (not changed) so OnProjectDeleted stays IN_PROGRESS until the
+  # Environment Namespaces are really gone (ADR-0074).
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: application-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: application-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "application-admin" "namespace" .Values.applicationNamespace) | nindent 2 }}
+{{- end }}

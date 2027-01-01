@@ -1,0 +1,23 @@
+# Build context filter for the images whose context is the repo root
+# (deploy/images/web-console and deploy/images/operator-console).
+#
+# Allowlist: send only what those Dockerfiles COPY. Without this the host's
+# node_modules (pnpm symlinks into a store that does not exist in the image)
+# is copied by `COPY web/ web/` and breaks the in-image build.
+#
+# The binary images (deploy/images/service, cmd/registry-s3-credentials) are
+# built from their own tmp/image-* directories (mk/image.mk) and are not
+# affected by this file.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!web
+!deploy/images
+
+# Keep host build output and test artifacts out even inside the allowed paths.
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report

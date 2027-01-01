@@ -1,0 +1,6 @@
+{
+  "fix": "7859a50a3",
+  "test": [
+    "./services/iam/workloadidentity"
+  ]
+}

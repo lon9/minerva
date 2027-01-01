@@ -1,0 +1,28 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Never commit real values.
+# Credentials are environment variables only: VULTR_API_KEY, CLOUDFLARE_API_TOKEN.
+domain_zone        = "example.com"
+cloudflare_zone_id = "00000000000000000000000000000000"
+platform_domain    = "minerva-test.example.com"
+admin_cidrs        = ["203.0.113.7/32"] # your public IP; update and apply when it changes (also on the API key's access list)
+ssh_public_key     = "ssh-ed25519 AAAA... you@example"
+acme_email         = "you@example.com"
+
+# caddy_acme_ca = "https://acme-staging-v02.api.letsencrypt.org/directory"
+
+# The default clusters are the four nodes that stay for the whole window (Platform, Storage, NATS,
+# w1). Add w2 only for the full-layout step, and the bare node only for its step; never both at once
+# (the account's instance limit). Removing a key and applying destroys that node.
+# clusters = {
+#   platform = { role = "platform", plan = "vc2-6c-16gb" }
+#   storage  = { role = "storage", plan = "vc2-2c-4gb" }
+#   nats     = { role = "nats", plan = "vc2-2c-4gb" }
+#   w1       = { plan = "vc2-4c-8gb" }
+#   w2       = { plan = "vc2-4c-8gb" }
+#   # bare   = { plan = "vc2-4c-8gb", bare = true }
+# }
+
+# Phase 1c (the small check window): two of the smallest nodes, nothing else.
+# clusters = {
+#   w1 = { plan = "vc2-1c-1gb" }
+#   w2 = { plan = "vc2-1c-1gb" }
+# }

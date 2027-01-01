@@ -1,0 +1,11 @@
+apiVersion: v2
+name: workloadobs-admin
+description: >-
+  workloadobs-admin (GetWorkloadLogs/GetWorkloadMetrics, ADR-0079) for the
+  Platform cluster. ADR-0097 runs admin-tier processes once, in the Platform
+  cluster; ADR-0099 has it read each workload cluster's VictoriaLogs and
+  Prometheus through the apiserver service proxy, using the kubeconfigs in
+  kubeClusters.secretName.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,2 @@
+config:
+  jwksURL: https://hydra.minerva.example:8002/.well-known/jwks.json

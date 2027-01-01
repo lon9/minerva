@@ -1,0 +1,26 @@
+image:
+  repository: ghcr.io/project-zot/zot
+  tag: v2.1.24
+# Must equal registry-admin's token.service / token.realm. The realm is the
+# URL containerd on a node is sent to on a pull: registry-admin's token listener.
+token:
+  service: minerva-dev-registry
+  realm: http://registry-admin.registry.svc.cluster.local:8103/token
+tokenCertSecretRef: {name: zot-token-cert, key: tls.crt}
+# SeaweedFS S3 gateway: regionEndpoint comes from global.storage.internalS3Endpoint (_global.yaml).
+credentialsSidecar:
+  image:
+    repository: ghcr.io/minerva/registry-s3-credentials
+    tag: 0.1.0
+  # StoragePlatformAdminService is only served on the internal entryPoint.
+  storagePlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  hydra:
+    tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+    # A copy of registry-admin's Hydra client, written by bootstrap.sh.
+    clientSecretRef: {name: registry-hydra-client, clientIDKey: client-id, clientSecretKey: client-secret}
+networkPolicy:
+  allowedNamespaces: [traefik, registry]
+  admitTenantBuildPods: true
+  # Kubelets of workload clusters (DEV_WORKLOAD_CLUSTERS) pull through platform-expose.yaml's
+  # NodePort from a kind node address on the docker network.
+  pullClientCIDRs: [172.16.0.0/12]

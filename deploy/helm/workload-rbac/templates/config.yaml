@@ -1,0 +1,64 @@
+{{- if .Values.components.config }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for config-admin (Config RPCs and the ConfigRevision GC, ADR-0082).
+#
+# config-admin is the only service that writes config Secrets. They are
+# immutable Opaque Secrets labelled as managed-by config-admin; it creates and
+# deletes them and lists them by that label, per Environment Namespace, for the orphan sweep
+# (the list comes from env-secret-reader-config-admin), but never reads or updates a Secret value by name. Note that the label list
+# (verb `list` on secrets) returns the Secret data too, so config-admin can in
+# fact see the values of the config Secrets it manages (review finding ARCH-H08).
+#   - ConfigRevision: full lifecycle except update (revisions are immutable).
+#   - Release: list only, so GC and delete keep revisions a Release references.
+#   - Environment: get, list and create only (envensure creates it on first use; the orphan
+#     sweep lists them to find the Namespaces to look in; the Project Service owns their
+#     lifetime, so no update/delete).
+#   - Database: get only (existence check for database_refs).
+#   - KVStore: get only (existence check for kv_refs).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: config-admin
+  namespace: {{ .Values.configNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: config-admin
+rules:
+  - apiGroups: [paas.dev]
+    resources: [configrevisions]
+    verbs: [get, list, create, delete]
+  - apiGroups: [paas.dev]
+    resources: [releases]
+    verbs: [list]
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, list, create]
+  # Database: get only. CreateConfig validates every database_refs entry by Getting the Database
+  # in the revision's Namespace (services/config requireDatabases); the Database Service owns it.
+  - apiGroups: [paas.dev]
+    resources: [databases]
+    verbs: [get]
+  # KVStore: get only, for the same reason (services/config requireKVStores); the KV Service owns it.
+  - apiGroups: [paas.dev]
+    resources: [kvstores]
+    verbs: [get]
+  # The orphan sweep's list is granted per Environment Namespace by env-secret-reader-config-admin
+  # (env-secret-readers.yaml), so no Secret is listed cluster-wide.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: config-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: config-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "config-admin" "namespace" .Values.configNamespace) | nindent 2 }}
+{{- end }}

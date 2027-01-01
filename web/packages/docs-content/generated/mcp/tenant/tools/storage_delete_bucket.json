@@ -1,0 +1,23 @@
+{
+  "name": "storage_delete_bucket",
+  "description": "Soft-deletes the bucket: it is marked for deletion and its data is purged after a grace period (7 days by default). RestoreBucket cancels the deletion within that period.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "bucket_name": {
+        "type": "string",
+        "description": "Name of the bucket to delete."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the bucket."
+      }
+    },
+    "required": [
+      "project_id",
+      "bucket_name"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

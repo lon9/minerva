@@ -1,0 +1,17 @@
+{
+  "name": "storage_platform_admin_ensure_system_bucket",
+  "description": "Creates the platform-internal bucket sys-\u003cservice\u003e-\u003cpurpose\u003e for the calling service if it does not exist, and returns its name. purpose must not contain a hyphen. Idempotent; versioning_enabled applies when the bucket is created. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "purpose": {
+        "type": "string"
+      },
+      "versioning_enabled": {
+        "type": "boolean"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

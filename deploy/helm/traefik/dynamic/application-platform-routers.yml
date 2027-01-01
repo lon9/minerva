@@ -1,0 +1,59 @@
+# Traefik dynamic configuration (file provider) for
+# ApplicationPlatformAdminService (ADR-0082 Decision 4, the same ADR-0022 shape
+# as project-platform-routers.yml/audit-platform-routers.yml): a deliberately
+# *separate* file from routers.yml so this Operator-only, CheckPermission-free
+# surface never shares routers.yml's public "web" entryPoint even by accident.
+# Load this file only on Traefik static config's internal-only entryPoint (e.g.
+# "internal", bound to a loopback/VPN-only interface) - never add "web" to
+# entryPoints below, and never merge this router into routers.yml
+# (TestRouters_PublicFilesNeverReferenceApplicationPlatformAdminService guards
+# the latter).
+#
+# ApplicationPlatformAdminService has a single RPC, ListOrphanedResources: the
+# Operator Console's read-only view of CRDs whose Project or Environment no
+# longer exists (it never deletes). It has no CheckPermission (AuthZ) guard: the
+# handler admits a caller only with the is_operator claim (ADR-0049), which
+# ForwardAuth verifies locally and forwards as X-Minerva-Principal-Operator,
+# and this entryPoint is unreachable from outside the deployment's internal
+# network/VPN. ForwardAuth (AuthN only) is required below: it is the only thing
+# that sets the X-Minerva-Principal-* headers the handler reads, so without it
+# every call fails closed with Unauthenticated.
+#
+# The sibling ApplicationPlatformService (trusted system services only: iam-admin's
+# VerifyApplicationOwnership before it binds a workload identity) shares the backend
+# listener and gets its own router below, on the same internal entryPoint behind the
+# same ForwardAuth: its RequireTrustedSystemService guard reads the headers only
+# ForwardAuth sets, so a pod-to-pod call straight to :8096 would fail closed.
+#
+# The backend is application-admin's existing internal-only listener
+# (APPLICATION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8096), the same one
+# service-operator-routers.yml's application entry points at. This file keeps
+# its own http.services entry rather than referencing that one, so each router
+# file's tests can assert its own backend without depending on another file.
+
+http:
+  routers:
+    application-platform-api:
+      rule: "PathPrefix(`/paas.application.v1.ApplicationPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: application-platform
+      middlewares:
+        - minerva-forwardauth-chain
+    application-platform-trusted-api:
+      rule: "PathPrefix(`/paas.application.v1.ApplicationPlatformService/`)"
+      entryPoints:
+        - internal
+      service: application-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - same reasoning as project-platform-routers.yml's
+    # backend: this router carries real HTTP/2 gRPC traffic (CLI/SDK callers),
+    # not just Connect-JSON.
+    application-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://application-admin.application.svc.cluster.local:8096"

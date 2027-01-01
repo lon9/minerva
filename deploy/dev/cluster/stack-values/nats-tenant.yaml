@@ -1,0 +1,46 @@
+# The Tenant NATS (operator mode, one Account per Project), a separate cluster from the
+# core `nats`. Kind: one node, no quorum, to fit the dev machine; production keeps 3
+# (ADR-0045). pubsub-admin's config.natsReplicas must follow (Streams are R3 by default).
+image:
+  repository: nats
+  tag: 2.15-alpine
+replicas: 1
+# Only deployed with tls.secretName (not on Kind, which runs plaintext); the Vultr overlay and
+# production take it from here.
+reloader:
+  image:
+    repository: natsio/nats-server-config-reloader
+    tag: 0.25.0
+# Created by `scripts/pubsub-dev-nats -production` (stack.sh pre_install_nats_tenant).
+authSecretName: nats-tenant-auth
+storage:
+  size: 1Gi
+  storageClassName: standard
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+networkPolicy:
+  # pubsub-admin's publicNATSURL is this Service, so a workload connects to it directly; the
+  # egress side is tenant-nats-egress.yaml. The Function trigger dispatcher consumes
+  # Subscriptions directly.
+  clientFrom:
+    # Environment Namespaces (every one carries paas.dev/project-id). Connecting still needs the
+    # Project's NATS credentials.
+    - namespaceSelector: {matchExpressions: [{key: paas.dev/project-id, operator: Exists}]}
+    # Traefik's tenantnats entryPoint (SNI passthrough, ADR-0046 Decision 6).
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+    # Workload clusters (DEV_WORKLOAD_CLUSTERS) reach it through platform-expose.yaml's NodePort;
+    # the source is a kind node on the docker network.
+    - ipBlock: {cidr: 172.16.0.0/12}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: function}}
+      podSelector: {matchLabels: {app: function-trigger-dispatcher}}
+  # pubsub-admin runs in the pubsub namespace; the chart's same-namespace default would lock it out.
+  adminFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: pubsub}}
+      podSelector: {matchLabels: {app: pubsub-admin}}
+# The Kind stack has no certificate for the Tenant NATS; production sets tls.secretName instead.
+tls:
+  allowInsecure: true

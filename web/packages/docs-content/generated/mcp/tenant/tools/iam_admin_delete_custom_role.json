@@ -1,0 +1,18 @@
+{
+  "name": "iam_admin_delete_custom_role",
+  "description": "Permanently deletes the custom Role identified by role_id. This cannot be undone; the caller must re-confirm the role_id. Any RoleBinding still referencing this role is left dangling, not automatically removed - delete those RoleBindings first if a clean state is required.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "role_id": {
+        "type": "string",
+        "description": "Id of the custom Role to permanently delete. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "role_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

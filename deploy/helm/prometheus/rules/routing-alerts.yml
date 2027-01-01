@@ -1,0 +1,64 @@
+# Routing Service alerts (routing-service-design.md 運用, ADR-0103〜0105).
+#
+# minerva_routing_domains{state} and minerva_routing_verifications_total{result}
+# come from routing-admin. The certificate series come from cert-manager,
+# which names a custom domain's Certificate cd-<custom_domain_id> (ADR-0105).
+groups:
+  - name: routing
+    rules:
+      # FAILED is set from the CustomDomain CRD status (issuance gave up); it
+      # needs a person (DNS fixed and re-verified, or the domain deleted).
+      - alert: RoutingDomainsFailed
+        expr: minerva_routing_domains{state="FAILED"} > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Custom domains are in FAILED"
+          description: "{{ $value }} custom domains are FAILED (certificate issuance or routing gave up). Look at the CustomDomain status conditions."
+      # PROVISIONING ends in ACTIVE within minutes. A count that stays above
+      # zero for a whole hour means domains are stuck (cert-manager, Traefik or
+      # the routing-controller is not making progress); domains passing through
+      # one at a time drop it to zero and reset `for`.
+      - alert: RoutingDomainsStuckProvisioning
+        expr: minerva_routing_domains{state="PROVISIONING"} > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Custom domains are stuck in PROVISIONING"
+          description: "{{ $value }} custom domains have been PROVISIONING without the count reaching zero for an hour. Check cert-manager Challenges and the routing-controller."
+      # A resolver outage records no verdict (dns_error), so domains silently
+      # stop being verified. Most checks failing for a quarter of an hour is the
+      # resolver, not the customers.
+      - alert: RoutingDNSResolutionFailing
+        expr: |
+          sum(rate(minerva_routing_verifications_total{result="dns_error"}[10m]))
+            / sum(rate(minerva_routing_verifications_total[10m])) > 0.5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Routing Service cannot resolve DNS"
+          description: "{{ $value | humanizePercentage }} of custom domain verifications fail with a resolver error (ROUTING_DNS_RESOLVERS)."
+      # cert-manager renews at two thirds of the lifetime (about 30 days
+      # before expiry for a 90-day certificate), so 14 days left means renewal
+      # has been failing for two weeks (ADR-0105 3.).
+      - alert: RoutingCertificateExpiringSoon
+        expr: (certmanager_certificate_expiration_timestamp_seconds{name=~"cd-.+"} - time()) < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "Custom domain certificate {{ $labels.namespace }}/{{ $labels.name }} expires in under 14 days"
+          description: "Renewal is not succeeding. Look at the Certificate's CertificateRequest and Order."
+      # Client errors from the ACME server are rejections (rate limit, invalid
+      # challenge), not transient 5xx noise.
+      - alert: RoutingACMEErrors
+        expr: sum by (status) (rate(certmanager_http_acme_client_request_count{status=~"4..|5.."}[15m])) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ACME server is returning {{ $labels.status }}"
+          description: "cert-manager has been getting {{ $labels.status }} responses from the ACME server for 30 minutes. Check the Let's Encrypt rate limits (300 new orders per 3 hours per account)."

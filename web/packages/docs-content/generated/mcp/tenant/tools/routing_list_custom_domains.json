@@ -1,0 +1,42 @@
+{
+  "name": "routing_list_custom_domains",
+  "description": "Lists the Project's custom domains, optionally filtered by environment_id and by application_id or function_id, paginated via page_size/page_token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Optional: only domains of this Application. Not combinable with function_id."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Optional: only domains of this Environment."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Optional: only domains of this Function. Not combinable with application_id."
+      },
+      "hostname": {
+        "type": "string",
+        "description": "Optional: only the domain with this hostname (case-insensitive, trailing dot ignored). At most one live domain holds a hostname."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of domains to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose domains to list."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

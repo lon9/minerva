@@ -1,0 +1,47 @@
+{{- include "zot.validate" . -}}
+{{- $s3 := .Values.s3 -}}
+{{- $config := dict
+  "distSpecVersion" "1.1.0"
+  "storage" (dict
+    "rootDirectory" "/var/lib/zot"
+    "dedupe" false
+    "gc" true
+    "gcDelay" "1h"
+    "gcInterval" "24h"
+    "storageDriver" (dict
+      "name" "s3"
+      "rootdirectory" "/zot"
+      "region" $s3.region
+      "regionendpoint" (include "zot.s3Endpoint" (dict "value" $s3.regionEndpoint "root" .))
+      "bucket" $s3.bucket
+      "forcepathstyle" true
+      "secure" $s3.secure))
+  "http" (dict
+    "address" "0.0.0.0"
+    "port" "5000"
+    "readTimeout" .Values.http.readTimeout
+    "writeTimeout" .Values.http.writeTimeout
+    "compat" (list "docker2s2")
+    "auth" (dict
+      "bearer" (dict
+        "realm" .Values.token.realm
+        "service" .Values.token.service
+        "cert" (printf "/etc/zot/token/%s" .Values.tokenCertSecretRef.key))))
+  "log" (dict "level" "info") -}}
+{{- if gt (int .Values.replicas) 1 -}}
+{{- $members := list -}}
+{{- range $i := until (int .Values.replicas) -}}
+{{- $members = append $members (printf "zot-%d.zot-headless.%s.svc.cluster.local:5000" $i $.Release.Namespace) -}}
+{{- end -}}
+{{- $_ := set $config "cluster" (dict "members" $members "hashKey" .Values.cluster.hashKey) -}}
+{{- end -}}
+# Bearer only: zot cannot combine htpasswd with bearer, and there is no
+# accessControl block so the token's access claim alone decides.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-config
+  namespace: {{ .Release.Namespace }}
+data:
+  config.json: |
+    {{- $config | toPrettyJson | nindent 4 }}

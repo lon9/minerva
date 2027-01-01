@@ -1,0 +1,30 @@
+# Local-dev-only copy of ../platform-admin-routers.yml, with iam-admin's
+# IamPlatformAdminService backend rewritten from its production k8s DNS name
+# to localhost:8083 (IAM_ADMIN_PLATFORM_HTTP_ADDR's default) - same pattern
+# as this directory's routers.yml for the public entryPoint. Loaded on the
+# "internal" entryPoint (Procfile's `--entrypoints.internal.address=:8001`),
+# never "web" - web/operator-console's vite.config.ts proxies
+# /paas.iam.v1.IamPlatformAdminService here specifically so it never shares
+# the public entryPoint even locally, matching production's separation
+# (ADR-0022).
+#
+# Same ForwardAuth requirement as production (ADR-0023 Decision 1): Operator
+# Console's calls to WhoAmI/GrantOperator/etc. and the bootstrap RPCs all
+# need the X-Minerva-Principal-* headers only ForwardAuth sets
+# (connect_platform_admin.go's callerPrincipal/requireOperator).
+
+http:
+  routers:
+    iam-platform-admin-api:
+      rule: "PathPrefix(`/paas.iam.v1.IamPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: iam-platform-admin
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    iam-platform-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8083"

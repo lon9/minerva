@@ -1,0 +1,9 @@
+apiVersion: v2
+name: alertmanager-bridge
+description: >-
+  Receives Alertmanager's webhook and sends each alert to the notification service as an
+  Operator-scope notification (OPS-04, ADR-0135 Decision 10). A second path beside Alertmanager's
+  direct Discord/Slack receiver, not a replacement. Install in the Prometheus namespace.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

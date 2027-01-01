@@ -1,0 +1,71 @@
+{
+  "name": "database_create_database",
+  "description": "Creates a managed PostgreSQL Database in the Environment identified by environment_id under project_id and returns it; provisioning is asynchronous, so follow it with GetDatabase until status.phase is READY. Set restore_from to seed it from another Database's backups (also needs the restore permission). Fails with ALREADY_EXISTS if name is taken in the Environment, RESOURCE_EXHAUSTED if a Project quota is used up, and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "deletion_protection": {
+        "type": "boolean"
+      },
+      "display_name": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "extensions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Optional. PostgreSQL extensions to enable; only \"vector\" (pgvector) is supported (see Database.extensions)."
+      },
+      "high_availability": {
+        "type": "boolean"
+      },
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Database.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "name": {
+        "type": "string"
+      },
+      "plan": {
+        "type": "string",
+        "enum": [
+          "DATABASE_PLAN_UNSPECIFIED",
+          "DATABASE_PLAN_NANO",
+          "DATABASE_PLAN_SMALL",
+          "DATABASE_PLAN_MEDIUM"
+        ]
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "restore_from": {
+        "type": "object",
+        "properties": {
+          "database_id": {
+            "type": "string"
+          },
+          "target_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "storage_gb": {
+        "type": "integer",
+        "description": "Required, no default: volume size in GB, from 1 up to the plan's cap (db.nano 10, db.small 100, db.medium 500). Omitting it fails with INVALID_ARGUMENT \"storage_gb must be at least 1\"."
+      },
+      "version": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,182 @@
+syntax = "proto3";
+
+package paas.audit.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/audit/v1;auditv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// audit-log-design.md chapter 5. Defines the query and retention policy API for tenants (exposed
+// through Traefik) and the AuditEvent message shared by ingest and query.
+//
+// Recording (ingestion) is done by the internal-only AuditIngestService (audit_ingest.proto),
+// which has the RecordEvents RPC; this service has no RecordEvents.
+// Queries for Operators and trusted system services are AuditPlatformAdminService in
+// audit_platform.proto.
+//
+// All 5 RPCs have the MCP tool annotation (ADR-0035). AuditIngestService and
+// AuditPlatformAdminService have no option (internal-only and operator-facing, so they stay
+// unexposed by default under the opt-in scheme of ADR-0035 Decision 1).
+
+service AuditService {
+  // Runs CheckPermission for audit.read on the target project_id before returning (section 3.2).
+  rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists audit log events for project_id, optionally filtered by time range (from/to), actor_id, actor_type, action, resource_type, resource_id, and outcome. Paginated via page_size/page_token. Events written in the last few seconds may not yet appear due to replication lag." };
+  }
+  rpc GetAuditEvent(GetAuditEventRequest) returns (AuditEvent) {
+    option (paas.mcp.v1.tool) = { description: "Fetches a single audit log event by audit_event_id, scoped to project_id. Returns an error if the event belongs to a different project or does not exist." };
+  }
+
+  // Per-Project retention and archive settings (audit_retention_policies in section 4.2).
+  rpc GetRetentionPolicy(GetRetentionPolicyRequest) returns (RetentionPolicy) {
+    option (paas.mcp.v1.tool) = { description: "Fetches the audit log retention policy (retention_class, archive_enabled) currently configured for project_id." };
+  }
+  // A change of retention_class applies only to new events and deletes no existing data, so it is
+  // not marked destructive. However, switching archive_enabled from true to false means that data
+  // not yet exported will expire and be lost, so confirm_archive_disable is required
+  // (section 4.3; enforced on the server side. No MCP elicitation confirmation is added: most calls
+  // to this RPC only change retention_class and are harmless, so destructive:true, which would
+  // require confirmation for every call, goes against the design intent (chapter 7)).
+  rpc UpdateRetentionPolicy(UpdateRetentionPolicyRequest) returns (RetentionPolicy) {
+    option (paas.mcp.v1.tool) = { description: "resource.etag is required: the etag from the latest read of the retention policy. An update without it is refused (INVALID_ARGUMENT); if the retention policy changed since that read it fails with ABORTED, so read it again and retry. Updates the audit log retention policy for project_id. Changing retention_class only affects newly written events, not existing data. Switching archive_enabled from true to false requires confirm_archive_disable to be set to project_id, because any not-yet-exported events will then expire and be deleted once their retention window passes." };
+  }
+
+  // Public keys for verifying the signatures of archive manifests (ADR-0044). The same keys are
+  // also written to the bucket as audit/keys/<key_id>.pem, but anyone with write access to the bucket
+  // can replace them, so compare them with the keys the platform returns.
+  // Authorization is audit.read, the same as ListAuditEvents.
+  rpc GetArchiveSigningKeys(GetArchiveSigningKeysRequest) returns (GetArchiveSigningKeysResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the public keys that verify the signed manifests the audit log archive writes to the project's bucket: key_id and the PEM-encoded Ed25519 public key. Keys that signed earlier manifests stay listed so old manifests keep verifying." };
+  }
+}
+
+// Who (actor_type/actor_id), when (occur_time), on what (resource_*), what (action) and with what
+// result (outcome). Corresponds to one row of audit_events in section 4.1.
+message AuditEvent {
+  // ULID assigned by the sender when it creates the event. It is sortable by time, serves as the
+  // secondary key for keyset pagination, and is also the deduplication key.
+  string audit_event_id = 1;
+  // Scope. Platform-scope events use the fixed ID of the internal Project.
+  string project_id = 2;
+  // Time of the operation as claimed by the sending service. The writer verifies the allowed window
+  // (7 days in the past, 5 minutes in the future) (section 4.1).
+  google.protobuf.Timestamp occur_time = 3;
+  // Time the writer accepted the event. Ignored in ingest requests; the writer assigns it.
+  google.protobuf.Timestamp record_time = 4;
+  ActorType actor_type = 5;
+  string actor_id = 6;
+  // Dot-separated, with the same naming rule as permission_key (for example "iam.rolebindings.create").
+  string action = 7;
+  string resource_type = 8;
+  string resource_id = 9;
+  Outcome outcome = 10;
+  // Source determined from the authenticated peer (for example "iam-admin"). The writer verifies that
+  // the payload value matches the authenticated claim (section 3.1).
+  string source_service = 11;
+  // For correlation with the OTel trace ID (optional).
+  string trace_id = 12;
+  string request_id = 13;
+  // Additional information specific to the action. A JSON string.
+  string metadata = 14;
+}
+
+enum ActorType {
+  ACTOR_TYPE_UNSPECIFIED = 0;
+  ACTOR_TYPE_USER = 1;
+  ACTOR_TYPE_SERVICE_ACCOUNT = 2;
+  // Set when an Operator acted on a tenant's resource through an approved RoleBinding (section 3.4).
+  ACTOR_TYPE_OPERATOR = 3;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_SUCCESS = 1;
+  OUTCOME_DENIED = 2;
+  OUTCOME_ERROR = 3;
+}
+
+// One of a finite set of retention classes, determined from the Project's policy at write time and
+// part of the partition key (sections 4.1 and 4.2).
+enum RetentionClass {
+  RETENTION_CLASS_UNSPECIFIED = 0;
+  RETENTION_CLASS_30D = 1;
+  RETENTION_CLASS_90D = 2;
+  RETENTION_CLASS_365D = 3;
+}
+
+message ListAuditEventsRequest {
+  // Required. Audit trail queries always assume a narrowed scope; everything is never returned.
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to query audit events for. Required - audit events are never returned unscoped.", required: true }];
+  // Optional filters. Unspecified (the default value) means no filtering.
+  google.protobuf.Timestamp start_time = 2 [(paas.mcp.v1.field) = { description: "Inclusive lower bound on occur_time. Omit for no lower bound." }];
+  google.protobuf.Timestamp end_time = 3 [(paas.mcp.v1.field) = { description: "Exclusive upper bound on occur_time. Omit for no upper bound." }];
+  string actor_id = 4 [(paas.mcp.v1.field) = { description: "Filter to events performed by this actor id. Omit to match any actor." }];
+  ActorType actor_type = 5 [(paas.mcp.v1.field) = { description: "Filter to events performed by this actor type (e.g. user vs service account). Omit to match any actor type." }];
+  string action = 6 [(paas.mcp.v1.field) = { description: "Filter to events with this exact action string (e.g. \"project.delete\"). Omit to match any action." }];
+  string resource_type = 7 [(paas.mcp.v1.field) = { description: "Filter to events acting on this resource type. Omit to match any resource type." }];
+  string resource_id = 8 [(paas.mcp.v1.field) = { description: "Filter to events acting on this specific resource id. Omit to match any resource." }];
+  Outcome outcome = 9 [(paas.mcp.v1.field) = { description: "Filter to events with this outcome (e.g. success vs failure). Omit to match any outcome." }];
+  int32 page_size = 10 [(paas.mcp.v1.field) = { description: "Maximum number of events to return in this page; the server may apply its own smaller cap." }];
+  // Opaque encoding of the (occur_time, id) keyset cursor.
+  string page_token = 11 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+// For a few seconds right after a write, the event may not show up because of visibility lag
+// between ClickHouse replicas. This delay is accepted as part of the specification (chapter 5).
+message ListAuditEventsResponse {
+  repeated AuditEvent events = 1;
+  string next_page_token = 2;
+}
+
+message GetAuditEventRequest {
+  // Events of other Projects are invisible because project_id is matched.
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project the event must belong to; events from other projects are never visible even if audit_event_id matches.", required: true }];
+  string audit_event_id = 2 [(paas.mcp.v1.field) = { description: "Id of the audit event to fetch." }];
+}
+
+message GetRetentionPolicyRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose retention policy to fetch.", required: true }];
+}
+
+message RetentionPolicy {
+  string project_id = 1;
+  // Retention class applied to new events. It has no effect on existing rows.
+  RetentionClass retention_class = 2;
+  bool archive_enabled = 3;
+  google.protobuf.Timestamp update_time = 4;
+  // Name of the Bucket, in the same Project, that is the archive destination (section 4.5). Empty if unset.
+  string archive_bucket = 5;
+  // Set only in the response of UpdateRetentionPolicy: points that need attention although the save
+  // succeeded (for example, versioning is disabled on the archive Bucket). Empty in Get/List.
+  repeated string warnings = 6;
+  // Opaque string. Required in resource.etag of UpdateRetentionPolicy, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 7;
+}
+
+message UpdateRetentionPolicyRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose retention policy to update.", required: true }];
+  RetentionPolicy resource = 2 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. retention_class applies to newly ingested events only and does not affect events already stored under the previous class. archive_enabled says whether to keep exporting expiring events to long-term archive storage before they are deleted. archive_bucket is the name of an existing Storage Bucket in the same Project that receives the archive: required when archive_enabled is true, and cannot be changed while archive is enabled (disable archive first). resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 3 [(paas.mcp.v1.field) = { description: "Paths of the fields to change: \"retention_class\", \"archive_enabled\" and/or \"archive_bucket\". A field that is not named keeps its current value." }];
+  // Required only when switching archive_enabled from true to false. Set it to the same value as
+  // project_id. It confirms that data not yet exported will expire and be lost (section 4.3).
+  string confirm_archive_disable = 4 [(paas.mcp.v1.field) = { description: "Required only when flipping archive_enabled from true to false: must equal project_id, confirming acceptance that not-yet-exported events will be deleted on expiry instead of archived." }];
+}
+
+message GetArchiveSigningKeysRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose archive is being verified.", required: true }];
+}
+
+message ArchiveSigningKey {
+  // Identifier derived from the public key. It matches key_id in the manifest.
+  string key_id = 1;
+  // PEM in PKIX format (Ed25519 public key).
+  string public_key_pem = 2;
+}
+
+message GetArchiveSigningKeysResponse {
+  // All keys that may have been used for signing. Keys retired by rotation remain so that past
+  // manifests can be verified. Empty in deployments without an archive signing key.
+  repeated ArchiveSigningKey keys = 1;
+}

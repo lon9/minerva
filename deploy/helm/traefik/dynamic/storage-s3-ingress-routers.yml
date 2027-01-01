@@ -1,0 +1,59 @@
+# Traefik dynamic configuration (file provider) for the Storage Service's public
+# S3 ingress (ADR-0101). Guarded by storage_s3_ingress_test.go.
+#
+# The Web Console browses and edits Bucket objects as an S3 client, the same
+# as the CLI and SDK: GetStorageCredentials issues STS session credentials
+# scoped to one Bucket and the requested accesses (ADR-0066), and the client
+# then talks to SeaweedFS directly. Authentication is SigV4 at SeaweedFS, so
+# this route deliberately has no minerva-forwardauth-chain (the JWT check would
+# reject every S3 request) and lives in its own file so a merge into routers.yml
+# cannot add it. Never add minerva-forwardauth-chain here.
+#
+# Traefik keeps no state about the request: no buffering middleware (it would
+# hold whole uploads in memory) and the Host header is forwarded untouched
+# (passHostHeader stays at its default true; SigV4 signs Host).
+#
+# The Host must be replaced together with STORAGE_ADMIN_PUBLIC_S3_ENDPOINT
+# (what GetStorageCredentials hands to clients) and with the Web Console origin
+# in SeaweedFS's -s3.allowedOrigins (deploy/helm/seaweedfs), which is
+# the CORS allow-list: SeaweedFS answers the browser's preflight itself.
+#
+# Not verified against a real cluster yet: large upload behaviour. entryPoint
+# respondingTimeouts live in the static config and must be raised there if long
+# uploads are cut off.
+
+http:
+  routers:
+    storage-s3:
+      rule: "Host(`s3.minerva.example`)"
+      entryPoints:
+        - web
+      service: storage-s3
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - minerva-storage-s3-ratelimit
+        - minerva-storage-s3-headers
+
+  middlewares:
+    # Per client IP. A directory listing or a multipart upload issues many
+    # requests, so the burst is sized for that, not for an API call.
+    minerva-storage-s3-ratelimit:
+      rateLimit:
+        # minerva:web-client-ip
+        average: 100
+        burst: 200
+
+    # Objects are attacker-chosen content on this origin; do not let a browser
+    # sniff a different type than the one declared.
+    minerva-storage-s3-headers:
+      headers:
+        customResponseHeaders:
+          X-Content-Type-Options: "nosniff"
+
+  services:
+    # SeaweedFS's S3 gateway (the filer's -s3.port), never the filer (:8888) or
+    # master/volume ports.
+    storage-s3:
+      loadBalancer:
+        servers:
+          - url: "http://seaweedfs-s3.paas-storage.svc.cluster.local:8333"

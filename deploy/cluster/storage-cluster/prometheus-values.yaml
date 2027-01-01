@@ -1,0 +1,27 @@
+# Values for deploy/helm/prometheus in a dedicated Storage cluster (design 4.5, D4: federation).
+# This Prometheus scrapes SeaweedFS (annotated pods) and Traefik, evaluates rules/seaweedfs-disk-alerts.yml
+# and sends the alerts itself through its own Alertmanager, so a full disk reaches the same channel as
+# the Platform's alerts without depending on the Platform being up. The Platform then pulls the series it
+# wants over /federate (its values.federations).
+# Install:  helm install prometheus deploy/helm/prometheus -n monitoring -f prometheus-values.yaml \
+#             --set alertmanager.receiver.type=discord --set alertmanager.receiver.webhookSecret.name=<secret>
+# monitoring, because SeaweedFS admits scrapes from there (its networkPolicy.prometheusNamespace).
+# The webhook Secret is the same one the Platform uses, created in this namespace by the operator.
+clusterID: storage
+platformAlerts:
+  enabled: false
+# kube-state-metrics is not installed here, so the CronJob would always look missing.
+backupJobAlerts:
+  etcdSnapshot: false
+# Nothing the default scrapeTargets name (cert-manager, kube-state-metrics, ...) is installed here, and
+# a target that never comes up would sit at up == 0 for good.
+scrapeTargets: []
+cadvisor:
+  enabled: false
+iamNodeAgent:
+  enabled: false
+# The Platform pulls this Prometheus's series over /federate through the cluster's own Traefik.
+networkPolicy:
+  prometheusFrom:
+    - {namespace: traefik, podLabels: {app.kubernetes.io/name: traefik}}
+    - podLabels: {app: prometheus}

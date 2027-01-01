@@ -1,0 +1,23 @@
+{
+  "name": "manifest_delete_template",
+  "description": "Deletes a template and all its versions. Resources made from it stay.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Project of the template."
+      },
+      "template_id": {
+        "type": "string",
+        "description": "Id of the template."
+      }
+    },
+    "required": [
+      "project_id",
+      "template_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

@@ -1,0 +1,31 @@
+{
+  "name": "function_activate_function_version",
+  "description": "Makes the given FunctionVersion the one the Function runs; this is both deploy and rollback. Traffic switches to the new version once it is Ready, and keeps going to the previous one until then. Idempotent.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function to deploy the version to."
+      },
+      "function_version_id": {
+        "type": "string",
+        "description": "Id of the FunctionVersion to run; a previous version is a rollback."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

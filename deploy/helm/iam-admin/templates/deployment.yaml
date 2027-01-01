@@ -1,0 +1,306 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $l := .Values.login -}}
+{{- $w := .Values.workloadIdentity -}}
+{{- $a := .Values.audit -}}
+{{- $n := .Values.notification -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "valkey.addr" .Values.valkey.addr "hydra.adminURL" $h.adminURL "hydra.publicURL" $h.publicURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key "login.redirectURL" $l.redirectURL "login.secretEncryptionKeyRef" $l.secretEncryptionKeyRef "authz.fallbackAddr" .Values.authz.fallbackAddr -}}
+{{- include "iam-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- /* Workload identity is opt-in as a group: each step needs the one before it,
+       mirroring cmd/iam-admin/config.go, so a partial setup fails the render
+       instead of the pod's boot. */ -}}
+{{- if .Values.applicationPlatformAddr -}}
+{{- include "iam-admin.requireNonEmpty" (dict "name" "workloadIdentity.projectPlatformAddr" "value" $w.projectPlatformAddr) -}}
+{{- end -}}
+{{- if .Values.functionPlatformAddr -}}
+{{- include "iam-admin.requireNonEmpty" (dict "name" "applicationPlatformAddr" "value" .Values.applicationPlatformAddr) -}}
+{{- end -}}
+{{- if $w.projectPlatformAddr -}}
+{{- range $name, $value := dict "workloadIdentity.clientID" $w.clientID "workloadIdentity.clientSecretRef.name" $w.clientSecretRef.name "workloadIdentity.clientSecretRef.key" $w.clientSecretRef.key -}}
+{{- include "iam-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+{{- range $i, $e := .Values.secretEnv -}}
+{{- range $name, $value := dict (printf "secretEnv[%d].name" $i) $e.name (printf "secretEnv[%d].secretRef.name" $i) $e.secretRef.name (printf "secretEnv[%d].secretRef.key" $i) $e.secretRef.key -}}
+{{- include "iam-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iam-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: iam-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: iam-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: iam-admin
+        app.kubernetes.io/name: iam-admin
+    spec:
+      serviceAccountName: iam-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: iam-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: iam-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: iam-admin
+          image: "{{ include "iam-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "iam-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: platform
+              containerPort: {{ .Values.listen.platformPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            {{- if .Values.clusterCA.configMapName }}
+            - name: IAM_ADMIN_CLUSTER_CA_FILE
+              value: /etc/minerva/cluster-ca/ca.crt
+            {{- end }}
+            {{- if .Values.clusterJWKS.allowHTTP }}
+            - name: IAM_ADMIN_CLUSTER_JWKS_ALLOW_HTTP
+              value: "true"
+            {{- end }}
+            - name: IAM_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: IAM_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: IAM_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: IAM_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: IAM_ADMIN_PLATFORM_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.platformPort) | quote }}
+            - name: IAM_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: IAM_ADMIN_VALKEY_ADDR
+              value: {{ .Values.valkey.addr | quote }}
+            {{- with .Values.valkey.username }}
+            - name: IAM_ADMIN_VALKEY_USERNAME
+              value: {{ . | quote }}
+            - name: IAM_ADMIN_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "valkey.passwordSecretName is required with valkey.username" $.Values.valkey.passwordSecretName | quote }}
+                  key: password
+            {{- end }}
+            - name: IAM_ADMIN_HYDRA_ADMIN_URL
+              value: {{ $h.adminURL | quote }}
+            - name: IAM_ADMIN_HYDRA_PUBLIC_URL
+              value: {{ $h.publicURL | quote }}
+            {{- with $h.browserURL }}
+            - name: IAM_ADMIN_HYDRA_BROWSER_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.gateway.endpoint }}
+            - name: IAM_ADMIN_GATEWAY_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.gateway.operatorEndpoint }}
+            - name: IAM_ADMIN_OPERATOR_GATEWAY_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: IAM_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: IAM_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_ADMIN_LOGIN_REDIRECT_URL
+              value: {{ $l.redirectURL | quote }}
+            - name: IAM_ADMIN_SECRET_ENCRYPTION_KEY_REF
+              value: {{ $l.secretEncryptionKeyRef | quote }}
+            {{- if $l.providers }}
+            - name: IAM_ADMIN_LOGIN_PROVIDERS
+              value: {{ $l.providers | quote }}
+            {{- end }}
+            {{- range .Values.secretEnv }}
+            - name: {{ .name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretRef.name | quote }}
+                  key: {{ .secretRef.key | quote }}
+            {{- end }}
+            {{- if .Values.bootstrapOperator.email }}
+            - name: IAM_ADMIN_BOOTSTRAP_OPERATOR_EMAIL
+              value: {{ .Values.bootstrapOperator.email | quote }}
+            - name: IAM_ADMIN_BOOTSTRAP_OPERATOR_PROVIDER
+              value: {{ required "bootstrapOperator.provider is required when bootstrapOperator.email is set (the bootstrap Operator is pinned to one login provider)" .Values.bootstrapOperator.provider | quote }}
+            {{- end }}
+            {{- with .Values.clients.webConsole }}
+            {{- if .clientID }}
+            - name: IAM_ADMIN_WEB_CONSOLE_CLIENT_ID
+              value: {{ .clientID | quote }}
+            - name: IAM_ADMIN_WEB_CONSOLE_REDIRECT_URLS
+              value: {{ join "," .redirectURLs | quote }}
+            - name: IAM_ADMIN_WEB_CONSOLE_POST_LOGOUT_REDIRECT_URLS
+              value: {{ join "," .postLogoutRedirectURLs | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.clients.operatorConsole }}
+            {{- if .clientID }}
+            - name: IAM_ADMIN_OPERATOR_CONSOLE_CLIENT_ID
+              value: {{ .clientID | quote }}
+            - name: IAM_ADMIN_OPERATOR_CONSOLE_REDIRECT_URLS
+              value: {{ join "," .redirectURLs | quote }}
+            - name: IAM_ADMIN_OPERATOR_CONSOLE_POST_LOGOUT_REDIRECT_URLS
+              value: {{ join "," .postLogoutRedirectURLs | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.clients.mcp }}
+            {{- if .registrationRedirectHosts }}
+            - name: IAM_ADMIN_MCP_REGISTRATION_REDIRECT_HOSTS
+              value: {{ join "," .registrationRedirectHosts | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.clients.cli.clientID }}
+            - name: IAM_ADMIN_CLI_CLIENT_ID
+              value: {{ .Values.clients.cli.clientID | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: IAM_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- end }}
+            {{- if $a.sourceService }}
+            - name: IAM_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: IAM_ADMIN_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- end }}
+            {{- if $n.sourceService }}
+            - name: IAM_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- if .Values.organizationPlatformAdminAddr }}
+            - name: IAM_ADMIN_ORGANIZATION_PLATFORM_ADMIN_ADDR
+              value: {{ .Values.organizationPlatformAdminAddr | quote }}
+            {{- end }}
+            {{- if .Values.applicationPlatformAddr }}
+            - name: IAM_ADMIN_APPLICATION_PLATFORM_ADDR
+              value: {{ .Values.applicationPlatformAddr | quote }}
+            {{- end }}
+            {{- if .Values.functionPlatformAddr }}
+            - name: IAM_ADMIN_FUNCTION_PLATFORM_ADDR
+              value: {{ .Values.functionPlatformAddr | quote }}
+            {{- end }}
+            {{- if .Values.nats.url }}
+            - name: IAM_ADMIN_NATS_URL
+              value: {{ .Values.nats.url | quote }}
+            - name: IAM_ADMIN_NATS_REPLICAS
+              value: {{ .Values.nats.replicas | quote }}
+            {{- end }}
+            {{- if $w.projectPlatformAddr }}
+            - name: IAM_ADMIN_WORKLOAD_IDENTITY_PROJECT_PLATFORM_ADDR
+              value: {{ $w.projectPlatformAddr | quote }}
+            - name: IAM_ADMIN_WORKLOAD_IDENTITY_CLIENT_ID
+              value: {{ $w.clientID | quote }}
+            - name: IAM_ADMIN_WORKLOAD_IDENTITY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $w.clientSecretRef.name | quote }}
+                  key: {{ $w.clientSecretRef.key | quote }}
+            {{- if $w.audience }}
+            - name: IAM_ADMIN_WORKLOAD_IDENTITY_AUDIENCE
+              value: {{ $w.audience | quote }}
+            {{- end }}
+            {{- if $w.pullAudience }}
+            - name: IAM_ADMIN_WORKLOAD_IDENTITY_PULL_AUDIENCE
+              value: {{ $w.pullAudience | quote }}
+            {{- end }}
+            {{- if $w.trustSyncInterval }}
+            - name: IAM_ADMIN_WORKLOAD_IDENTITY_TRUST_SYNC_INTERVAL
+              value: {{ $w.trustSyncInterval | quote }}
+            {{- end }}
+            {{- end }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            - name: IAM_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- if $c.databaseMaxConns }}
+            - name: IAM_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | quote }}
+            {{- end }}
+            {{- if $c.valkeyPipelineMultiplex }}
+            - name: IAM_ADMIN_VALKEY_PIPELINE_MULTIPLEX
+              value: {{ $c.valkeyPipelineMultiplex | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: IAM_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if .Values.clusterCA.configMapName }}
+            - name: cluster-ca
+              mountPath: /etc/minerva/cluster-ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- if .Values.clusterCA.configMapName }}
+        - name: cluster-ca
+          configMap:
+            name: {{ .Values.clusterCA.configMapName | quote }}
+        {{- end }}

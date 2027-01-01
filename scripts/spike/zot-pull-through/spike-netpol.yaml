@@ -1,0 +1,34 @@
+# Spike only: lets the cache zot (and the skopeo helper Pod) reach registry-admin's /token through the node
+# address zot advertises as its realm. In the real topology that caller is another cluster (entity world,
+# already allowed by platform-expose-registry-token); inside one Kind cluster the source is a cluster endpoint.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: spike-zot-cache-token, namespace: registry}
+spec:
+  endpointSelector: {matchLabels: {app: registry-admin}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/name: zot-cache}
+        - matchLabels: {run: skopeo}
+      toPorts: [{ports: [{port: "8103", protocol: TCP}]}]
+---
+# Spike only (item 4): the second Kind node (control-plane) pulls through the mirror. Its kubelet/containerd reach the
+# upstream zot ClusterIP and the token NodePort as entity host / remote-node, which the Kind stack's policies do not
+# allow (they assume the caller is on the zot node or in `world`). A real workload cluster is `world`, already allowed.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: spike-nodes-to-zot, namespace: registry}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: zot}}
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: spike-nodes-to-token, namespace: registry}
+spec:
+  endpointSelector: {matchLabels: {app: registry-admin}}
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts: [{ports: [{port: "8103", protocol: TCP}]}]

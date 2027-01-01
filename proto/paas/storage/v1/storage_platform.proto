@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package paas.storage.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/storage/v1;storagev1";
+
+import "paas/storage/v1/storage.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0092. RPCs for a consuming service to create and use internal system buckets (Container
+// Registry blobs, Build logs, audit log archive and so on) by itself. Storage Service does not know
+// the names or purposes of the consuming services.
+//
+// Callers are limited to trusted system services (trusted_system_service claim).
+// The guard is whether the Caller has a verified service_name; CheckPermission is not used (served
+// on the same internal-only listener as ServiceOperatorService, not on the public entrypoint).
+// The bucket name is `sys-<caller's service_name>-<purpose>`, and service_name is taken from the
+// authenticated Caller, not from a request field. A caller can touch only the buckets in its own
+// namespace. There is no RPC to delete a bucket.
+service StoragePlatformAdminService {
+  // Idempotent. If already created, does nothing and returns the same bucket name.
+  rpc EnsureSystemBucket(EnsureSystemBucketRequest) returns (EnsureSystemBucketResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Creates the platform-internal bucket sys-<service>-<purpose> for the calling service if it does not exist, and returns its name. purpose must not contain a hyphen. Idempotent; versioning_enabled applies when the bucket is created. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token." };
+  }
+  // Returns temporary credentials narrowed to the caller's own bucket and the requested operations (AWS STS standard format).
+  rpc GetSystemBucketCredentials(GetSystemBucketCredentialsRequest) returns (GetStorageCredentialsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "purpose", description: "Issues temporary S3 credentials (AWS STS format) scoped to the calling service's own system bucket and the requested accesses. The credentials are returned in the response and therefore land in this conversation's transcript, so use it only when the task needs them. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the purpose." };
+  }
+  // Adds a lifecycle rule that expires (deletes) objects under the given prefix of the caller's own
+  // bucket after the given number of days. Used to clean up remnants of deleted resources (for
+  // example, backups of a deleted Database). Idempotent; does nothing if a rule already exists for
+  // the same prefix. Old rules past their expiry are tidied up here at the same time (so that the
+  // limit on the number of rules is not exceeded).
+  rpc ExpireSystemBucketPrefix(ExpireSystemBucketPrefixRequest) returns (ExpireSystemBucketPrefixResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "prefix", description: "Adds a lifecycle rule to the calling service's own system bucket that expires (deletes) objects under prefix after expire_after_days days, used to clean up leftovers of deleted resources. Expired objects are permanently deleted. Idempotent: a prefix that already has a rule is left as it is. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the prefix." };
+  }
+  // Returns read-only temporary credentials for one tenant bucket of a Project. The off-cluster
+  // replication Job (OPS-03, ADR-0137) uses it to read the audit archive bucket. The credentials are
+  // limited to one bucket and to reading, and do not include write or delete. Callers are limited to
+  // the platform-automation service group (PlatformBindingPolicy). Not made an MCP tool.
+  rpc GetBucketReadCredentials(GetBucketReadCredentialsRequest) returns (GetStorageCredentialsResponse);
+}
+
+message GetBucketReadCredentialsRequest {
+  string project_id = 1;
+  // Logical name on Storage (not the physical name).
+  string bucket_name = 2;
+}
+
+message ExpireSystemBucketPrefixRequest {
+  string purpose = 1;
+  // Non-empty prefix ending with "/" (expiring the whole bucket is not allowed).
+  string prefix = 2;
+  // At least 1. The minimum granularity of a rule is a day.
+  int32 expire_after_days = 3;
+}
+
+message ExpireSystemBucketPrefixResponse {}
+
+message EnsureSystemBucketRequest {
+  // Lowercase alphanumerics only (no hyphens). For example "blobs".
+  string purpose = 1;
+  // If true, enables versioning (it cannot be disabled; ADR-0065).
+  bool versioning_enabled = 2;
+}
+
+message EnsureSystemBucketResponse {
+  // Name of the actual bucket (`sys-<service_name>-<purpose>`).
+  string bucket_name = 1;
+}
+
+message GetSystemBucketCredentialsRequest {
+  string purpose = 1;
+  // Operations to grant. At least one is required.
+  repeated DataAccess accesses = 2;
+  // If non-empty, limits the credentials to under this prefix in the bucket (for example
+  // `<project_id>`) (IMP-11). No trailing "/". Wildcards, empty segments and ".." are
+  // INVALID_ARGUMENT. If empty, the whole bucket (as before).
+  string prefix = 3;
+}

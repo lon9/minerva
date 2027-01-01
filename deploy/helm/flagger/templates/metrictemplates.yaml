@@ -1,0 +1,41 @@
+{{- /*
+Platform-owned MetricTemplates (ADR-0071); the dev cluster installs this chart
+too. The Canary names them in services/orchestrator/application_workload.go.
+
+error-rate replaces Flagger's built-in request-success-rate: when every canary
+request is a 5xx the built-in's numerator is empty and it reports "no values
+found" (treated as no traffic). `or vector(0)` makes an all-failing canary read
+as 100% immediately. The denominator stays bare so no traffic still yields no
+value. The {{ namespace }}/{{ target }}/{{ interval }} placeholders are
+Flagger's, so they are emitted verbatim.
+
+The namespace (metricTemplatesNamespace) is created by whoever installs the release
+(helm --create-namespace / stack.sh); a Namespace here would clash with it.
+*/ -}}
+apiVersion: flagger.app/v1beta1
+kind: MetricTemplate
+metadata:
+  name: error-rate
+  namespace: {{ .Values.metricTemplatesNamespace }}
+spec:
+  provider:
+    type: prometheus
+    address: {{ .Values.prometheusAddress | quote }}
+  query: |
+    100 * (
+      sum(rate(traefik_service_requests_total{service=~"{{`{{ namespace }}`}}-{{`{{ target }}`}}-canary-[0-9a-zA-Z-]+@kubernetescrd",code=~"5.."}[{{`{{ interval }}`}}])) or vector(0)
+    ) / sum(rate(traefik_service_requests_total{service=~"{{`{{ namespace }}`}}-{{`{{ target }}`}}-canary-[0-9a-zA-Z-]+@kubernetescrd"}[{{`{{ interval }}`}}]))
+---
+apiVersion: flagger.app/v1beta1
+kind: MetricTemplate
+metadata:
+  name: latency-p99
+  namespace: {{ .Values.metricTemplatesNamespace }}
+spec:
+  provider:
+    type: prometheus
+    address: {{ .Values.prometheusAddress | quote }}
+  query: |
+    histogram_quantile(0.99,
+      sum(rate(traefik_service_request_duration_seconds_bucket{service=~"{{`{{ namespace }}`}}-{{`{{ target }}`}}-canary-[0-9a-zA-Z-]+@kubernetescrd"}[{{`{{ interval }}`}}])) by (le)
+    ) * 1000

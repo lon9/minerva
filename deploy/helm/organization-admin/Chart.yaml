@@ -1,0 +1,10 @@
+apiVersion: v2
+name: organization-admin
+description: >-
+  organization-admin (Organization Service, ADR-0058) for the Platform cluster:
+  the tenant OrganizationService and the internal-only
+  OrganizationPlatformAdminService, which Project Service calls. It owns the
+  `organization` Postgres database and applies its migrations itself at startup.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

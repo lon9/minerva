@@ -1,0 +1,14 @@
+{
+  "name": "project_platform_admin_get_project_state",
+  "description": "Reports whether one Project is fully deleted (the DELETED tombstone) and which workload cluster it runs on. Read-only. Returns only deleted, delete_requested, deleting and cluster_id, never the name, creator or organization. An unknown project_id returns deleted=false rather than an error, so use it to check a Project that may already be gone.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

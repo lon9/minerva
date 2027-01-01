@@ -1,0 +1,289 @@
+{
+  "name": "function_update_function",
+  "description": "Changes only the fields named in update_mask, taken from resource: settings or any path under it such as settings.timeoutSeconds, settings.scaling.maxInstances, settings.invocationAuth, or labels (paths are lowerCamelCase; \"*\" replaces all settings). labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. A repeated field (schedules, triggers) is replaced as a whole. name and hostname cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Function. An update without it is refused (INVALID_ARGUMENT); if the Function changed since that read it fails with ABORTED, so read it again and retry. Switching settings.invocationAuth to PUBLIC makes the endpoint callable without credentials: do it only when the user asked for it.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function to update."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "active_version_ref": {
+            "type": "string"
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current_version_ref": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "function_id": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Function. `apply --prune` deletes only Functions that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "concurrency": {
+                "type": "integer",
+                "description": "Requests one instance handles at a time, 1-100. Defaults to 1."
+              },
+              "display_name": {
+                "type": "string",
+                "description": "Human-readable name, 1-128 characters. Defaults to name when empty on create."
+              },
+              "invocation_auth": {
+                "type": "string",
+                "description": "IAM (the default when unspecified) requires a Bearer token holding function.functions.invoke; PUBLIC allows unauthenticated calls, must be chosen explicitly, only when the user asked for it.",
+                "enum": [
+                  "FUNCTION_AUTH_UNSPECIFIED",
+                  "FUNCTION_AUTH_IAM",
+                  "FUNCTION_AUTH_PUBLIC"
+                ]
+              },
+              "resources": {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "cpu": {
+                        "type": "string",
+                        "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                      },
+                      "memory": {
+                        "type": "string",
+                        "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                      }
+                    },
+                    "description": "Per-replica ceilings."
+                  },
+                  "requests": {
+                    "type": "object",
+                    "properties": {
+                      "cpu": {
+                        "type": "string",
+                        "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                      },
+                      "memory": {
+                        "type": "string",
+                        "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                      }
+                    },
+                    "description": "Guaranteed per-replica resources."
+                  }
+                },
+                "description": "Per-instance CPU/memory requests and limits; omit for the platform default."
+              },
+              "scaling": {
+                "type": "object",
+                "properties": {
+                  "max_instances": {
+                    "type": "integer",
+                    "description": "Instance ceiling, 1-100, at least min_instances. Defaults to 10."
+                  },
+                  "min_instances": {
+                    "type": "integer",
+                    "description": "Instances kept running; 0 (the default) scales to zero. At most 10."
+                  }
+                }
+              },
+              "schedules": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "body": {
+                      "type": "string"
+                    },
+                    "cron": {
+                      "type": "string",
+                      "description": "Five-field cron expression evaluated in UTC; the shortest interval is one minute."
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "method": {
+                      "type": "string",
+                      "description": "HTTP method: GET, POST, PUT, PATCH or DELETE."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Unique within the Function: a DNS-1035 label of at most 40 characters."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Request path, starting with \"/\"."
+                    }
+                  }
+                },
+                "description": "Cron-driven calls to the Function, at most 10."
+              },
+              "timeout_seconds": {
+                "type": "integer",
+                "description": "Per-request time limit, 1-300 seconds. Defaults to 30."
+              },
+              "triggers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "batch_size": {
+                      "type": "integer",
+                      "description": "Messages pulled per request, 1-100; each is delivered as its own HTTP call. Defaults to 1."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Unique within the Function: a DNS-1035 label of at most 40 characters."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Request path the CloudEvents are delivered to, starting with \"/\". Defaults to \"/\"."
+                    },
+                    "subscription": {
+                      "type": "string",
+                      "description": "Name of an existing pull Subscription on the Topic. A Subscription can feed only one trigger."
+                    },
+                    "topic": {
+                      "type": "string",
+                      "description": "Name of the PubSub Topic in the same Project."
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The event source; only PUBSUB is supported.",
+                      "enum": [
+                        "FUNCTION_TRIGGER_TYPE_UNSPECIFIED",
+                        "FUNCTION_TRIGGER_TYPE_PUBSUB"
+                      ]
+                    }
+                  }
+                },
+                "description": "PubSub Subscriptions whose messages are delivered to the Function as CloudEvents over HTTP, at least once, so the handler must be idempotent. At most 10."
+              }
+            }
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "trigger_statuses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "last_dropped_time": {
+                  "type": "string",
+                  "description": "When a message last ran out of deliveries (the Subscription's max_deliver) and was dropped without the Function accepting it. Unset if none has.",
+                  "format": "date-time"
+                },
+                "last_transition_time": {
+                  "type": "string",
+                  "description": "When state last changed.",
+                  "format": "date-time"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "Short reason for a state other than Running."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The FunctionTrigger this status belongs to."
+                },
+                "state": {
+                  "type": "string",
+                  "description": "Running: messages are being pulled. SubscriptionNotFound: no active Topic and Subscription of that name exists in the Project; the trigger starts once it does. Error: the dispatcher could not serve the trigger and is retrying."
+                }
+              }
+            }
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change, e.g. \"settings.timeoutSeconds,settings.scaling.maxInstances\" (lowerCamelCase). Only settings, paths under it and labels can be updated (labels replaces the whole label set); fields not listed are kept. schedules and triggers are replaced as a whole when named."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

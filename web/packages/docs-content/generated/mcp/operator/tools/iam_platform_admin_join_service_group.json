@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_join_service_group",
+  "description": "Adds an ordinary ServiceAccount to the service's group (\u003cservice\u003e-controllers in the internal Project), creating the group if absent. It does not register the account as a trusted system service; it gains only the roles bound to the group. Idempotent. Operator only. The caller must re-confirm the service_account_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "service": {
+        "type": "string"
+      },
+      "service_account_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "service_account_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

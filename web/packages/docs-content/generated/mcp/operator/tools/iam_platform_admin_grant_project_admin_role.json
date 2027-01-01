@@ -1,0 +1,35 @@
+{
+  "name": "iam_platform_admin_grant_project_admin_role",
+  "description": "Grants the built-in admin role on project_id to principal; the role id is resolved by name on the server. Meant for Project Service, which calls it when a Project is created. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "principal": {
+        "type": "object",
+        "properties": {
+          "principal_id": {
+            "type": "string"
+          },
+          "principal_type": {
+            "type": "string",
+            "enum": [
+              "PRINCIPAL_TYPE_UNSPECIFIED",
+              "PRINCIPAL_TYPE_USER",
+              "PRINCIPAL_TYPE_SERVICE_ACCOUNT",
+              "PRINCIPAL_TYPE_GROUP",
+              "PRINCIPAL_TYPE_PROJECT_AGENT"
+            ]
+          }
+        }
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,22 @@
+{
+  "name": "project_disable_service",
+  "description": "Disables a previously-enabled Control Plane service for project_id by removing its enablement record. Does not revoke any RoleBinding the service was granted - those remain until removed separately via IAM.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project to disable the service for."
+      },
+      "service_name": {
+        "type": "string",
+        "description": "Name of the platform service to disable. This removes the enablement record only; any RoleBindings the service granted are left in place."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

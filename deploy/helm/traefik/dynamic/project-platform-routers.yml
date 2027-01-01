@@ -1,0 +1,54 @@
+# Traefik dynamic configuration (file provider) for
+# ProjectPlatformAdminService (ADR-0057, the same ADR-0022 shape as
+# audit-platform-routers.yml/notification-platform-routers.yml): a
+# deliberately *separate* file from routers.yml/service-operator-routers.yml
+# so this Operator-only, CheckPermission-free surface never shares
+# routers.yml's public "web" entryPoint even by accident. Load this file only
+# on Traefik static config's internal-only entryPoint (e.g. "internal",
+# bound to a loopback/VPN-only interface) - never add "web" to entryPoints
+# below, and never merge this router into routers.yml
+# (TestRouters_PublicFilesNeverReferenceProjectPlatformAdminService guards
+# the latter).
+#
+# ProjectPlatformAdminService has a single RPC,
+# EnableCoreServicesForInternalProject: an Operator-triggered, idempotent
+# bootstrap step that re-runs CreateProject's CoreServiceEnabler grants
+# (e.g. notification-worker's "iam.security.reviewer" self-grant) against the
+# fixed-ID internal Project (ADR-0025 Decision 1), which never goes through
+# CreateProject itself. It has no CheckPermission (AuthZ) guard: the handler
+# admits a caller only with the is_operator claim (ADR-0049), which
+# ForwardAuth verifies locally and forwards as X-Minerva-Principal-Operator,
+# and this entryPoint is unreachable from outside the deployment's internal
+# network/VPN. ForwardAuth (AuthN only) is required below: it is the only
+# thing that sets the X-Minerva-Principal-* headers the handler reads, so
+# without it every call fails closed with Unauthenticated.
+#
+# The backend is cmd/project-admin's existing internal-only listener
+# (PROJECT_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8084), the same one
+# service-operator-routers.yml's service-operator-project points at -
+# ProjectPlatformAdminService and ServiceOperatorService share one process
+# listener (cmd/project-admin's newServiceOperatorMux), just routed here by a
+# different path prefix. This file keeps its own http.services entry rather
+# than referencing service-operator-project directly, so each router file's
+# tests can assert its own backend without depending on another file's
+# contents.
+
+http:
+  routers:
+    project-platform-api:
+      rule: "PathPrefix(`/paas.project.v1.ProjectPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: project-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - same reasoning as
+    # notification-platform-routers.yml's backend: this router carries real
+    # HTTP/2 gRPC traffic (CLI/SDK callers), not just Connect-JSON.
+    project-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://project-admin.project.svc.cluster.local:8084"

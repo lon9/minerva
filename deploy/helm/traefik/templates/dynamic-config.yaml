@@ -1,0 +1,40 @@
+# The file provider's routers and middlewares (dynamic/*.yml). Their public hosts are written under
+# minerva.example, which publicDomain replaces.
+# The router tests live next to them in dynamic/ (excluded from the package by
+# .helmignore), so the chart cannot drift from the files they guard. The
+# dev-only routers are under deploy/dev/traefik/local.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.dynamicConfigMapName }}
+  namespace: {{ .Release.Namespace }}
+data:
+{{- /* The rate limits of the web entryPoint carry this comment. Behind a proxy it becomes the
+       criterion that counts the client the proxy saw (webClientIPDepth); without one it stays a
+       comment, and Traefik counts the peer's address. */}}
+{{- $marker := "# minerva:web-client-ip" }}
+{{- $criterion := $marker }}
+{{- if gt (int .Values.webClientIPDepth) 0 }}
+{{- $criterion = printf "sourceCriterion: {ipStrategy: {depth: %d}}" (int .Values.webClientIPDepth) }}
+{{- end }}
+{{- /* The S3 upstream of storage-s3 and workload-storage-s3 is one value, so the two routes cannot
+       point at different object stores. storageS3Upstream wins over global.storage.internalS3Endpoint;
+       with neither set the files' in-cluster default stays. */}}
+{{- $defaultUpstream := "http://seaweedfs-s3.paas-storage.svc.cluster.local:8333" }}
+{{- $upstream := .Values.storageS3Upstream | default (dig "storage" "internalS3Endpoint" $defaultUpstream (.Values.global | default dict)) }}
+{{- /* With ports.tenantnats.enabled=false (a dedicated NATS cluster takes that traffic, ADR-0150) its router has no entryPoint to bind to. */}}
+{{- $tenantNATS := $.Values.traefik.ports.tenantnats }}
+{{- $tenantNATSOn := and $tenantNATS (dig "enabled" true $tenantNATS) }}
+{{- range $path, $_ := .Files.Glob "dynamic/*.yml" }}
+{{- if or (ne (base $path) "tenant-nats-routers.yml") $tenantNATSOn }}
+  {{ base $path }}: |
+{{ $.Files.Get $path | replace "minerva.example" $.Values.publicDomain | replace $defaultUpstream $upstream | replace $marker $criterion | indent 4 }}
+{{- end }}
+{{- end }}
+{{- /* A null entry adds no file: a later values file cannot delete an earlier one's key. */}}
+{{- range $name, $content := .Values.extraDynamicConfig }}
+{{- if $content }}
+  {{ $name }}: |
+{{ $content | indent 4 }}
+{{- end }}
+{{- end }}

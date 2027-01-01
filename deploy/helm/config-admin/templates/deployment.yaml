@@ -1,0 +1,188 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $a := .Values.audit -}}
+{{- $k := .Values.kubeClusters -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- if not (has $c.etcdEncryption (list "confirmed" "disabled-for-dev")) -}}
+{{- fail (printf "config.etcdEncryption is required and must be \"confirmed\" or \"disabled-for-dev\", got %q" $c.etcdEncryption) -}}
+{{- end -}}
+{{- $mount := "/etc/minerva/kubeconfigs" -}}
+{{- /* ADR-0147: one token per workload cluster, each with its own audience; "default" is this cluster. */ -}}
+{{- $tokenClusters := list -}}
+{{- if and $k.tokenAudiencePrefix $k.tokenClusterIDs -}}
+{{- $tokenClusters = without ($k.tokenClusterIDs | uniq | sortAlpha) "default" -}}
+{{- end -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "config.iamPlatformAdminAddr" $c.iamPlatformAdminAddr "config.projectAddr" $c.projectAddr "config.etcdEncryption" $c.etcdEncryption "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "config-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $k.tokenClusterIDs -}}
+{{- include "config-admin.requireNonEmpty" (dict "name" "kubeClusters.secretName (kubeClusters.tokenClusterIDs is set)" "value" $k.secretName) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: config-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: config-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: config-admin
+    spec:
+      serviceAccountName: config-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: config-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: config-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: config-admin
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: CONFIG_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: CONFIG_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: CONFIG_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: CONFIG_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: CONFIG_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.serviceOperatorPort) | quote }}
+            - name: CONFIG_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $c.iamPlatformAdminAddr | quote }}
+            - name: CONFIG_ADMIN_PROJECT_ADDR
+              value: {{ $c.projectAddr | quote }}
+            {{- if $c.secretPlatformAddr }}
+            - name: CONFIG_ADMIN_SECRET_PLATFORM_ADDR
+              value: {{ $c.secretPlatformAddr | quote }}
+            {{- end }}
+            - name: CONFIG_ADMIN_ETCD_ENCRYPTION
+              value: {{ $c.etcdEncryption | quote }}
+            - name: CONFIG_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: CONFIG_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: CONFIG_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: CONFIG_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $c.gcInterval }}
+            - name: CONFIG_ADMIN_GC_INTERVAL
+              value: {{ $c.gcInterval | quote }}
+            {{- end }}
+            {{- if $c.revisionRetentionCount }}
+            - name: CONFIG_ADMIN_REVISION_RETENTION_COUNT
+              value: {{ $c.revisionRetentionCount | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: CONFIG_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: CONFIG_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $k.secretName }}
+            - name: PLATFORM_KUBE_CLUSTERS_DIR
+              value: {{ $mount | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if $k.secretName }}
+            - name: kubeconfigs
+              mountPath: {{ $mount }}
+              readOnly: true
+            {{- if $tokenClusters }}
+            - name: workload-token
+              mountPath: /var/run/secrets/minerva-workload
+              readOnly: true
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- if $k.secretName }}
+        - name: kubeconfigs
+          secret:
+            secretName: {{ $k.secretName | quote }}
+        {{- if $tokenClusters }}
+        - name: workload-token
+          projected:
+            sources:
+              {{- range $id := $tokenClusters }}
+              - serviceAccountToken:
+                  audience: {{ printf "%s-%s" $k.tokenAudiencePrefix $id | quote }}
+                  expirationSeconds: {{ $k.tokenExpirationSeconds }}
+                  path: {{ printf "%s/token" $id | quote }}
+              {{- end }}
+        {{- end }}
+        {{- end }}

@@ -1,0 +1,98 @@
+{{- if .Values.alertmanager.enabled }}
+{{- $am := .Values.alertmanager }}
+{{- $type := required "alertmanager.receiver.type is required (discord or slack) when alertmanager.enabled; an Alertmanager with no receiver leaves alerts unseen (OPS-04)" $am.receiver.type }}
+{{- if not (has $type (list "discord" "slack")) }}
+{{- fail (printf "alertmanager.receiver.type must be discord or slack, got %q" $type) }}
+{{- end }}
+{{- $secret := required "alertmanager.receiver.webhookSecret.name is required when alertmanager.enabled (the Secret that holds the webhook URL)" $am.receiver.webhookSecret.name }}
+{{- $bridge := $am.bridge }}
+{{- if $bridge.enabled }}
+{{- $_ := required "alertmanager.bridge.url is required when alertmanager.bridge.enabled" $bridge.url }}
+{{- $_ := required "alertmanager.bridge.tokenSecret.name is required when alertmanager.bridge.enabled" $bridge.tokenSecret.name }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  labels:
+    app: alertmanager
+data:
+  alertmanager.yml: |
+    route:
+      receiver: direct
+      group_by: [alertname, job]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: {{ $am.repeatInterval | quote }}
+      routes:
+        # Always firing, sent on its own interval as the heartbeat (see values.alertmanager.heartbeat).
+        # A group is flushed every group_interval, and what was sent less than repeat_interval ago is
+        # dropped: were the two equal, every other heartbeat would be.
+        {{- if $am.heartbeat.externalSecret.name }}
+        - matchers: ['alertname="Watchdog"']
+          receiver: heartbeat-external
+          group_wait: 0s
+          group_interval: {{ $am.heartbeat.externalSecret.interval | quote }}
+          repeat_interval: 1s
+          continue: true
+        {{- end }}
+        - matchers: ['alertname="Watchdog"']
+          receiver: heartbeat
+          group_wait: 0s
+          group_interval: {{ $am.heartbeat.interval | quote }}
+          repeat_interval: 1s
+        # Held back on purpose until IMP-27 / REL-011 stops snapshot-type meters from opening a gap
+        # on every collection: today it would fire constantly and teach people to ignore the channel.
+        # It stays on the Prometheus Alerts page. Delete this route when IMP-27 is done.
+        - matchers: ['alertname="MeteringCollectionGap"']
+          receiver: held
+        # A stopped node takes a target of nearly every job down with it: one message, not one per job.
+        - matchers: ['alertname="ScrapeTargetDown"']
+          receiver: direct
+          group_by: [alertname]
+    receivers:
+      - name: direct
+        {{- if eq $type "discord" }}
+        discord_configs:
+          - webhook_url_file: /etc/alertmanager/webhook/{{ $am.receiver.webhookSecret.key }}
+            send_resolved: true
+        {{- else }}
+        slack_configs:
+          - api_url_file: /etc/alertmanager/webhook/{{ $am.receiver.webhookSecret.key }}
+            send_resolved: true
+        {{- end }}
+        {{- if $bridge.enabled }}
+        # Second path (ADR-0135 Decision 10): the same alerts also become Operator notifications.
+        # Only this receiver carries it, so Watchdog (heartbeat) and held alerts never reach it.
+        webhook_configs:
+          - url: {{ $bridge.url | quote }}
+            send_resolved: true
+            http_config:
+              authorization:
+                type: Bearer
+                credentials_file: /etc/alertmanager/bridge/{{ $bridge.tokenSecret.key }}
+        {{- end }}
+      - name: heartbeat
+        {{- if eq $type "discord" }}
+        discord_configs:
+          - webhook_url_file: /etc/alertmanager/webhook/{{ $am.receiver.webhookSecret.key }}
+            send_resolved: false
+            title: "[heartbeat] Prometheus and Alertmanager are alive"
+            message: "Sent every {{ $am.heartbeat.interval }}. If this stops arriving, alerting has stopped."
+        {{- else }}
+        slack_configs:
+          - api_url_file: /etc/alertmanager/webhook/{{ $am.receiver.webhookSecret.key }}
+            send_resolved: false
+            title: "[heartbeat] Prometheus and Alertmanager are alive"
+            text: "Sent every {{ $am.heartbeat.interval }}. If this stops arriving, alerting has stopped."
+        {{- end }}
+      {{- if $am.heartbeat.externalSecret.name }}
+      # A monitor outside the cluster that alerts when the pings stop (values.alertmanager.heartbeat).
+      - name: heartbeat-external
+        webhook_configs:
+          - url_file: /etc/alertmanager/heartbeat/{{ $am.heartbeat.externalSecret.key }}
+            send_resolved: false
+      {{- end }}
+      # Deliberately sends nowhere (see the MeteringCollectionGap route).
+      - name: held
+{{- end }}

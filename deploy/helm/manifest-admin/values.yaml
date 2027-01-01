@@ -1,0 +1,128 @@
+# Image is built and pushed outside this chart (`make image-manifest-admin`); nothing
+# has a default so a release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Every replica serves the API; there is no leader.
+replicas: 2
+
+# Postgres of the registered templates (and nothing else).
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+migrationJob:
+  # Empty uses database.urlSecretRef; set it to give a DDL credential to the
+  # migration alone.
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Records changes to templates (ADR-0050). Empty writerAddr records nothing.
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# The trusted ServiceAccount that sends the audit events and calls the platform
+# APIs below; required when either is on.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# The public gateway (host:port) resources are read and written through, with the
+# caller's own token, so each service authorises and audits the caller.
+gatewayURL: ""
+
+# maxConcurrent and maxResources are optional; empty keeps the process defaults
+# (8 at once, 100 resources). The two addresses let templates be published to an
+# Organization (ADR-0179): set both or neither. organizationPlatformAdminAddr is
+# organization-admin's platform port, whose NetworkPolicy must admit this
+# Namespace (platformCallerNamespaces); projectPlatformAdminAddr is Traefik's
+# internal entryPoint.
+config:
+  organizationPlatformAdminAddr: ""
+  projectPlatformAdminAddr: ""
+  maxConcurrent: ""
+  maxResources: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Required: admits ingress to both listeners from the Traefik namespace only
+# (every caller, workloads included, comes through Traefik), and, with prometheusNamespace, the
+# metrics scrape on the tenant port from Prometheus. prometheusNamespace has no
+# effect without traefikNamespace. Egress is left open (the gateway, IAM).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` serves ManifestService behind Traefik and /metrics.
+# `serviceOperator` serves ServiceOperatorService (ADR-0029) and must never sit
+# behind the public entryPoint.
+service:
+  httpPort: 8134
+  serviceOperatorPort: 8135
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+

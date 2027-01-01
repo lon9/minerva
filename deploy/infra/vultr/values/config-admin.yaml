@@ -1,0 +1,3 @@
+config:
+  # cloud-init starts every k3s with secrets-encryption.
+  etcdEncryption: confirmed

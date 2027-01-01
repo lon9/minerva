@@ -1,0 +1,27 @@
+{
+  "name": "build_get_build",
+  "description": "Returns the Build identified by build_id in the given Environment, including its phase and, once it has succeeded, the image_ref digest. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "build_id": {
+        "type": "string",
+        "description": "Id of the Build to fetch."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Build lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,50 @@
+# Helm values (traefik/traefik chart) adding the tenant-facing "apps"
+# entryPoint to the shared Traefik (ADR-0080). Layer on top of the
+# control-plane values:  helm upgrade ... -f <control-plane values> -f apps/values.yaml
+#
+# The control-plane web/internal entryPoints must be exposed on ports other
+# than 80/443 on the same Service (or via a separate Service), because the
+# tenant entryPoints below take 80 and 443.
+providers:
+  kubernetesCRD:
+    enabled: true
+    # Only the Orchestrator may create IngressRoutes in tenant Namespaces,
+    # and none of them may reference objects (middlewares, services) in other
+    # Namespaces. Tenants cannot reach the K8s API, so this is defense in depth.
+    allowCrossNamespace: false
+  # Only cert-manager's HTTP-01 solver Ingresses for custom domains (ADR-0105);
+  # every other Ingress stays ignored. No external-name Services, and no
+  # status publishing (nothing reads it).
+  kubernetesIngress:
+    enabled: true
+    ingressClass: acme-solver
+    allowExternalNameServices: false
+    publishedService:
+      enabled: false
+
+ports:
+  apps:
+    # Container ports must not clash with the chart's own listeners (8080
+    # traefik, 8000 web, 8443 websecure, 9100 metrics).
+    port: 9443
+    expose:
+      default: true
+    exposedPort: 443
+    protocol: TCP
+    http:
+      tls:
+        enabled: true
+      # Platform-wide defaults for tenant traffic (rate limit, body cap).
+      # Deliberately no ForwardAuth: tenant apps are public by default and own
+      # their authentication. Not shared with control-plane middlewares.
+      middlewares:
+        - traefik-apps-default@kubernetescrd
+  # Plain HTTP redirects to HTTPS and carries the ACME HTTP-01 challenge for
+  # custom domains. The redirect is the lowest-priority router in
+  # http-redirect.yaml, not an entryPoint-level redirection (ADR-0105).
+  appshttp:
+    port: 9080
+    expose:
+      default: true
+    exposedPort: 80
+    protocol: TCP

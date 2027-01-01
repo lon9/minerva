@@ -1,0 +1,23 @@
+{
+  "name": "database_platform_admin_list_databases_across_projects",
+  "description": "Lists Databases of every Project on every workload cluster, optionally narrowed to one Project, for capacity and abuse review. Each entry carries the Project, Environment, cluster, plan, storage size, high-availability flag, suspended flag and phase. Paginated via page_size/page_token. Read-only. An unreachable cluster fails the call instead of returning a partial list.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Databases to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Optional: only Databases of this Project."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

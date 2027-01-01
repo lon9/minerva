@@ -1,0 +1,131 @@
+# promtool test rules deploy/helm/prometheus/rules/seaweedfs-disk-alerts.test.yml
+rule_files:
+  - seaweedfs-disk-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: 75% used warns after the grace period but is not critical
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_volumeServer_resource{job="seaweedfs-volume",instance="v:9327",name="/data",type="all"}'
+        values: '100x60'
+      - series: 'SeaweedFS_volumeServer_resource{job="seaweedfs-volume",instance="v:9327",name="/data",type="avail"}'
+        values: '25x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SeaweedFSVolumeDiskNearFull
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: SeaweedFSVolumeDiskNearFull
+        exp_alerts:
+          - exp_labels:
+              instance: "v:9327"
+              name: /data
+              severity: warning
+            exp_annotations:
+              summary: "SeaweedFS volume disk is above 70% full"
+              description: "v:9327 has 75% of /data used. SeaweedFS marks its volumes read-only when the disk runs out, which stops every Storage, registry and database-backup write; grow volume.storage.size."
+      - eval_time: 15m
+        alertname: SeaweedFSVolumeDiskCritical
+        exp_alerts: []
+  - name: 90% used fires the critical alert
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_volumeServer_resource{job="seaweedfs-volume",instance="v:9327",name="/data",type="all"}'
+        values: '100x60'
+      - series: 'SeaweedFS_volumeServer_resource{job="seaweedfs-volume",instance="v:9327",name="/data",type="avail"}'
+        values: '10x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: SeaweedFSVolumeDiskCritical
+        exp_alerts:
+          - exp_labels:
+              instance: "v:9327"
+              name: /data
+              severity: critical
+            exp_annotations:
+              summary: "SeaweedFS volume disk is above 85% full"
+              description: "v:9327 has 90% of /data used. SeaweedFS marks its volumes read-only when the disk runs out, which stops every Storage, registry and database-backup write; grow volume.storage.size."
+  - name: a volume gone read-only for lack of disk fires, a healthy one does not
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_volumeServer_read_only_volumes{job="seaweedfs-volume",instance="v:9327",collection="postgres-backups",type="isDiskSpaceLow"}'
+        values: '1x30'
+      - series: 'SeaweedFS_volumeServer_read_only_volumes{job="seaweedfs-volume",instance="v:9327",collection="sys-build-logs",type="isDiskSpaceLow"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SeaweedFSVolumesReadOnly
+        exp_alerts:
+          - exp_labels:
+              job: seaweedfs-volume
+              instance: "v:9327"
+              severity: critical
+            exp_annotations:
+              summary: "SeaweedFS has read-only volumes because the disk is low"
+              description: "v:9327 reports 1 volume(s) read-only with isDiskSpaceLow: writes to those buckets fail (database backups, registry blobs, Build logs). Free or grow the volume disk."
+  - name: a missing total series yields no alert
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_volumeServer_resource{job="seaweedfs-volume",instance="v:9327",name="/data",type="avail"}'
+        values: '5x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SeaweedFSVolumeDiskCritical
+        exp_alerts: []
+  - name: a damaged copy is read-only although the disk has room, and is not reported as a full disk
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_volumeServer_read_only_volumes{job="seaweedfs-volume",instance="v:9327",pod="seaweedfs-volume-2",collection="bkt-a",type="noWriteOrDelete"}'
+        values: '1x40 0x20'
+      - series: 'SeaweedFS_volumeServer_read_only_volumes{job="seaweedfs-volume",instance="v:9327",pod="seaweedfs-volume-2",collection="bkt-a",type="isDiskSpaceLow"}'
+        values: '0x60'
+      - series: 'SeaweedFS_volumeServer_read_only_volumes{job="seaweedfs-volume",instance="w:9327",pod="seaweedfs-volume-1",collection="bkt-a",type="noWriteOrDelete"}'
+        values: '0x60'
+    alert_rule_test:
+      # A copy being moved or repaired is read-only for a while.
+      - eval_time: 10m
+        alertname: SeaweedFSVolumeCopyDamaged
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SeaweedFSVolumeCopyDamaged
+        exp_alerts:
+          - exp_labels: {job: seaweedfs-volume, instance: "v:9327", pod: seaweedfs-volume-2, severity: critical}
+            exp_annotations:
+              summary: "seaweedfs-volume-2 holds 1 read-only SeaweedFS volume(s)"
+              description: "The disk is not full, so the copy is probably damaged (a power loss does this). Do not wipe or replace any other server until it is repaired: the only good copy may be there. Follow \"SeaweedFS: after a server lost its power\" in docs/guides/runbook/incidents-and-recovery.md."
+      - eval_time: 20m
+        alertname: SeaweedFSVolumesReadOnly
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: SeaweedFSVolumeCopyDamaged
+        exp_alerts: []
+  - name: a volume short of copies fires from the leader only, not from a master that kept old values
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_master_is_leader{job="seaweedfs-master",instance="m0:9327"}'
+        values: '1x60'
+      - series: 'SeaweedFS_master_is_leader{job="seaweedfs-master",instance="m1:9327"}'
+        values: '0x60'
+      - series: 'SeaweedFS_master_replica_placement_mismatch{job="seaweedfs-master",instance="m0:9327",collection="bkt-a",id="1"}'
+        values: '1x40 0x20'
+      - series: 'SeaweedFS_master_replica_placement_mismatch{job="seaweedfs-master",instance="m0:9327",collection="bkt-a",id="2"}'
+        values: '0x60'
+      - series: 'SeaweedFS_master_replica_placement_mismatch{job="seaweedfs-master",instance="m1:9327",collection="bkt-a",id="2"}'
+        values: '1x60'
+    alert_rule_test:
+      # A server that restarts leaves every volume short for a few minutes.
+      - eval_time: 14m
+        alertname: SeaweedFSVolumesUnderReplicated
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SeaweedFSVolumesUnderReplicated
+        exp_alerts:
+          - exp_labels: {job: seaweedfs-master, severity: critical}
+            exp_annotations:
+              summary: "1 SeaweedFS volume(s) do not have the copies they should"
+              description: "SeaweedFS does not repair this by itself, and losing one more server can lose the data. Bring the stopped volume server back, or follow \"SeaweedFS: losing a volume server\" in docs/guides/runbook/incidents-and-recovery.md."
+      - eval_time: 45m
+        alertname: SeaweedFSVolumesUnderReplicated
+        exp_alerts: []

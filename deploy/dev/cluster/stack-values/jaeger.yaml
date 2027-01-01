@@ -1,0 +1,4 @@
+# Traces of every service (via otel-collector). Badger on a small PVC in kind's default
+# StorageClass; a short-lived dev store.
+persistence:
+  size: 1Gi

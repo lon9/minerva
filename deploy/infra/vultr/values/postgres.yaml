@@ -1,0 +1,3 @@
+storage:
+  size: 20Gi
+  storageClassName: local-path

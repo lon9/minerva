@@ -1,0 +1,55 @@
+version: "2"
+
+# Deliberately small rule set: the goal is to catch real bugs (swallowed
+# errors, dead code, misuse found by staticcheck), not to enforce style.
+# Add linters one at a time once the existing findings are triaged.
+run:
+  # A cold run (no restored cache, e.g. the first lint on main after a long gap) took >10m on
+  # ubuntu-latest, so leave headroom; warm runs finish in a fraction of this.
+  timeout: 20m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    errcheck:
+      exclude-functions:
+        # Only fails for a flag name that does not exist, i.e. a programmer error caught on first run.
+        - (*github.com/spf13/cobra.Command).MarkFlagRequired
+  exclusions:
+    generated: strict
+    # Close, Fprint*, Flush and friends: ignoring their error is idiomatic.
+    presets:
+      - std-error-handling
+    # Regular expressions matched anywhere in the path, so anchor them: a bare `tmp` would also
+    # skip every file named like zz_tmp.go.
+    paths:
+      - ^proto/paas/
+      - ^node_modules/
+      - ^tmp/
+      - ^dist/
+    rules:
+
+      # Best-effort cleanup in tests (Close, Terminate, Setenv) is not worth
+      # an explicit error check.
+      - path: _test\.go
+        linters:
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: strict
+    paths:
+      - ^proto/paas/
+      - ^node_modules/
+      - ^tmp/
+      - ^dist/

@@ -1,0 +1,46 @@
+{{- if .Values.syncWrites }}
+# SeaweedFS answers a write before it is on disk. A server that loses its power then loses writes that
+# were acknowledged (measured 2026-12-26: up to about 20 s of them), and its copy of the volume silently
+# differs from the other one. A path rule makes every copy sync a write under /buckets/ before the answer.
+# The rule is filer metadata, not a flag, so it is set here; a rule of a longer prefix still overrides it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seaweedfs-sync-writes
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  # Below helm's default timeout of 5 minutes, so that a failure shows this Job's own reason.
+  activeDeadlineSeconds: 280
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seaweedfs-sync-writes
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "seaweedfs.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: configure
+          image: {{ include "seaweedfs.image" . }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              shell() { echo "$1" | weed shell -master={{ include "seaweedfs.masters" . }} -filer=seaweedfs-filer-0.seaweedfs-filer.{{ .Release.Namespace }}.svc:8888 2>&1; }
+              # weed shell exits 0 on errors too, so the rule is read back.
+              until shell "fs.configure" | tr -d ' \n' | grep -q '"locationPrefix":"/buckets/"[^}]*"fsync":true'; do
+                shell "fs.configure -locationPrefix=/buckets/ -fsync -apply" | tail -n 3
+                sleep 3
+              done
+              echo "writes under /buckets/ are synced"
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            {{- include "seaweedfs.containerSecurityContext" . | nindent 12 }}
+{{- end }}

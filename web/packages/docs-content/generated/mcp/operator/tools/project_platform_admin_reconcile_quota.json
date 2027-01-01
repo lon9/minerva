@@ -1,0 +1,28 @@
+{
+  "name": "project_platform_admin_reconcile_quota",
+  "description": "Reports the real number of resources of one quota kind per Project so Project Service can correct leaked reservations: a differing reservation is only recorded on the first pass and overwritten once the same count is reported again. Projects missing from the report count as 0, so report only after reading every workload cluster. Requires a trusted system service credential.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "counts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "project_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "kind": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

@@ -1,0 +1,17 @@
+node-name: @@NODE_NAME@@
+write-kubeconfig-mode: "0600"
+# Secrets are encrypted in the datastore (config-admin is told so, values/config-admin.yaml).
+secrets-encryption: true
+flannel-backend: none
+disable-network-policy: true
+disable-kube-proxy: true
+disable:
+  - traefik
+  - servicelb
+tls-san:
+  - @@API_HOST@@
+kube-apiserver-arg:
+  # k3s defaults to --anonymous-auth=false. The peers read this cluster's issuer discovery
+  # and JWKS without credentials (ADR-0097); RBAC limits anonymous callers to that and the
+  # public info paths, and the network admits 6443 only from the peers and the admin.
+  - anonymous-auth=true

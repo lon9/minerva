@@ -1,0 +1,29 @@
+# The Tenant NATS reserves JetStream file storage before it is used: every Stream's max_bytes, one
+# replica on each server that holds it. Once the budget is reserved, new Topics never become ACTIVE,
+# while existing ones keep working.
+# pubsub-admin reports the reserved share per server, so this covers a Tenant NATS in its own
+# cluster too. Every pubsub-admin replica reports the same value, hence max by (server).
+#
+# Runbook: docs/guides/runbook/managed-services.md.
+groups:
+  - name: paas-tenant-nats-storage
+    rules:
+      - alert: TenantNATSStorageReservedHigh
+        expr: |
+          max by (server) (minerva_pubsub_nats_storage_reserved_ratio) > 0.7
+          and
+          max by (server) (minerva_pubsub_nats_storage_reserved_ratio) <= 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Tenant NATS JetStream storage is over 70% reserved"
+          description: "{{ $labels.server }} has {{ $value | humanizePercentage }} of its JetStream file storage reserved. Grow the nats-tenant PVC (and max_file_store if set), lower Topic max_bytes, or split Projects across clusters."
+      - alert: TenantNATSStorageReservedCritical
+        expr: max by (server) (minerva_pubsub_nats_storage_reserved_ratio) > 0.85
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tenant NATS JetStream storage is over 85% reserved"
+          description: "{{ $labels.server }} has {{ $value | humanizePercentage }} of its JetStream file storage reserved. New Topics stop becoming ACTIVE when it runs out."

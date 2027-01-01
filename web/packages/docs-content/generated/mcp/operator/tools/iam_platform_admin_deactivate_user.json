@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_deactivate_user",
+  "description": "Deactivates the user identified by user_id: they cannot log in or refresh, every IAM authorization check denies them, and their Hydra sessions and refresh tokens are revoked. Access tokens already issued keep working on paths that do not ask IAM Authz for at most 10 minutes. You cannot deactivate yourself. Idempotent. Look up the id with ListAllUsers first. Operator only. The caller must re-confirm the user_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "user_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "user_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

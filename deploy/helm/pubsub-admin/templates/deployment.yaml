@@ -1,0 +1,202 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $a := .Values.audit -}}
+{{- $n := .Values.notification -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $credsDir := "/etc/minerva/nats" -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "config.databaseURLSecretRef.name" $c.databaseURLSecretRef.name "config.databaseURLSecretRef.key" $c.databaseURLSecretRef.key "config.natsURL" $c.natsURL "config.publicNATSURL" $c.publicNATSURL "config.systemCredsSecretRef.name" $c.systemCredsSecretRef.name "config.systemCredsSecretRef.key" $c.systemCredsSecretRef.key -}}
+{{- if not $value -}}
+{{- fail (printf "%s is required" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if or $a.writerAddr $n.workerAddr -}}
+{{- range $name, $value := dict "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- if not $value -}}
+{{- fail (printf "%s is required when audit.writerAddr or notification.workerAddr is set" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pubsub-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: pubsub-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: pubsub-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.httpPort }}"
+      labels:
+        app: pubsub-admin
+    spec:
+      serviceAccountName: pubsub-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: pubsub-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: pubsub-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: pubsub-admin
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: PUBSUB_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: PUBSUB_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: PUBSUB_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: PUBSUB_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.httpPort) | quote }}
+            - name: PUBSUB_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.serviceOperatorPort) | quote }}
+            - name: PUBSUB_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $c.databaseURLSecretRef.name | quote }}
+                  key: {{ $c.databaseURLSecretRef.key | quote }}
+            - name: PUBSUB_ADMIN_NATS_URL
+              value: {{ $c.natsURL | quote }}
+            - name: PUBSUB_ADMIN_PUBLIC_NATS_URL
+              value: {{ $c.publicNATSURL | quote }}
+            - name: PUBSUB_ADMIN_NATS_SYSTEM_CREDS
+              value: {{ printf "%s/%s" $credsDir $c.systemCredsSecretRef.key | quote }}
+            - name: PUBSUB_ADMIN_KEY_NAMESPACE
+              value: {{ include "pubsub-admin.keyNamespace" . | quote }}
+            {{- if $c.operatorKeyRef }}
+            - name: PUBSUB_ADMIN_OPERATOR_KEY_REF
+              value: {{ $c.operatorKeyRef | quote }}
+            {{- end }}
+            {{- if $c.maxTopics }}
+            - name: PUBSUB_ADMIN_MAX_TOPICS
+              value: {{ $c.maxTopics | int | quote }}
+            {{- end }}
+            {{- if $c.maxSubscriptions }}
+            - name: PUBSUB_ADMIN_MAX_SUBSCRIPTIONS
+              value: {{ $c.maxSubscriptions | int | quote }}
+            {{- end }}
+            {{- if $c.accountMaxDiskBytes }}
+            - name: PUBSUB_ADMIN_ACCOUNT_MAX_DISK_BYTES
+              value: {{ $c.accountMaxDiskBytes | int64 | quote }}
+            {{- end }}
+            {{- if $c.natsReplicas }}
+            - name: PUBSUB_ADMIN_NATS_REPLICAS
+              value: {{ $c.natsReplicas | int | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: PUBSUB_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | int | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: PUBSUB_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: PUBSUB_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if or $a.writerAddr $n.workerAddr }}
+            {{- if .Values.config.projectPlatformAdminAddr }}
+            - name: PUBSUB_ADMIN_PROJECT_PLATFORM_ADMIN_ADDR
+              value: {{ .Values.config.projectPlatformAdminAddr | quote }}
+            {{- end }}
+            - name: PUBSUB_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: PUBSUB_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: PUBSUB_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: PUBSUB_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: PUBSUB_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: PUBSUB_ADMIN_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: PUBSUB_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            - name: nats-system-creds
+              mountPath: {{ $credsDir }}
+              readOnly: true
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        - name: nats-system-creds
+          secret:
+            secretName: {{ $c.systemCredsSecretRef.name | quote }}
+            items:
+              - key: {{ $c.systemCredsSecretRef.key | quote }}
+                path: {{ $c.systemCredsSecretRef.key | quote }}

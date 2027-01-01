@@ -1,0 +1,138 @@
+image:
+  repository: chrislusf/seaweedfs
+  tag: "4.59"
+
+# Existing Secret with s3.json (admin identity) and iam.json (STS role and
+# signingKey). Never committed; see deploy/helm/seaweedfs/README.md.
+s3SecretName: seaweedfs-s3
+
+# The one origin that may call S3 from a browser (ADR-0101). SeaweedFS defaults
+# to "*", so there is no default here and a wildcard is refused.
+allowedOrigin: ""
+
+# One replica each: the smallest viable topology (ADR-0060 resource budget), no
+# replication. For durability raise master.replicas (odd; they form a Raft group),
+# volume.replicas and defaultReplication together: the three digits are the extra
+# copies on other data centers, racks and servers, and every volume server is in the
+# same rack here, so 001 (one extra copy) needs volume.replicas >= 2. The filer stays
+# one replica: its metadata is a local store, so a lost filer volume loses the
+# bucket index (back it up, or move the metadata to an external store, before
+# relying on it).
+defaultReplication: "000"
+# Acknowledge an S3 write only when every copy of it is on disk (templates/sync-writes-job.yaml).
+# Off, a power loss drops writes that were acknowledged.
+syncWrites: true
+master:
+  replicas: 1
+  # Port of the master's Prometheus /metrics endpoint (annotated-pods scrape job).
+  metricsPort: 9327
+  storage: {size: 1Gi, storageClassName: ""}
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+# preferred: replicas (masters, volume servers and filers, separately) go to different nodes where there is room, so a one-node cluster still works.
+# required: two replicas never share a node, and one without a free node stays Pending. Use it in
+# production: a Pod keeps the node its volume is on, so replicas that once shared one can stay there
+# and are lost together with it. Needs at least as many schedulable nodes as replicas.
+podAntiAffinity: preferred
+
+volume:
+  replicas: 1
+  # Port of the volume server's Prometheus /metrics endpoint (annotated-pods scrape job).
+  metricsPort: 9327
+  storage: {size: 20Gi, storageClassName: ""}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+filer:
+  # Above 1 needs a shared metadata store (metadataStore.type=postgres) and the
+  # standalone gateway (s3Gateway.enabled), which lists every filer in -filer.
+  replicas: 1
+  storage: {size: 5Gi, storageClassName: ""}
+  # CSI VolumeSnapshots of the filer PVC, which is the only copy of the leveldb metadata
+  # (storage cluster design 4.4, D3). Needs the snapshot CRDs and controller and a
+  # VolumeSnapshotClass. Restore: create the PVC data-seaweedfs-filer-0 from a snapshot
+  # (dataSource) before scaling the filer up. Not for metadataStore.type=postgres.
+  snapshot:
+    enabled: false
+    schedule: "17 */6 * * *"
+    # Newest snapshots kept; older ones are deleted after each run.
+    keep: 28
+    # Empty: the cluster's default VolumeSnapshotClass.
+    volumeSnapshotClassName: ""
+    # An image with sh, kubectl and awk. Nothing defaults.
+    image: {repository: "", tag: ""}
+  # Where the filer keeps bucket/object metadata (docs/architecture/scalability-design.md 4.5).
+  # Empty: a local leveldb under /data (the filer stays one Pod and its volume is
+  # the only copy). "postgres": an external Postgres, ideally a dedicated CNPG
+  # release (every S3 object writes a row, so do not share the platform primary).
+  # Connect to the primary directly, not through a Pooler (PgBouncer compatibility
+  # is unverified). Writes are bounded by that database's disk and commit, below
+  # leveldb's rate; keep synchronous_commit on, since lost metadata is lost objects.
+  metadataStore:
+    type: ""
+    postgres:
+      # A DNS name with an IPv4 address, not an address: the proxy below looks it up.
+      host: ""
+      port: 5432
+      database: seaweedfs
+      username: seaweedfs
+      sslmode: require
+      # Pool size per filer (idle and open). filer.replicas x this must stay below
+      # the database's max_connections (CNPG default 100), or the last filer to
+      # start crash-loops on "remaining connection slots are reserved".
+      maxConnections: 100
+      # Existing Secret holding the role's password; never passed through values.
+      passwordSecretName: ""
+      passwordSecretKey: password
+      # HAProxy beside each filer, between it and host. It closes the connections to a primary whose
+      # node died, which the filer would wait on for as long as the kernel retries.
+      proxy:
+        image: {repository: docker.io/library/haproxy, tag: 3.4.10-alpine}
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+  # 512Mi OOM-killed the filer pushing a few-hundred-MB Buildpacks image
+  # through the S3 gateway; revisit for larger images.
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}
+
+# S3 gateway as its own Deployment (docs/architecture/scalability-design.md 4.5). Off: the filer
+# runs the gateway in-process (-s3), one replica. On: the filer stops serving S3 and
+# `weed s3` Pods front it, so the gateway scales apart from the metadata store.
+s3Gateway:
+  enabled: false
+  replicas: 2
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  # Gateway Pods are stateless; keep one up through node drains.
+  podDisruptionBudget: {enabled: true}
+
+# Only the Storage Service, zot, build-controller and build-admin (Build logs), Traefik, the platform Postgres and tenant Environment Namespaces may
+# reach the S3 port; master/volume/filer stay internal. Namespaces are where
+# those components are released.
+networkPolicy:
+  enabled: true
+  # true: the Platform namespaces below reach S3 directly (storage and Platform share a cluster).
+  # false: a Storage cluster that holds only SeaweedFS (storage-cluster-separation D1). Every client,
+  # including the Platform's own services and tenant Pods, enters through Traefik's S3 ingress, so only
+  # Traefik (and Prometheus) are admitted and the namespace rules below are not rendered.
+  platformClients: true
+  storageNamespace: storage
+  registryNamespace: registry
+  buildNamespace: build
+  traefikNamespace: traefik
+  postgresNamespace: postgres
+  postgresClusterName: postgres
+  # Namespace of the Prometheus that scrapes the volume server's metrics port. Empty adds no rule.
+  prometheusNamespace: monitoring
+  # Address ranges that reach the S3 port from outside the cluster (the nodes of workload
+  # clusters, ADR-0097). Empty adds no rule.
+  s3ClientCIDRs: []

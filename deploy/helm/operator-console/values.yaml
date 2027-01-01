@@ -1,0 +1,65 @@
+image:
+  repository: REPLACE_ME/operator-console
+  tag: latest
+
+replicaCount: 1
+
+# The Service is internal-only (ADR-0022): no public Traefik route is defined
+# for it; expose it on the internal network boundary that carries
+# IamPlatformAdminService.
+service:
+  name: operator-console
+  port: 80
+  # The port nginx listens on (deploy/images/operator-console).
+  targetPort: 8080
+
+# Runtime config injected into the delivery container's entrypoint
+# (deploy/images/operator-console/docker-entrypoint.d/40-generate-runtime-config.sh,
+# ADR-0016). hydraPublicUrl/hydraClientId/redirectUri are required - both
+# here (so a misconfigured deployment fails at `helm install` time) and
+# again in the entrypoint itself (so it also fails fast if ever run
+# without this chart, e.g. `docker run` directly).
+config:
+  hydraPublicUrl: ""
+  # Issuer of the ID tokens, only when it differs from hydraPublicUrl.
+  hydraIssuer: ""
+  hydraClientId: ""
+  redirectUri: ""
+  # Base URL of IamAdminService/ProjectService, and of IamPlatformAdminService
+  # (a separate network boundary, ADR-0022). Empty or a path means same origin.
+  apiBaseUrl: ""
+  platformApiBaseUrl: ""
+  # Monitoring entry points on the dashboard (DES-24). Empty hides the link.
+  grafanaUrl: ""
+  alertmanagerUrl: ""
+  runbookUrl: ""
+
+# Resource-minimization architecture decision (2026-09-09): every container
+# declares both requests (so the scheduler bin-packs accurately) and limits
+# (so it can never grow unbounded). This container only serves a static SPA
+# build via nginx (deploy/images/operator-console/Dockerfile, ADR-0016), so its
+# steady-state footprint is small.
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1); see ai-admin/values.yaml.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+podDisruptionBudget:
+  enabled: true
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false

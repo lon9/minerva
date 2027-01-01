@@ -1,0 +1,26 @@
+{
+  "name": "k_v_list_k_v_stores",
+  "description": "Lists the KVStores in the given Environment, paginated via page_size/page_token. Set name to return only the KVStore with that name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

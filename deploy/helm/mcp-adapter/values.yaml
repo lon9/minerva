@@ -1,0 +1,80 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Two replicas so one can serve while another rolls. The Streamable HTTP handler is
+# stateless (ADR-0034), so no sticky routing is needed.
+replicas: 2
+
+# Every URL below is required by the process (cmd/mcp-adapter/config.go); none
+# has a default. Each is the address a caller uses, not the pod's own listener.
+config:
+  # This deployment's public URL: the RFC 9728 "resource" value and the base of
+  # the WWW-Authenticate metadata URL (https://<host>/).
+  selfURL: ""
+  # Gateway host:port the adapter dials (Traefik's public
+  # entryPoint).
+  controlPlaneEndpoint: ""
+  # The JWKS and issuer the Bearer-token verifier checks Hydra's tokens
+  # against. The audience is fixed ("minerva-mcp", ADR-0034).
+  jwksURL: ""
+  jwtIssuer: ""
+  # The Operator listener's own public URL: a different RFC 9728 resource,
+  # reachable through the internal entryPoint (ADR-0036).
+  operatorSelfURL: ""
+  # IamPlatformAdminService (WhoAmI and friends), reached only through Traefik's
+  # internal-only entryPoint. The public Gateway answers 404 for it.
+  platformAdminEndpoint: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` is the tenant listener (public entryPoint). `operator` is the Operator
+# listener (internal entryPoint only): a separate Service port so that nothing
+# routes it through the public entryPoint.
+service:
+  httpPort: 8443
+  operatorPort: 8444
+  # /metrics only, on a listener Traefik does not route; scraped by Pod annotation.
+  metricsPort: 8445
+
+# Required: admits ingress to both listeners from the Traefik namespace only.
+# Egress is left open (Gateway, IAM, the platform admin entryPoint, Hydra's JWKS).
+networkPolicy:
+  traefikNamespace: ""
+  # Admits the /metrics scrape (the metrics port only) from Prometheus. No effect without traefikNamespace.
+  prometheusNamespace: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false

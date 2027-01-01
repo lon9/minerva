@@ -1,0 +1,35 @@
+{{- include "hydra.validate" . -}}
+# Applies Hydra's SQL migrations before the new replicas start. It needs only the
+# DSN, not the system secret or the config file.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hydra-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: hydra-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrationJob.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        app: hydra-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "hydra.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: "{{ include "hydra.image" . }}"
+          args: [migrate, sql, -e, --yes]
+          securityContext:
+            {{- include "hydra.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrationJob.resources | nindent 12 }}
+          env:
+            {{- include "hydra.migrateDsnEnv" . | nindent 12 }}

@@ -1,0 +1,21 @@
+# Local-dev-only copy of PubSubPlatformAdminService's route, with its backend
+# rewritten to localhost:8114 (PUBSUB_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's
+# default). Loaded on the "internal" entryPoint, never "web": Operator-only
+# callers must go through ForwardAuth locally too, or the trusted-system-service
+# guard has no X-Minerva-Principal-* headers to read.
+
+http:
+  routers:
+    pubsub-platform-api:
+      rule: "PathPrefix(`/paas.pubsub.v1.PubSubPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: pubsub-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    pubsub-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8114"

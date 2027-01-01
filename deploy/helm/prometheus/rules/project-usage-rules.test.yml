@@ -1,0 +1,154 @@
+# promtool test rules deploy/helm/prometheus/rules/project-usage-rules.test.yml
+# (docker: run promtool from the prom/prometheus image with --entrypoint promtool).
+#
+# ADR-0123: Project x service CPU/memory request gauges built from
+# kube-state-metrics + the paas.dev/project-id Namespace label and the
+# paas.dev/workload-kind / paas.dev/build-id Pod labels.
+rule_files:
+  - project-usage-rules.yml
+
+# Must equal workloadobs.RuleEvaluationInterval, which the hourly integral
+# multiplies sum_over_time(...) by.
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      # --- Namespaces: env-a and env-b belong to proj-1, env-c to proj-2.
+      - series: 'kube_namespace_labels{namespace="env-a",label_paas_dev_project_id="proj-1"}'
+        values: '1x20'
+      - series: 'kube_namespace_labels{namespace="env-b",label_paas_dev_project_id="proj-1"}'
+        values: '1x20'
+      - series: 'kube_namespace_labels{namespace="env-c",label_paas_dev_project_id="proj-2"}'
+        values: '1x20'
+      - series: 'kube_namespace_labels{namespace="kube-system"}'
+        values: '1x20'
+      # --- Pods. kube_pod_labels is exported for every Pod; only allowlisted labels appear.
+      - series: 'kube_pod_labels{namespace="env-a",pod="app-1",label_paas_dev_workload_kind="application"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="env-a",pod="db-1",label_paas_dev_workload_kind="database"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="env-b",pod="fn-1",label_paas_dev_workload_kind="function"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="env-b",pod="cron-1",label_paas_dev_workload_kind="function-schedule"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="env-b",pod="job-1",label_paas_dev_workload_kind="job"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="env-b",pod="ws-1",label_paas_dev_workload_kind="workspace"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="env-b",pod="kv-1",label_paas_dev_workload_kind="kv"}'
+        values: '1x20'
+      # A build Pod has no workload-kind, only build-id: it must not reach compute_*.
+      - series: 'kube_pod_labels{namespace="env-b",pod="build-1",label_paas_dev_build_id="b1"}'
+        values: '1x20'
+      # No allowlisted label at all: counted as "unknown" so a missing label is visible.
+      - series: 'kube_pod_labels{namespace="env-b",pod="stray-1"}'
+        values: '1x20'
+      # Pending Pods hold no resources.
+      - series: 'kube_pod_labels{namespace="env-c",pod="pending-1",label_paas_dev_workload_kind="application"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{namespace="kube-system",pod="coredns",label_paas_dev_workload_kind="application"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="app-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-a",pod="db-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="fn-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="cron-1",phase="Running"}'
+        values: '1x20'
+      # job-1 runs for the first 10 evaluations only (a Pod that ends); the gap is long
+      # enough to outlast Prometheus' 5m staleness lookback.
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="job-1",phase="Running"}'
+        values: '1x9 _x30'
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="build-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="stray-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="ws-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-b",pod="kv-1",phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="env-c",pod="pending-1",phase="Pending"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="kube-system",pod="coredns",phase="Running"}'
+        values: '1x20'
+      # --- Requests.
+      - series: 'kube_pod_container_resource_requests{namespace="env-a",pod="app-1",container="app",resource="cpu"}'
+        values: '0.25x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-a",pod="app-1",container="sidecar",resource="cpu"}'
+        values: '0.1x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-a",pod="app-1",container="app",resource="memory"}'
+        values: '134217728x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-a",pod="db-1",container="postgres",resource="cpu"}'
+        values: '0.5x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-a",pod="db-1",container="postgres",resource="memory"}'
+        values: '536870912x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="fn-1",container="user",resource="cpu"}'
+        values: '0.2x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="cron-1",container="user",resource="cpu"}'
+        values: '0.3x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="job-1",container="user",resource="cpu"}'
+        values: '1x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="ws-1",container="workspace",resource="cpu"}'
+        values: '0.5x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="kv-1",container="valkey",resource="cpu"}'
+        values: '0.1x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="build-1",container="build",resource="cpu"}'
+        values: '4x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="build-1",container="build",resource="memory"}'
+        values: '8589934592x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-b",pod="stray-1",container="x",resource="cpu"}'
+        values: '0.05x20'
+      - series: 'kube_pod_container_resource_requests{namespace="env-c",pod="pending-1",container="app",resource="cpu"}'
+        values: '2x20'
+      - series: 'kube_pod_container_resource_requests{namespace="kube-system",pod="coredns",container="c",resource="cpu"}'
+        values: '1x20'
+    promql_expr_test:
+      # The heartbeat is what lets workloadobs tell "no Pod ran" from "no data".
+      - expr: paas:usage_rules_heartbeat
+        eval_time: 5m
+        exp_samples:
+          - labels: 'paas:usage_rules_heartbeat'
+            value: 1
+      # proj-1/application: app-1 (0.25+0.1). proj-1/database: db-1. proj-1/function: fn-1 (0.2) +
+      # cron-1 (0.3), because function-schedule folds into function. proj-1/job: job-1 while it ran.
+      # proj-1/kv: kv-1.
+      # proj-1/unknown: the unlabelled Pod. The build Pod, the Pending Pod in proj-2 and the
+      # unlabelled kube-system Namespace contribute nothing.
+      - expr: paas:project_cpu_requests_cores
+        eval_time: 2m
+        exp_samples:
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="application"}'
+            value: 0.35
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="database"}'
+            value: 0.5
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="function"}'
+            value: 0.5
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="job"}'
+            value: 1
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="kv"}'
+            value: 0.1
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="unknown"}'
+            value: 0.05
+          - labels: 'paas:project_cpu_requests_cores{project_id="proj-1",service="workspace"}'
+            value: 0.5
+      # After job-1 ends its series is gone rather than zero, which is why the hourly
+      # integral is sum_over_time * interval and not avg_over_time * window.
+      - expr: paas:project_cpu_requests_cores{service="job"}
+        eval_time: 12m
+        exp_samples: []
+      - expr: paas:project_memory_requests_bytes
+        eval_time: 2m
+        exp_samples:
+          - labels: 'paas:project_memory_requests_bytes{project_id="proj-1",service="application"}'
+            value: 134217728
+          - labels: 'paas:project_memory_requests_bytes{project_id="proj-1",service="database"}'
+            value: 536870912
+      # No build Pod ever shows up as compute, however large its requests.
+      - expr: count(paas:project_cpu_requests_cores{service="build"})
+        eval_time: 2m
+        exp_samples: []
+      - expr: count(paas:project_memory_requests_bytes{service="build"})
+        eval_time: 2m
+        exp_samples: []

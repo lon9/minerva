@@ -1,0 +1,142 @@
+{
+  "name": "database_update_database",
+  "description": "Changes only the fields named in update_mask, taken from resource: displayName, version, plan, storageGb, highAvailability, deletionProtection, extensions or labels (paths are lowerCamelCase). labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Database. An update without it is refused (INVALID_ARGUMENT); if the Database changed since that read it fails with ABORTED, so read it again and retry. Storage can only grow, the version can only go up (a major upgrade needs a successful backup first), extensions can only be added (send the ones already enabled too), and the plan must allow the storage. Use StopDatabase and StartDatabase to change suspended.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "database_id": {
+            "type": "string"
+          },
+          "deletion_protection": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "DATABASE_ENGINE_UNSPECIFIED",
+              "DATABASE_ENGINE_POSTGRES"
+            ]
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PostgreSQL extensions the platform enables. Only \"vector\" (pgvector) is supported; trusted ones such as pgcrypto or pg_trgm need no entry here, the owner runs CREATE EXTENSION. Can be added to, never removed from."
+          },
+          "high_availability": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Database. `apply --prune` deletes only Databases that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string",
+            "enum": [
+              "DATABASE_PLAN_UNSPECIFIED",
+              "DATABASE_PLAN_NANO",
+              "DATABASE_PLAN_SMALL",
+              "DATABASE_PLAN_MEDIUM"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "earliest_recovery_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endpoint": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "last_successful_backup_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "ready_instances": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "storage_gb": {
+            "type": "integer"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Comma-separated lowerCamelCase field paths, e.g. \"scaling.minReplicas,displayName\"."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

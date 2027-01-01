@@ -1,0 +1,19 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: ws-egress, namespace: env-spike-sandbox}
+spec:
+  endpointSelector: {}
+  ingress:
+  - fromEndpoints:
+    - matchLabels: {k8s:io.kubernetes.pod.namespace: agent-sandbox-system}
+  egress:
+  - toEndpoints:
+    - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+    toPorts:
+    - ports: [{port: "53", protocol: ANY}]
+      rules:
+        dns: [{matchName: pypi.org}]
+  - toFQDNs: [{matchName: pypi.org}]
+    toPorts:
+    - ports: [{port: "443", protocol: TCP}]
+      serverNames: [pypi.org]

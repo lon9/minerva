@@ -1,0 +1,6 @@
+config:
+  appsBaseDomain: apps.__PLATFORM_DOMAIN__
+  dnsResolvers: ["1.1.1.1:53", "8.8.8.8:53"]
+  # The process defaults.
+  verifyInterval: ""
+  syncInterval: ""

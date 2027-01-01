@@ -1,0 +1,10 @@
+apiVersion: v2
+name: seaweedfs
+description: >-
+  SeaweedFS, the S3 backend of the Storage Service (ADR-0061): master, volume
+  and filer (with the S3/STS gateway) as StatefulSets. Release it into
+  `paas-storage`; the S3 identities and STS role come from an existing Secret
+  (see deploy/helm/seaweedfs/README.md).
+type: application
+version: 0.1.0
+appVersion: "4.59"

@@ -1,0 +1,30 @@
+image:
+  repository: ghcr.io/minerva/kv-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+config:
+  iamPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  projectAddr: traefik.traefik.svc.cluster.local:8000
+  # ProjectPlatformAdminService.ReserveQuota (ADR-0097); empty disables the KV quota.
+  projectPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until bootstrap.sh creates the ServiceAccount.
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: kv-admin-hydra-client, key: secret}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+# Audit events go to audit-writer's ingest listener; sourceService must equal the
+# service_name bootstrap.sh registers (audit-writer binds it to the token claim).
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+  sourceService: kv
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

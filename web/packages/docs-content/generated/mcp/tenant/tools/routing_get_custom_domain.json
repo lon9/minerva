@@ -1,0 +1,22 @@
+{
+  "name": "routing_get_custom_domain",
+  "description": "Returns the custom domain identified by custom_domain_id, including its state, the last DNS check result and the certificate expiry once issued.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "custom_domain_id": {
+        "type": "string",
+        "description": "Id of the custom domain."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the domain."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,11 @@
+apiVersion: v2
+name: application-webhook
+description: >-
+  application-webhook (Git push receiver, ADR-0084) for the Platform cluster.
+  ADR-0097 runs admin-tier processes once, in the Platform cluster; the
+  workload clusters are reached through the kubeconfigs in
+  kubeClusters.secretName. CRDs are installed in each workload cluster
+  separately and first.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

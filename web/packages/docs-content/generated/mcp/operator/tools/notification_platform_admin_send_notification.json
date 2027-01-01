@@ -1,0 +1,47 @@
+{
+  "name": "notification_platform_admin_send_notification",
+  "description": "Sends a new notification to the audience chosen by scope: one principal (principal_id), every member of one Project (project_id), every principal (global), or the Operators (operator). It is delivered exactly like an event from any other service and cannot be recalled. Returns the new notification id. The message becomes the displayed event type, so keep it short and human readable.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string",
+        "description": "Short display text shown as the notification's title, at most 128 bytes. Required."
+      },
+      "principal_id": {
+        "type": "string",
+        "description": "Id of the principal to notify. Required when scope is SCOPE_PRINCIPAL; ignored otherwise."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project to notify. Required when scope is SCOPE_PROJECT; ignored otherwise."
+      },
+      "scope": {
+        "type": "string",
+        "description": "Audience of the notification: SCOPE_PRINCIPAL (one principal), SCOPE_PROJECT (one Project), SCOPE_GLOBAL or SCOPE_OPERATOR. SCOPE_UNSPECIFIED is rejected.",
+        "enum": [
+          "SCOPE_UNSPECIFIED",
+          "SCOPE_PRINCIPAL",
+          "SCOPE_PROJECT",
+          "SCOPE_GLOBAL",
+          "SCOPE_OPERATOR"
+        ]
+      },
+      "severity": {
+        "type": "string",
+        "description": "Severity: SEVERITY_INFO, SEVERITY_WARNING or SEVERITY_ERROR. SEVERITY_UNSPECIFIED is rejected; pick one explicitly.",
+        "enum": [
+          "SEVERITY_UNSPECIFIED",
+          "SEVERITY_INFO",
+          "SEVERITY_WARNING",
+          "SEVERITY_ERROR"
+        ]
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": true
+}

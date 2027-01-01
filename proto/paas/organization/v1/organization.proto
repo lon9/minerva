@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package paas.organization.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/organization/v1;organizationv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// organization-service-design.md chapter 2. Organization Service is a single process, so as with
+// Project Service's project.proto, OrganizationService is defined in one file. Authorization is
+// self-contained and never calls IAM's CheckPermission (it only looks up the organization_members
+// table, design doc section 3.1 / ADR-0058).
+
+service OrganizationService {
+  rpc CreateOrganization(CreateOrganizationRequest) returns (Organization) {
+    option (paas.mcp.v1.tool) = { description: "Creates a new Organization with the given name and returns it, including its newly assigned organization_id. The caller becomes its first member with role \"owner\"." };
+  }
+  rpc GetOrganization(GetOrganizationRequest) returns (Organization) {
+    option (paas.mcp.v1.tool) = { description: "Fetches a single Organization by organization_id. Returns an error if the caller is not a member or no such organization exists." };
+  }
+  rpc ListOrganizations(ListOrganizationsRequest) returns (ListOrganizationsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Organizations the caller is a member of, paginated via page_size/page_token. Unlike ProjectService.ListProjects, this does not return organizations the caller does not belong to." };
+  }
+
+  // Deliberately not an MCP tool: membership (up to "owner") is access, and what is granted
+  // stays after the agent's MCP client is removed (ADR-0034).
+  rpc AddMember(AddMemberRequest) returns (OrganizationMember);
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "principal_id", description: "Removes principal_id from the Organization identified by organization_id, revoking their organization-level membership. This cannot be undone; the caller must re-confirm the principal_id. Does not affect any Project-level or IAM RoleBinding access the principal separately holds." };
+  }
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the members of the Organization identified by organization_id, including each member's role (\"owner\" or \"member\"), paginated via page_size/page_token." };
+  }
+}
+
+message Organization {
+  string organization_id = 1;
+  string name = 2;
+  string created_by = 3;
+  google.protobuf.Timestamp create_time = 4;
+  google.protobuf.Timestamp update_time = 5;
+}
+
+message CreateOrganizationRequest {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Human-readable name for the new Organization." }];
+  string request_id = 2 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation." }];
+}
+
+message GetOrganizationRequest {
+  string organization_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Organization to fetch." }];
+}
+
+// design doc section 3.1: ListOrganizations returns only the Organizations the calling principal
+// belongs to (so that the "return everything" of ListProjects is not repeated in a new service).
+message ListOrganizationsRequest {
+  int32 page_size = 1 [(paas.mcp.v1.field) = { description: "Maximum number of Organizations to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 2 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListOrganizationsResponse {
+  repeated Organization organizations = 1;
+  string next_page_token = 2;
+}
+
+// role is either "owner" or "member" (the same two values as the CHECK constraint in
+// db/organization/migrations 000002, design doc chapter 4). It is a value self-contained in
+// Organization Service and unrelated to IAM Roles, so it is a plain string rather than role_id.
+message OrganizationMember {
+  string organization_id = 1;
+  string principal_id = 2;
+  string role = 3;
+  google.protobuf.Timestamp create_time = 4;
+}
+
+message AddMemberRequest {
+  string organization_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Organization to add the member to." }];
+  string principal_id = 2 [(paas.mcp.v1.field) = { description: "Id of the user to add as a member. Fails if already a member." }];
+  string role = 3 [(paas.mcp.v1.field) = { description: "Role to grant the new member: either \"owner\" or \"member\"." }];
+}
+
+message RemoveMemberRequest {
+  string organization_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Organization to remove the member from." }];
+  string principal_id = 2 [(paas.mcp.v1.field) = { description: "Id of the user to remove from the Organization's membership." }];
+}
+
+message RemoveMemberResponse {}
+
+message ListMembersRequest {
+  string organization_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Organization whose members to list." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of members to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListMembersResponse {
+  repeated OrganizationMember members = 1;
+  string next_page_token = 2;
+}

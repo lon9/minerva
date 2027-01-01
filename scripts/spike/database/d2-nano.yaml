@@ -1,0 +1,19 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: d2-nano, namespace: spike-db}
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage: {size: 1Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 256Mi}
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      max_connections: "50"
+      work_mem: 2MB
+      maintenance_work_mem: 32MB
+      effective_cache_size: 128MB
+      max_wal_size: 512MB
+      min_wal_size: 80MB

@@ -1,0 +1,59 @@
+image:
+  repository: ""
+  tag: ""
+
+# preferred: replicas (ClickHouse's and the Keepers', separately) go to different nodes where there is room, so a one-node cluster still works.
+# required: two replicas never share a node, and one without a free node stays Pending. Use it in
+# production: a Pod keeps the node its volume is on, so replicas that once shared one can stay there
+# and are lost together with it. Needs at least as many schedulable nodes as replicas.
+podAntiAffinity: preferred
+
+keeper:
+  # ClickHouse Keeper (Raft) needs an odd ensemble; 3 tolerates one loss.
+  image:
+    repository: ""
+    tag: ""
+  replicas: 3
+  storage: {size: 2Gi, storageClassName: ""}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# 1 shard x 2 replicas (ADR-0044). The audit tables are Replicated, so the
+# replica count can grow without a data migration; resharding cannot.
+replicas: 2
+storage: {size: "", storageClassName: ""}
+resources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {memory: 4Gi}
+
+# {cluster} macro and the cluster name of `ON CLUSTER '{cluster}'` DDL.
+clusterName: audit
+
+# Existing Secret holding the users file under the key `users.xml`: the three
+# least-privilege users (audit_runtime, audit_prune, audit_migrate) from
+# deploy/dev/compose/clickhouse/users.d/audit_users.xml with real passwords. Never put
+# passwords in values (they would land in the Helm release Secret).
+usersSecretName: ""
+
+# The user ON CLUSTER DDL connects to the other replicas as, and the key of an
+# existing Secret holding its password (passed in as an env var, never in the
+# ConfigMap).
+distributedDDL:
+  user: audit_migrate
+  passwordSecretRef: {name: "", key: password}
+
+# Replicas replicate to each other without interserver credentials; the
+# NetworkPolicy keeps the interserver and Keeper ports to the ClickHouse Pods.
+networkPolicy:
+  enabled: true
+  # NetworkPolicy "from" peers allowed on the native (9000) and HTTP (8123)
+  # ports: audit-writer, audit-admin and the archive/prune/migrate Jobs. Empty
+  # means no client can connect. The Jobs carry their own `app` label, so list
+  # every one that reaches ClickHouse, not only the long-running Deployments:
+  #   - podSelector: {matchLabels: {app: audit-writer}}
+  #   - podSelector: {matchLabels: {app: audit-admin}}
+  #   - podSelector: {matchLabels: {app: audit-admin-migrate}}
+  #   - podSelector: {matchLabels: {app: audit-admin-archive}}
+  #   - podSelector: {matchLabels: {app: audit-admin-prune}}
+  clientFrom: []

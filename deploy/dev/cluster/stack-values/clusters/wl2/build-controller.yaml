@@ -1,0 +1,17 @@
+config:
+  registryHost: minerva-dev-control-plane:30500
+  registryToken:
+    url: http://minerva-dev-control-plane:30103/token
+hydra:
+  tokenURL: http://minerva-dev-control-plane:30444/oauth2/token
+tagCleanup:
+  registryAdminAddr: minerva-dev-control-plane:30800
+logArchive:
+  storagePlatformAdminAddr: minerva-dev-control-plane:30802
+  s3Endpoint: http://minerva-dev-control-plane:30833
+notification:
+  workerAddr: minerva-dev-control-plane:30802
+# ApplicationPlatformService (MintGitHubInstallationToken for github-app GitCredentials) is on the
+# workload entryPoint behind ForwardAuth, the same NodePort as the other Platform RPCs.
+githubApp:
+  applicationPlatformAddr: minerva-dev-control-plane:30802

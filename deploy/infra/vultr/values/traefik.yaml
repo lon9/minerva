@@ -1,0 +1,10 @@
+# Production's workload entryPoint terminates TLS (the Kind stack turns it off).
+traefik:
+  ports:
+    workload:
+      http:
+        tls:
+          enabled: true
+# The Kind-only router for s3.localtest.me.
+extraDynamicConfig:
+  storage-s3-kind.yml: null

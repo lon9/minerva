@@ -1,0 +1,3 @@
+# Kind: the chart defaults already fit (1 replica). cert-manager (up.sh) issues the
+# certificates the operator and the plugin authenticate each other with.
+plugin-barman-cloud: {}

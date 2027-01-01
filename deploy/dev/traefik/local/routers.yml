@@ -1,0 +1,453 @@
+# Local-dev-only copy of ../routers.yml's API routers, with iam-admin's and
+# project-admin's backends rewritten from their production k8s DNS names to
+# localhost:8081/localhost:8082 (IAM_ADMIN_HTTP_ADDR's and
+# PROJECT_ADMIN_HTTP_ADDR's defaults - see middlewares.yml's file header
+# comment for why this points at localhost rather than a container DNS
+# name).
+#
+# The static catch-all router from ../routers.yml is intentionally omitted:
+# web/console and web/operator-console's Vite dev servers keep serving
+# assets/HMR directly (their vite.config.ts's `server.proxy` now points at
+# this Traefik instance instead of iam-admin directly) - only the Connect
+# API path needs to cross Traefik to pick up ForwardAuth, which is the only
+# thing this local setup exists to add (iam-admin's Connect handlers trust
+# X-Minerva-Principal-* headers that only ForwardAuth ever sets - see
+# services/iam/admin/connect_server.go's callerPrincipal).
+#
+# All three services' server url uses the "h2c://" scheme rather than "http://":
+# cmd/project-admin's own CreateRoleBinding call to iam-admin (ADR-0020) now
+# also crosses this same router (PROJECT_ADMIN_IAM_ADMIN_ADDR points at this
+# Traefik instance, not iam-admin directly, precisely so ForwardAuth sees
+# that call too) as a real HTTP/2 gRPC client, not Connect-JSON - h2c is
+# what keeps trailers/framing intact end-to-end over the plaintext hop both
+# legs already speak (main.go's h2c.NewHandler on the backend, ADR-0002 on
+# why it's cleartext at all). Browser Connect-JSON calls are unaffected:
+# h2c.NewHandler serves both HTTP/1.1 and HTTP/2 cleartext on the same port.
+
+http:
+  routers:
+    web-console-iam-admin-api:
+      rule: "PathPrefix(`/paas.iam.v1.IamAdminService/`)"
+      entryPoints:
+        - web
+      service: iam-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    web-console-project-admin-api:
+      rule: "PathPrefix(`/paas.project.v1.ProjectService/`)"
+      entryPoints:
+        - web
+      service: project-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Audit Log Service's tenant AuditService (audit-log-design.md 3.4節;
+    # AUDIT_ADMIN_HTTP_ADDR's default :8086) - the same same-origin/ForwardAuth
+    # split as the two routers above. The Operator-only platform-admin
+    # variant is routed separately, on the internal entryPoint - see
+    # audit-platform-routers.yml.
+    web-console-audit-api:
+      rule: "PathPrefix(`/paas.audit.v1.AuditService/`)"
+      entryPoints:
+        - web
+      service: audit-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Notification Service's tenant-facing NotificationService
+    # (NOTIFICATION_ADMIN_HTTP_ADDR's default :8089) - same same-origin/
+    # ForwardAuth split as the three routers above. The Operator-only
+    # platform-admin variant is routed separately, on the internal
+    # entryPoint - see notification-platform-routers.yml.
+    web-console-notification-admin-api:
+      rule: "PathPrefix(`/paas.notification.v1.NotificationService/`)"
+      entryPoints:
+        - web
+      service: notification-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Organization Service's tenant-facing OrganizationService
+    # (ORGANIZATION_ADMIN_HTTP_ADDR's default :8093) - same same-origin/
+    # ForwardAuth split as the routers above. OrganizationPlatformAdminService
+    # (internal-only, :8094) is never routed here - see
+    # services/organization/platform_auth.go's own direct-dial auth.
+    web-console-organization-admin-api:
+      rule: "PathPrefix(`/paas.organization.v1.OrganizationService/`)"
+      entryPoints:
+        - web
+      service: organization-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Application Service's tenant-facing ApplicationService
+    # (APPLICATION_ADMIN_HTTP_ADDR's default :8095) - same same-origin/
+    # ForwardAuth split as the routers above. Only reachable while
+    # application-admin (opt-in, needs a cluster) is running.
+    web-console-application-admin-api:
+      rule: "PathPrefix(`/paas.application.v1.ApplicationService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # JobService (ADR-0085) is served by the same application-admin process as
+    # ApplicationService, with the same ForwardAuth split.
+    web-console-application-admin-jobs-api:
+      rule: "PathPrefix(`/paas.application.v1.JobService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # VolumeService (ADR-0176) is served by the same application-admin process as
+    # ApplicationService, with the same ForwardAuth split.
+    web-console-application-admin-volumes-api:
+      rule: "PathPrefix(`/paas.application.v1.VolumeService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # GitCredentialService (ADR-0121) is served by the same application-admin
+    # process as ApplicationService, with the same ForwardAuth split.
+    web-console-application-admin-git-credentials-api:
+      rule: "PathPrefix(`/paas.application.v1.GitCredentialService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # GitHubAppService (ADR-0121): linking GitHub App installations to a Project.
+    web-console-application-admin-github-app-api:
+      rule: "PathPrefix(`/paas.application.v1.GitHubAppService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Function Service's tenant-facing FunctionService
+    # (FUNCTION_ADMIN_HTTP_ADDR's default :8115) - same same-origin/ForwardAuth
+    # split as above. Only reachable while function-admin (opt-in, needs a
+    # cluster) is running.
+    web-console-function-admin-api:
+      rule: "PathPrefix(`/paas.function.v1.FunctionService/`)"
+      entryPoints:
+        - web
+      service: function-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Database Service's tenant-facing DatabaseService
+    # (DATABASE_ADMIN_HTTP_ADDR's default :8119) - same same-origin/ForwardAuth
+    # split as above. Only reachable while database-admin (opt-in, needs a
+    # cluster) is running.
+    web-console-database-admin-api:
+      rule: "PathPrefix(`/paas.database.v1.DatabaseService/`)"
+      entryPoints:
+        - web
+      service: database-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # KV Service's tenant-facing KVService (KV_ADMIN_HTTP_ADDR's default :8128) - same
+    # same-origin/ForwardAuth split as above. Only reachable while kv-admin (opt-in, needs a
+    # cluster) is running.
+    web-console-kv-admin-api:
+      rule: "PathPrefix(`/paas.kv.v1.KVService/`)"
+      entryPoints:
+        - web
+      service: kv-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Workspace Service (WORKSPACE_ADMIN_HTTP_ADDR's default :8132), opt-in like KV Service.
+    web-console-workspace-admin-api:
+      rule: "PathPrefix(`/paas.workspace.v1.WorkspaceService/`)"
+      entryPoints:
+        - web
+      service: workspace-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # manifest-admin's ManifestService (MANIFEST_ADMIN_HTTP_ADDR's default :8134), same split as
+    # above. Only reachable while manifest-admin (opt-in) runs.
+    web-console-manifest-admin-api:
+      rule: "PathPrefix(`/paas.manifest.v1.ManifestService/`)"
+      entryPoints:
+        - web
+      service: manifest-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Secret Service's tenant-facing SecretService (SECRET_ADMIN_HTTP_ADDR's default :8130) - same
+    # same-origin/ForwardAuth split as above. Only reachable while secret-admin (opt-in) runs.
+    web-console-secret-admin-api:
+      rule: "PathPrefix(`/paas.secret.v1.SecretService/`)"
+      entryPoints:
+        - web
+      service: secret-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Metering Service's tenant-facing MeteringService (METERING_ADMIN_HTTP_ADDR's default
+    # :8123) - same same-origin/ForwardAuth split as above. Only reachable while metering-admin
+    # (opt-in) is running. The source-side UsageSourceService is never routed here
+    # (usage-source-routers.yml, internal entryPoint only).
+    web-console-metering-admin-api:
+      rule: "PathPrefix(`/paas.metering.v1.MeteringService/`)"
+      entryPoints:
+        - web
+      service: metering-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Routing Service's tenant-facing RoutingService (ROUTING_ADMIN_HTTP_ADDR's
+    # default :8111) - same same-origin/ForwardAuth split as above. Only
+    # reachable while routing-admin (opt-in, needs a cluster) is running.
+    web-console-routing-admin-api:
+      rule: "PathPrefix(`/paas.routing.v1.RoutingService/`)"
+      entryPoints:
+        - web
+      service: routing-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # AI Service's tenant-facing AiService (ai-service-design.md 5.1) - same same-origin/ForwardAuth
+    # split as above. The Operator-only service shares this listener but has its own
+    # internal-only router (ai-operator-routers.yml); it is never routed here.
+    web-console-ai-admin-api:
+      rule: "PathPrefix(`/paas.ai.v1.AiService/`)"
+      entryPoints:
+        - web
+      service: ai-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # PubSub Service's tenant-facing PubSubService (PUBSUB_ADMIN_HTTP_ADDR's
+    # default :8113) - same same-origin/ForwardAuth split as above. Only
+    # reachable while pubsub-admin (opt-in, `make dev FEATURES=pubsub`) is running.
+    web-console-pubsub-admin-api:
+      rule: "PathPrefix(`/paas.pubsub.v1.PubSubService/`)"
+      entryPoints:
+        - web
+      service: pubsub-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Build Service's tenant-facing BuildService (BUILD_ADMIN_HTTP_ADDR's default
+    # :8097) - same same-origin/ForwardAuth split as above. Only reachable while
+    # build-admin (opt-in, needs a cluster) is running.
+    web-console-build-admin-api:
+      rule: "PathPrefix(`/paas.build.v1.BuildService/`)"
+      entryPoints:
+        - web
+      service: build-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Release Service's tenant-facing ReleaseService (RELEASE_ADMIN_HTTP_ADDR's default
+    # :8099) - same same-origin/ForwardAuth split as above. Only reachable while
+    # release-admin (opt-in, needs a cluster) is running.
+    web-console-release-admin-api:
+      rule: "PathPrefix(`/paas.release.v1.ReleaseService/`)"
+      entryPoints:
+        - web
+      service: release-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Workload Observability's tenant-facing WorkloadObservabilityService
+    # (WORKLOADOBS_ADMIN_HTTP_ADDR's default :8109) - same same-origin/ForwardAuth
+    # split as above. GetWorkloadLogs is a server stream (follow), which the web
+    # entryPoint already carries for WatchNotifications. Only reachable while
+    # workloadobs-admin (opt-in, needs a cluster) is running.
+    web-console-workloadobs-admin-api:
+      rule: "PathPrefix(`/paas.workloadobs.v1.WorkloadObservabilityService/`)"
+      entryPoints:
+        - web
+      service: workloadobs-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Config Service's tenant-facing ConfigService (CONFIG_ADMIN_HTTP_ADDR's default
+    # :8106) - same same-origin/ForwardAuth split as above. Only reachable while
+    # config-admin (opt-in, needs a cluster) is running.
+    web-console-config-admin-api:
+      rule: "PathPrefix(`/paas.config.v1.ConfigService/`)"
+      entryPoints:
+        - web
+      service: config-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Storage Service's tenant-facing StorageService (STORAGE_ADMIN_HTTP_ADDR's default
+    # :8101) - same same-origin/ForwardAuth split as above. Only reachable while
+    # storage-admin (opt-in, needs a cluster) is running. The trusted-service
+    # platform-admin variant is never routed here - see storage-platform-routers.yml's
+    # internal-only entryPoint.
+    web-console-storage-admin-api:
+      rule: "PathPrefix(`/paas.storage.v1.StorageService/`)"
+      entryPoints:
+        - web
+      service: storage-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Container Registry's tenant-facing RegistryService (REGISTRY_ADMIN_API_HTTP_ADDR,
+    # :8105) - same same-origin/ForwardAuth split as the services above, scoped to
+    # this service's own procedure-path prefix (registryv1connect.RegistryServiceName),
+    # never the broader "paas.registry.v1." package. The token endpoint (:8103) is
+    # not routed here: docker clients authenticate against it directly.
+    web-console-registry-admin-api:
+      rule: "PathPrefix(`/paas.registry.v1.RegistryService/`)"
+      entryPoints:
+        - web
+      service: registry-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+  services:
+    iam-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8081"
+
+    project-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8082"
+
+    audit-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8086"
+
+    notification-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8089"
+
+    organization-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8093"
+
+    application-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8095"
+
+    function-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8115"
+
+    database-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8119"
+
+    kv-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8128"
+
+    workspace-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8132"
+
+    secret-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8130"
+
+    manifest-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8134"
+
+    metering-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8123"
+
+    routing-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8111"
+
+    # ai-admin's main listener (:8125), not the internal-only service-operator listener (:8126).
+    ai-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8125"
+
+    # pubsub-admin's main listener (PUBSUB_ADMIN_HTTP_ADDR's default).
+    pubsub-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8113"
+
+    build-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8097"
+
+    release-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8099"
+
+    workloadobs-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8109"
+
+    registry-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8105"
+
+    config-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8106"
+
+    storage-admin:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8101"

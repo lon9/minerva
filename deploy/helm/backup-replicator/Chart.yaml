@@ -1,0 +1,12 @@
+apiVersion: v2
+name: backup-replicator
+description: >-
+  Daily off-cluster replication of the backups that live in the Platform's SeaweedFS
+  (tenant DB backups in sys-database-backups, the audit archive) to an S3-compatible bucket in
+  another failure domain (ADR-0137). The replica is encrypted (rclone crypt) and only ever
+  copied to, never mirrored, so deleting or corrupting the source cannot reach it. Platform
+  Postgres and etcd do not use this chart: they write off-cluster directly (postgres `backup`,
+  etcd-snapshot).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

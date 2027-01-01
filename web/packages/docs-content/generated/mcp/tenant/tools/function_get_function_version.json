@@ -1,0 +1,27 @@
+{
+  "name": "function_get_function_version",
+  "description": "Returns the FunctionVersion identified by function_version_id, including its phase.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_version_id": {
+        "type": "string",
+        "description": "Id of the FunctionVersion to fetch."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

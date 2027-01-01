@@ -1,0 +1,93 @@
+version: 2
+
+# Dependabot version updates. Security updates are configured separately in
+# the repository settings.
+#
+# - Weekly cadence and a small PR limit keep CI load and noise down.
+# - OpenTelemetry modules are grouped so otel / otel/sdk / otel/trace move together.
+# - Kubernetes libraries are grouped and major bumps are not proposed, because
+#   controller-runtime / client-go / apimachinery must move in lockstep.
+# - Major bumps are proposed, but only minor/patch updates are grouped (npm,
+#   otel, actions). Each major arrives as its own PR so one breaking change
+#   cannot block the rest, and can be reviewed and migrated on its own.
+# - The Node base image (deploy/images/*-console) must move together with
+#   mise.toml and ci.yml NODE_VERSION (scripts/check-tool-versions.sh).
+#   Dependabot only edits the Dockerfile, so adopt a new Node major in one PR
+#   by hand rather than merging the Docker bump alone.
+# - scripts/spike/** is throwaway and intentionally not tracked.
+# - Commits get "Signed-off-by: dependabot[bot]" automatically, which satisfies
+#   .github/workflows/dco.yml.
+
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - "/"
+      - "/sdk/go"
+      - "/apps/agent-orchestrator"
+      - "/proto/paas"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      opentelemetry:
+        patterns:
+          - "go.opentelemetry.io/*"
+        update-types:
+          - minor
+          - patch
+      kubernetes:
+        patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "k8s.io/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "sigs.k8s.io/*"
+        update-types: ["version-update:semver-major"]
+
+  # pnpm workspace rooted at the repository root (web/console, web/operator-console, web/packages/*).
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      web-minor-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directories:
+      - "/cmd/registry-s3-credentials"
+      - "/deploy/images/agent-orchestrator-workspace"
+      - "/deploy/images/service"
+      - "/deploy/images/operator-console"
+      - "/deploy/images/web-console"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"

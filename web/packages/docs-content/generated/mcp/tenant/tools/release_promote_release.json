@@ -1,0 +1,27 @@
+{
+  "name": "release_promote_release",
+  "description": "Makes a never-activated Release the Application's active Release, starting its rollout according to the Release's rollout strategy. Fails with FAILED_PRECONDITION if the Release has already been active or has failed; use RollbackRelease to return to a previous Release.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "release_id": {
+        "type": "string",
+        "description": "Id of the never-activated Release to make active."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,71 @@
+# Passed through to the upstream kube-state-metrics chart.
+kube-state-metrics:
+  # Labels are dropped unless allowlisted. project-usage-rules.yml joins a Pod
+  # to its Project through kube_namespace_labels{label_paas_dev_project_id}, and
+  # splits compute by service through kube_pod_labels{label_paas_dev_workload_kind}
+  # (label_paas_dev_build_id marks Build Pods, which are left out of compute).
+  # The Pod's own project-id label is deliberately not exported: the Namespace
+  # label is the one a tenant cannot forge on a Pod.
+  metricLabelsAllowlist:
+    - namespaces=[paas.dev/project-id]
+    - pods=[paas.dev/workload-kind,paas.dev/build-id]
+  # Only the four metrics the usage rules read. Without this each Pod exports
+  # about 28 series instead of about 7 (ADR-0123 Phase 0 M5); the Prometheus
+  # chart additionally drops kube_pod_status_phase for non-Running phases.
+  metricAllowlist:
+    - kube_namespace_labels
+    - kube_pod_labels
+    - kube_pod_status_phase
+    - kube_pod_container_resource_requests
+    # workloadobs's ready replicas (services/workloadobs/query.go); the Prometheus chart keeps it.
+    - kube_deployment_status_replicas_ready
+    # DeploymentReplicasUnavailable (prometheus rules/target-down-alerts.yml): a Pod that never
+    # reaches Running has no scrape target. One series per Deployment; the Prometheus chart drops it
+    # for the env-* tenant namespaces.
+    - kube_deployment_status_replicas_unavailable
+    # EtcdSnapshotStale / BackupReplicationStale (prometheus rules/platform-health-alerts.yml): the
+    # last time each CronJob succeeded. One series per CronJob.
+    - kube_cronjob_status_last_successful_time
+    # EtcdSnapshotMissing / BackupReplicationMissing: exists as soon as the CronJob does.
+    - kube_cronjob_created
+    # ClusterPodsUnschedulable and ClusterPodCountNearLimit (prometheus
+    # rules/cluster-physical-alerts.yml, ADR-0146): a series per unschedulable Pod, and a few per
+    # node.
+    - kube_pod_status_unschedulable
+    - kube_node_status_allocatable
+  # Only the collectors the usage rules, workloadobs and the physical capacity alerts read (resource-minimization
+  # decision, 2026-09-09); the default set exports every kind and costs memory.
+  collectors:
+    - namespaces
+    - pods
+    - deployments
+    - cronjobs
+    - nodes
+  # Matches the Prometheus chart's scrape target
+  # kube-state-metrics.kube-system.svc.cluster.local:8080.
+  fullnameOverride: kube-state-metrics
+  # Memory is dominated by the informer cache, not by what is exported, and
+  # grows with Pods: about 12KB per Pod (ADR-0123 Phase 0 M5). 512Mi holds
+  # about 35,000 Pods; ADR-0097's 50,000-Pod cluster needs about 600Mi, so raise
+  # the limit (or shard) for a cluster that large.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 512Mi
+  # It lists every tenant's Namespaces and Pods to whoever asks: the platform's Prometheus alone may.
+  networkPolicy:
+    enabled: true
+    ingress:
+      - from:
+          - namespaceSelector:
+              matchLabels: {kubernetes.io/metadata.name: monitoring}
+            podSelector:
+              matchLabels: {app: prometheus}
+        ports:
+          - {protocol: TCP, port: http}
+    # The subchart's policy covers egress too, and without a rule would cut off the apiserver.
+    egress:
+      - {}

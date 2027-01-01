@@ -1,0 +1,2 @@
+DROP INDEX notification_reads_event_id_idx;
+DROP INDEX notification_events_project_id_idx;

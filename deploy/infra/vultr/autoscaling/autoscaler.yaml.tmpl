@@ -1,0 +1,71 @@
+# Cluster Autoscaler for one workload cluster, running in the management cluster beside the
+# Cluster API objects. It reads the workload cluster by the Secret ${CLUSTER}-kubeconfig.
+# Scale-down is on, with short timers, so that the window sees a node removed.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cluster-autoscaler-${CLUSTER}
+  namespace: ${NAMESPACE}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cluster-autoscaler-${CLUSTER}
+  namespace: ${NAMESPACE}
+rules:
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machinedeployments, machinedeployments/scale, machinesets, machinesets/scale, machinepools, machines]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [infrastructure.cluster.x-k8s.io]
+    resources: [vultrmachinetemplates]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cluster-autoscaler-${CLUSTER}
+  namespace: ${NAMESPACE}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: "cluster-autoscaler-${CLUSTER}"}
+subjects:
+  - {kind: ServiceAccount, name: "cluster-autoscaler-${CLUSTER}", namespace: "${NAMESPACE}"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cluster-autoscaler-${CLUSTER}
+  namespace: ${NAMESPACE}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: "cluster-autoscaler-${CLUSTER}"}
+  template:
+    metadata:
+      labels: {app: "cluster-autoscaler-${CLUSTER}"}
+    spec:
+      serviceAccountName: cluster-autoscaler-${CLUSTER}
+      containers:
+        - name: cluster-autoscaler
+          image: registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0
+          command:
+            - /cluster-autoscaler
+            - --cloud-provider=clusterapi
+            - --kubeconfig=/workload/value
+            - --clusterapi-cloud-config-authoritative
+            - --node-group-auto-discovery=clusterapi:namespace=${NAMESPACE},clusterName=${CLUSTER}
+            - --leader-elect=false
+            - --max-node-provision-time=15m
+            - --scale-down-delay-after-add=2m
+            - --scale-down-unneeded-time=2m
+            - --skip-nodes-with-system-pods=false
+          env:
+            # The CRDs' version here, instead of discovering it, which needs a cluster-wide read.
+            - {name: CAPI_VERSION, value: v1beta2}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: workload, mountPath: /workload, readOnly: true}
+      volumes:
+        - name: workload
+          secret: {secretName: "${CLUSTER}-kubeconfig"}

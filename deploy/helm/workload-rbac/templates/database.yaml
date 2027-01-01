@@ -1,0 +1,110 @@
+{{- if .Values.components.database }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for database-admin (ADR-0116, the Database RPCs).
+#
+# Cluster-scoped because Databases live in per-Environment Namespaces created
+# on demand. It touches:
+#   - Database (paas.dev): full lifecycle, plus a cluster-wide list for the
+#     per-Project ceilings and the Operator's cross-project list.
+#   - ConfigRevision: list only, to name the revisions that reference a Database.
+#   - Lease: name reservations for Databases (ADR-0130 decision 8).
+#   - CNPG Backup: list and create (ListBackups, TriggerBackup). The Cluster,
+#     ScheduledBackup and ObjectStore are the Orchestrator's.
+#   - Secret: get and update, for the CNPG-created <id>-app / <id>-ca
+#     (credentials read and rotation). The ids are generated per Database, so
+#     resourceNames cannot confine this; the code reads and writes only those two.
+#   - ConfigMap: list, for the tombstone a deleted Database leaves (restore_from).
+#   - StorageClass: allowVolumeExpansion is checked before accepting a grow.
+#   - prometheus:9090 in monitoring: GetUsage reads the CNPG exporter's series
+#     through the apiserver service proxy (only when DATABASE_ADMIN_USAGE_ENABLED).
+#     The proxy is an arbitrary-HTTP path, so the rule is a `get` on exactly that
+#     Service, named the way the apiserver authorizes it; the namespace, Service
+#     and port must match DATABASE_ADMIN_PROMETHEUS_{NAMESPACE,SERVICE,PORT}.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: database-admin
+  namespace: {{ .Values.databaseNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: database-admin
+rules:
+  # pkg/envensure ensures the Environment CRD of the Environment a Database is created in:
+  # Get, then Create when absent.
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, create]
+  - apiGroups: [paas.dev]
+    resources: [databases]
+    # patch: Project deletion marks each Database skip-tombstone (services/database/project_deleter.go).
+    verbs: [get, list, create, update, patch, delete]
+  # Listed (not changed) to name the ConfigRevisions that reference a Database.
+  - apiGroups: [paas.dev]
+    resources: [configrevisions]
+    verbs: [list]
+  # TriggerBackup creates a Backup; ListBackups lists them.
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [list, create]
+  # TriggerBackup reads the Cluster to refuse when the backup plugin is not declared on it.
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get]
+  # Rewrite the CNPG-created <id>-app on rotation (reads come from env-secret-reader-database-admin,
+  # per Environment Namespace). resourceNames cannot name them (the ids are generated per
+  # Database), so the code, not RBAC, confines this to <id>-app and <id>-ca.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [update]
+  # RestoreFrom a deleted Database reads the tombstone ConfigMap it left (ADR-0118).
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [list]
+  # Name reservations (ADR-0130 decision 8): a Lease named name-<scope>-<name> makes a name unique
+  # in an Environment before the object is created. It is created, owned by the object it was
+  # taken for (update), taken over when its creator died (delete) and read to tell the two apart.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+  # UpdateDatabase checks allowVolumeExpansion before accepting a storage grow.
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: database-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: database-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "database-admin" "namespace" .Values.databaseNamespace) | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: database-admin-usage
+  namespace: {{ .Values.monitoringNamespace }}
+rules:
+  - apiGroups: [""]
+    resources: [services/proxy]
+    resourceNames: ["prometheus:9090"]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: database-admin-usage
+  namespace: {{ .Values.monitoringNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: database-admin-usage
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "database-admin" "namespace" .Values.databaseNamespace) | nindent 2 }}
+{{- end }}

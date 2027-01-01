@@ -1,0 +1,278 @@
+# Values for the upstream traefik chart. The entryPoints are the platform's
+# contract, not a tuning surface: web (public control plane), internal
+# (ClusterIP only, ADR-0096), workload (workload-cluster controllers,
+# ADR-0097), apps/appshttp (tenant traffic, ADR-0080) and metrics.
+traefik:
+  # Edge tracing (upstream chart keys). Empty here: the dev stack-values and each workload
+  # cluster's file set the OTLP endpoint (ADR-0131 for workload clusters).
+  tracing: {}
+  providers:
+    kubernetesCRD:
+      enabled: true
+      # Only the Orchestrator creates IngressRoutes in tenant Namespaces and
+      # none of them may reference objects in other Namespaces (ADR-0080).
+      allowCrossNamespace: false
+    # Only cert-manager's HTTP-01 solver Ingresses for custom domains
+    # (ADR-0105); every other Ingress stays ignored.
+    kubernetesIngress:
+      enabled: true
+      ingressClass: acme-solver
+      allowExternalNameServices: false
+      publishedService:
+        enabled: false
+
+  # deploy/helm/traefik/dynamic/*.yml (routers, middlewares) arrive as a ConfigMap built by
+  # templates/dynamic-config.yaml; the upstream chart only reads a directory.
+  additionalArguments:
+    - --providers.file.directory=/etc/traefik/dynamic
+    - --providers.file.watch=true
+  volumes:
+    - name: minerva-traefik-dynamic
+      mountPath: /etc/traefik/dynamic
+      type: configMap
+
+  service:
+    spec:
+      type: LoadBalancer
+    # Reached only from inside the cluster. The internal entryPoint is
+    # exposed on this Service and never on the public one above.
+    additionalServices:
+      internal:
+        spec:
+          type: ClusterIP
+
+  # docs/architecture/scalability-design.md 4.1. Scale out with deployment.replicas, or with
+  # autoscaling.enabled (+ minReplicas/maxReplicas) and
+  # podDisruptionBudget.enabled (+ minAvailable: 1) once there are 2+ replicas;
+  # both stay off here so a single replica can still be drained. Spread is
+  # best-effort (ScheduleAnyway) so small clusters keep scheduling.
+  # Not over zones: a node without the zone label would be ignored, and nothing be spread.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      matchLabelKeys: [pod-template-hash]
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: '{{ template "traefik.name" . }}'
+          app.kubernetes.io/instance: '{{ .Release.Name }}-{{ include "traefik.namespace" . }}'
+
+  ports:
+    web:
+      port: 8000
+      # 80/443 belong to the tenant entryPoints below, so the control plane's
+      # public entryPoint is published on another external port.
+      exposedPort: 8000
+      expose:
+        default: true
+    internal:
+      port: 8001
+      exposedPort: 8001
+      protocol: TCP
+      expose:
+        default: false
+        internal: true
+    workload:
+      port: 8002
+      exposedPort: 8002
+      protocol: TCP
+      expose:
+        default: true
+      # Traefik terminates TLS here itself (the load balancer in front is L4): the iam-authz
+      # and OTLP routes verify client certificates, and Hydra's tlsTermination expects
+      # X-Forwarded-Proto: https. The server certificate (minerva-workload-mtls) must cover
+      # every public name on this entryPoint: workload, hydra, s3, iam-authz, otlp.
+      http:
+        tls:
+          enabled: true
+    tenantnats:
+      # Set `traefik.ports.tenantnats.enabled: false` when Tenant NATS runs on a dedicated
+      # cluster behind its own load balancer (ADR-0150): the entryPoint, Service
+      # port, router file and NetworkPolicy allowance then all disappear.
+      # Tenant NATS for workload clusters (ADR-0046 Decision 6): TCP, TLS
+      # passthrough routed by SNI (dynamic/tenant-nats-routers.yml). 4222 is
+      # the NATS default so a client needs no port in its URL.
+      port: 9422
+      exposedPort: 4222
+      protocol: TCP
+      expose:
+        default: true
+    apps:
+      # Container ports must not clash with the chart's own listeners (8080
+      # traefik, 8000 web, 8443 websecure, 9100 metrics).
+      port: 9443
+      exposedPort: 443
+      protocol: TCP
+      expose:
+        default: true
+      http:
+        tls:
+          enabled: true
+        middlewares:
+          - traefik-apps-default@kubernetescrd
+    appshttp:
+      port: 9080
+      exposedPort: 80
+      protocol: TCP
+      expose:
+        default: true
+      # Redirects to HTTPS via the lowest-priority router in templates/apps.yaml,
+      # not an entryPoint-level redirection, so the ACME HTTP-01 challenge of a
+      # custom domain still reaches its solver (ADR-0105).
+    fninternal:
+      # In-cluster calls to Functions (schedules, dispatchers). Reached via
+      # templates/function-gateway.yaml only; never on the public Service.
+      port: 9082
+      exposedPort: 9082
+      protocol: TCP
+      expose:
+        default: false
+    websecure:
+      # Unused: TLS terminates on apps. Not exposed.
+      expose:
+        default: false
+    metrics:
+      port: 9100
+      expose:
+        default: false
+
+  metrics:
+    prometheus:
+      entryPoint: metrics
+      # Flagger's Traefik queries (ADR-0071) read the per-service series.
+      addServicesLabels: true
+      service:
+        enabled: true
+
+# Services implementing ServiceOperatorService (ADR-0029). Each gets a
+# ClusterIP Service "<name>-operator" onto the internal entryPoint
+# (ADR-0096 2.); add a name here together with its Host router in
+# deploy/helm/traefik/dynamic/service-operator-routers.yml.
+operatorServices:
+  - project
+  - iam
+  - audit
+  - notification
+  - application
+  - build
+  - release
+  - config
+  - workloadobs
+  - storage
+  - registry
+  - routing
+  - pubsub
+  - function
+  - database
+  - kv
+  - workspace
+  - secret
+  - metering
+  - ai
+  - manifest
+
+# Usage sources metering-admin collects from (ADR-0123). Each gets a ClusterIP
+# Service "<name>-usage" onto the internal entryPoint; usage-source-routers.yml
+# tells them apart by that Host. Add a name here together with its Host router.
+usageSources:
+  - workloadobs
+  - build
+  - registry
+  - storage
+  - database
+  - application
+
+# Tenant "apps" entryPoint defaults (ADR-0080). Deliberately no ForwardAuth:
+# tenant apps are public by default and own their authentication.
+# Secrets issued by cert-manager (deploy/cluster/cert-manager/workload-mtls.yaml) in the release
+# Namespace: the server certificate (tls.crt, tls.key) for every public name on the workload
+# entryPoint, and, separately, the public certificate of the CA that signs the workload clusters'
+# client certificates (ca.crt). Traefik watches both (templates/workload-mtls.yaml).
+workloadMTLS:
+  serverSecret: minerva-workload-mtls
+  clientCASecret: minerva-workload-client-ca
+
+apps:
+  rateLimit:
+    average: 100
+    period: 1s
+    burst: 200
+  # Per Host header (one tenant app, whatever its client count), per Traefik replica.
+  hostRateLimit:
+    average: 1000
+    period: 1s
+    burst: 2000
+  # Body cap and the part kept in memory before spilling to disk.
+  maxRequestBodyBytes: 10485760
+  memRequestBodyBytes: 1048576
+  # Secret issued by cert-manager (deploy/cluster/cert-manager/). Empty on a cluster that has no
+  # tenant wildcard (a Platform without workloads): see templates/apps.yaml.
+  defaultCertificateSecret: apps-wildcard-tls
+
+# How the web entryPoint's rate limits identify a client. 0 (default): the peer's address, right
+# when clients or an L4 load balancer that keeps their address connect directly. N > 0: the N-th
+# address from the right of X-Forwarded-For, for N HTTP proxies in front that append to it (1 for
+# a single one). Set it only together with traefik.ports.web.forwardedHeaders.trustedIPs naming
+# those proxies: without them Traefik drops the header, and every client shares one bucket.
+# Where this cluster also runs tenant workloads, trustedIPs must not contain any address a tenant
+# Pod can connect from, such as the Pod CIDR: tenant Pods reach this port directly, and a trusted
+# one chooses the address it is counted by. Nothing checks this (RUNBOOK, "Trusted proxies on
+# the web entryPoint").
+webClientIPDepth: 0
+
+# The installation's domain: replaces minerva.example in the public Host rules of dynamic/*.yml
+# (registry, s3, mcp, and on the workload entryPoint hydra, iam-authz, otlp, nats). The workload
+# entryPoint's certificate (deploy/cluster/cert-manager/workload-mtls.yaml) must name the same hosts.
+publicDomain: minerva.example
+
+# Upstream of the S3 routes (storage-s3 and workload-storage-s3). Empty uses
+# global.storage.internalS3Endpoint, then the in-cluster SeaweedFS service.
+storageS3Upstream: ""
+
+# Must equal traefik.volumes[0].name; the test pins the two together.
+dynamicConfigMapName: minerva-traefik-dynamic
+
+# Extra file-provider files of this deployment, as {file name: content}, added to the
+# ConfigMap next to dynamic/*.yml. They share the provider with the shipped files, so
+# they can reuse its middlewares and services by name. The Kind stack routes its local
+# public S3 host this way; production sets nothing.
+extraDynamicConfig: {}
+
+# NetworkPolicy for the Traefik pods (ADR-0096 3.). Traefik's own entryPoints
+# stay open; the internal entryPoint only accepts the peers listed here.
+networkPolicy:
+  enabled: true
+  # Peers allowed to reach the internal entryPoint: IAM Admin, Project Service
+  # and the like for ServiceOperatorService, the MCP adapter when its Operator
+  # listener is on (IamPlatformAdminService), plus the Operators' source
+  # addresses. NetworkPolicy "from" entries, e.g.
+  #   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+  # Empty means nobody can reach it.
+  internalFrom: []
+  # Peers allowed to reach the workload entryPoint (workload clusters' controllers, node
+  # agents and OTLP exporters). Empty means any source, which is only acceptable while the
+  # clusters' egress addresses are unknown. Once they are, list each cluster's NAT egress,
+  # e.g. [{ipBlock: {cidr: 203.0.113.10/32}}]. Behind a load balancer the source IP seen here
+  # is the client's only if it preserves it (externalTrafficPolicy: Local or PROXY protocol);
+  # otherwise restrict at the load balancer's allow list instead.
+  workloadFrom: []
+  # Peers allowed to reach the fninternal entryPoint. Its routers carry no
+  # auth (the calling Job or dispatcher is the caller's own workload), but
+  # every Function route is a Host() rule for <function-id>.<ns>.svc, so only
+  # in-cluster pods can name one. The Environments (the label is the Orchestrator's; each one's
+  # egress policy, allow-egress-to-function-gateway, narrows it to its own Functions) and the
+  # trigger dispatcher are the only callers.
+  functionInternalFrom:
+    - namespaceSelector: {matchExpressions: [{key: paas.dev/project-id, operator: Exists}]}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: function}}
+      podSelector: {matchLabels: {app: function-trigger-dispatcher}}
+  # Peers allowed to scrape the metrics entryPoint (Prometheus). Empty means
+  # nobody can.
+  metricsFrom: []
+
+# The web entryPoint (the public control plane) serves plain HTTP: TLS must end at a load balancer
+# in front of it. The chart refuses to render until the release says so, so a plaintext public
+# endpoint is never an omission (OPS-09). The dev stack sets it to true; production sets it only
+# when its load balancer terminates TLS for the web port.
+webTLS:
+  terminatedUpstream: false

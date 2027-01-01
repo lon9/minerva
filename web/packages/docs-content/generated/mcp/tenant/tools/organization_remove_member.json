@@ -1,0 +1,22 @@
+{
+  "name": "organization_remove_member",
+  "description": "Removes principal_id from the Organization identified by organization_id, revoking their organization-level membership. This cannot be undone; the caller must re-confirm the principal_id. Does not affect any Project-level or IAM RoleBinding access the principal separately holds.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string",
+        "description": "Id of the Organization to remove the member from."
+      },
+      "principal_id": {
+        "type": "string",
+        "description": "Id of the user to remove from the Organization's membership."
+      }
+    },
+    "required": [
+      "principal_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

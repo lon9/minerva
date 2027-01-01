@@ -1,0 +1,10 @@
+apiVersion: v2
+name: victorialogs
+description: >-
+  VictoriaLogs Deployment/Service/PersistentVolumeClaim, the tenant workload
+  log store of each workload cluster (docs/design/workload-observability-design.md
+  5章, ADR-0079; per-cluster placement ADR-0099). Reachable only inside the
+  cluster; workloadobs-admin queries it through the API server's service proxy.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

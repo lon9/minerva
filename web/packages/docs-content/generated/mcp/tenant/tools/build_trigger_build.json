@@ -1,0 +1,106 @@
+{
+  "name": "build_trigger_build",
+  "description": "Starts a Build in the Environment identified by environment_id under project_id and returns it with its newly assigned build_id, in phase PENDING (or empty until build-controller picks it up). The Build is immutable; to build again, trigger a new one. Exactly one source variant must be set. Fails with NOT_FOUND if the Environment does not exist in the Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Optional id of the Application the image is built for; omit to build a standalone image."
+      },
+      "builder": {
+        "type": "string",
+        "description": "BUILDPACKS or BUILDKIT; required unless the source is an existing image. BUILDPACKS is INVALID_ARGUMENT on an arm64 cluster (Environment.cluster_arch).",
+        "enum": [
+          "BUILDER_UNSPECIFIED",
+          "BUILDER_BUILDPACKS",
+          "BUILDER_BUILDKIT"
+        ]
+      },
+      "destination_repository": {
+        "type": "string",
+        "description": "Repository name to push to inside the Project's registry namespace. Defaults to the application_id when an Application is given."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to build in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id, application_id and destination_repository returns the Build of the first call, whatever its phase, instead of starting another; the other fields of a retry are ignored. Use a fresh value (for example a UUID) per intended build."
+      },
+      "source": {
+        "type": "object",
+        "properties": {
+          "existing_image": {
+            "type": "string"
+          },
+          "git": {
+            "type": "object",
+            "properties": {
+              "context_dir": {
+                "type": "string",
+                "description": "Optional directory inside the repository to build, e.g. \"services/api\" in a monorepo; empty means the repository root. A relative path without \"..\", leading \"/\" or backslash."
+              },
+              "credential_ref": {
+                "type": "string",
+                "description": "Optional id of a GitCredential for a private repository."
+              },
+              "dockerfile_path": {
+                "type": "string",
+                "description": "Optional Dockerfile to build, as a path from the repository root (not from context_dir), e.g. \"deploy/Dockerfile.api\"; empty means \u003ccontext_dir\u003e/Dockerfile. Only the \"buildkit\" builder reads it. A relative path without \"..\", leading \"/\" or backslash."
+              },
+              "ref": {
+                "type": "string",
+                "description": "Branch, tag or commit; empty means the remote's default branch."
+              },
+              "url": {
+                "type": "string",
+                "description": "Repository URL; https or ssh only. May be left empty when credential_ref is a GitHub App credential: the repository it selects is used."
+              }
+            }
+          },
+          "inline": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string",
+                      "description": "File content, UTF-8 text."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path inside the source tree, e.g. \"index.js\" or \"lib/util.js\". No \"..\", leading \"/\" or backslash."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tarball_object_ref": {
+            "type": "string"
+          }
+        },
+        "description": "Where to build from: a git repository, the tarball_object_ref returned by create_source_upload (for local code), or an existing image (which skips the build)."
+      },
+      "timeout_seconds": {
+        "type": "integer",
+        "description": "Optional build time limit in seconds; 0 uses the platform default."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

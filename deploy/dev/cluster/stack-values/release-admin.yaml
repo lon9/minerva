@@ -1,0 +1,28 @@
+image:
+  repository: ghcr.io/minerva/release-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+config:
+  iamPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  projectAddr: traefik.traefik.svc.cluster.local:8000
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: release-admin-hydra-client, key: secret}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+# Audit events go to audit-writer's ingest listener; sourceService must equal the
+# service_name bootstrap.sh registers (audit-writer binds it to the token claim).
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+  sourceService: release
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

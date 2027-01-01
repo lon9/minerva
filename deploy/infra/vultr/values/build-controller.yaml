@@ -1,0 +1,4 @@
+config:
+  registryPlainHTTP: false
+  registryToken:
+    service: minerva-registry

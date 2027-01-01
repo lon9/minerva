@@ -1,0 +1,65 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "web/console/src/**",
+      "web/operator-console/src/**",
+      "web/packages/*/src/**",
+      "sdk/typescript/src/**",
+      "!**/gen",
+      "!**/generated",
+      "!**/*.css",
+      "!**/node_modules",
+      "!**/dist"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120,
+    "lineEnding": "lf"
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "useImportType": "off",
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        "noExplicitAny": "off",
+        "useIterableCallbackReturn": "error",
+        "noArrayIndexKey": "error",
+        "noAssignInExpressions": "error"
+      },
+      "a11y": {
+        "useButtonType": "error",
+        "noAmbiguousAnchorText": "error",
+        "useAriaPropsSupportedByRole": "error",
+        "useSemanticElements": "error",
+        "noRedundantRoles": "error",
+        "noNoninteractiveTabindex": "error"
+      },
+      "correctness": {
+        "useYield": "error",
+        "useExhaustiveDependencies": "error",
+        "noComponentHookFactories": "error"
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "project_platform_admin_retry_project_deletion_task",
+  "description": "Re-drives one FAILED Project deletion task for one service: it is put back to PENDING with its attempt count reset, so the cleanup runs again. Fails with FAILED_PRECONDITION unless the task is FAILED, and NOT_FOUND if it does not exist. Mutating but not destructive; the attempt is audited.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      },
+      "service_name": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

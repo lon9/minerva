@@ -1,0 +1,29 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+
+  "[go]": {
+    "editor.defaultFormatter": "golang.go",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": { "source.organizeImports": "explicit" }
+  },
+
+  // Linting runs scoped via `make lint-changed`; golangci-lint over the whole module is heavy on
+  // WSL2 (AGENTS.md), so the editor does not lint on save.
+  "go.lintOnSave": "off",
+
+  // Keep gopls from indexing what has no Go code: it is the largest memory cost in the editor.
+  "gopls": {
+    "build.directoryFilters": ["-web", "-node_modules", "-tmp", "-dist"]
+  },
+
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "tmp": true,
+    "pnpm-lock.yaml": true,
+    "go.sum": true,
+    "go.work.sum": true
+  }
+}

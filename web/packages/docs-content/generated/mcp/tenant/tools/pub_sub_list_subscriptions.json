@@ -1,0 +1,34 @@
+{
+  "name": "pub_sub_list_subscriptions",
+  "description": "Lists the Project's Subscriptions, optionally only those of one Topic, paginated via page_size/page_token. Set name (with topic_id) to return only the Subscription with that name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Optional: only the Subscription with exactly this name (names are unique within a Topic, so combine with topic_id)."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Subscriptions to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose Subscriptions to list."
+      },
+      "topic_id": {
+        "type": "string",
+        "description": "Optional: only Subscriptions of this Topic."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

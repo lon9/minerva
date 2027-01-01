@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package paas.database.v1;
+
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/database/v1/database.proto";
+import "paas/mcp/v1/annotations.proto";
+
+option go_package = "github.com/lon9/minerva/proto/paas/database/v1;databasev1";
+
+// DatabasePlatformAdminService is the Operator-or-trusted-system-service surface of database-admin
+// (database-service-design.md 5.1). Like ApplicationPlatformAdminService it is
+// reached through the internal Traefik entrypoint only and is guarded by the
+// is_operator claim alone (ADR-0023: no CheckPermission).
+service DatabasePlatformAdminService {
+  // ListDatabasesAcrossProjects lists Databases of every Project on every
+  // workload cluster, optionally narrowed to one Project, for capacity and
+  // abuse review. A cluster that cannot be reached is an error, never a
+  // silently shorter list.
+  rpc ListDatabasesAcrossProjects(ListDatabasesAcrossProjectsRequest) returns (ListDatabasesAcrossProjectsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists Databases of every Project on every workload cluster, optionally narrowed to one Project, for capacity and abuse review. Each entry carries the Project, Environment, cluster, plan, storage size, high-availability flag, suspended flag and phase. Paginated via page_size/page_token. Read-only. An unreachable cluster fails the call instead of returning a partial list." };
+  }
+
+  // ForceStopDatabase hibernates a Database regardless of the owner's wishes
+  // (abuse or capacity response). The owner can start it again.
+  rpc ForceStopDatabase(ForceStopDatabaseRequest) returns (ForceStopDatabaseResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "database_id", description: "Hibernates a Database regardless of its owner's wishes, for abuse or capacity response. The owner can start it again. reason is required and is written to the owning Project's audit log so the tenant can see why it was stopped. The caller must re-confirm the database_id." };
+  }
+}
+
+message ListDatabasesAcrossProjectsRequest {
+  // project_id is optional: only Databases of this Project.
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Optional: only Databases of this Project." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Databases to return in this page; the server may apply its own smaller cap." }];
+  // page_token is the opaque cursor from a previous response; omit it for the first page.
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response next_page_token; omit to fetch the first page." }];
+}
+
+message DatabaseSummary {
+  string database_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  // cluster_id is the workload cluster holding the Database.
+  string cluster_id = 4;
+  string display_name = 5;
+  string version = 6;
+  DatabasePlan plan = 7;
+  int32 storage_gb = 8;
+  bool high_availability = 9;
+  bool suspended = 10;
+  paas.common.v1.ResourcePhase phase = 11;
+  google.protobuf.Timestamp create_time = 12;
+}
+
+message ListDatabasesAcrossProjectsResponse {
+  repeated DatabaseSummary databases = 1;
+  string next_page_token = 2;
+}
+
+message ForceStopDatabaseRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Database.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Database belongs to.", required: true }];
+  string database_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Database to stop. Must be re-entered as the confirmation." }];
+  // reason is required (non-blank). It is recorded in the owning Project's audit
+  // log so the tenant can see why an Operator stopped its Database.
+  string reason = 4 [(paas.mcp.v1.field) = { description: "Required, non-blank. Why the Database is stopped; recorded in the owning Project audit log and visible to the tenant." }];
+}
+
+message ForceStopDatabaseResponse {}

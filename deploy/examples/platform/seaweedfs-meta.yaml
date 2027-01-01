@@ -1,0 +1,44 @@
+# The filer metadata Postgres that seaweedfs.yaml points at (OPS-01). The same chart as the
+# Platform Postgres, as its own release in SeaweedFS's namespace, installed BEFORE SeaweedFS:
+#
+#   helm upgrade --install seaweedfs-meta deploy/helm/postgres -n paas-storage \
+#     -f deploy/examples/platform/seaweedfs-meta.yaml \
+#     --set revokePublicConnect.timeoutSeconds=840 --timeout 15m
+#
+# It holds the only index of every bucket and object: without it the data on the volume servers
+# cannot be read, so it is backed up like the Platform Postgres (ADR-0137).
+clusterName: seaweedfs-meta
+imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+storage:
+  size: 50Gi
+  storageClassName: REPLACE_ME   # a replicated or local-SSD class; its commit latency bounds S3 writes
+instances: 3
+podAntiAffinity: required         # never two instances on one node; needs 3 nodes
+postgresql:
+  parameters:
+    # Above filer.replicas x filer.metadataStore.postgres.maxConnections (2 x 100), or the last
+    # filer to start crash-loops.
+    max_connections: "250"
+databases:
+  - {name: seaweedfs}
+# The role's Secret is seaweedfs-meta-seaweedfs (kubernetes.io/basic-auth, username seaweedfs),
+# created out of band. The filer reads the same one.
+passwordSecretPrefix: seaweedfs-meta-
+networkPolicy:
+  clientFrom:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: seaweedfs-filer
+# The filer connects to the primary directly (PgBouncer is unverified with it).
+pooler:
+  enabled: false
+backup:
+  enabled: true
+  # Off the cluster, never SeaweedFS itself: it cannot be read without this database.
+  # An existing Secret in this namespace (ACCESS_KEY_ID, ACCESS_SECRET_KEY).
+  endpointURL: https://s3.backup.minerva.example
+  region: ""   # the bucket's; AWS needs it
+  bucket: minerva-postgres-backups      # its own folder: <bucket>/seaweedfs-meta/
+  credentialsSecret: seaweedfs-meta-backup-credentials
+  schedule: "0 30 3 * * *"
+  retentionPolicy: 14d

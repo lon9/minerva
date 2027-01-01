@@ -1,0 +1,17 @@
+# Knative Serving feature flags for the FaaS data plane (ADR-0108). Applied on
+# top of the upstream serving-core ConfigMap with server-side apply, so only
+# these keys are owned (see apply.sh).
+#
+# The first two let the FunctionReconciler set runtimeClassName: gvisor and
+# runAsUser on the Configuration template. secure-pod-defaults makes Knative add
+# seccompProfile, capabilities.drop and runAsNonRoot to the user container and
+# the queue-proxy, which the env-* namespaces' PSS-restricted admission needs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-features
+  namespace: knative-serving
+data:
+  kubernetes.podspec-runtimeclassname: "enabled"
+  kubernetes.podspec-securitycontext: "enabled"
+  secure-pod-defaults: "enabled"

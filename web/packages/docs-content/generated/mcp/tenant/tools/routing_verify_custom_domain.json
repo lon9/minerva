@@ -1,0 +1,22 @@
+{
+  "name": "routing_verify_custom_domain",
+  "description": "Re-checks the domain's DNS records immediately instead of waiting for the next scheduled check. Rate limited per Project; fails with RESOURCE_EXHAUSTED when the limit is hit.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "custom_domain_id": {
+        "type": "string",
+        "description": "Id of the custom domain to re-check."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the domain."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

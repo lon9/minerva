@@ -1,0 +1,19 @@
+apiVersion: v2
+name: traefik
+description: >-
+  The control plane's Traefik (ADR-0096, ADR-0097): the upstream chart wired
+  with the web / internal / workload / apps / metrics entryPoints, the file
+  provider's routers and middlewares from deploy/helm/traefik/dynamic/*.yml, the tenant
+  "apps" middleware and default TLSStore (ADR-0080), a ClusterIP-only Service
+  for the internal entryPoint, and the NetworkPolicy that guards it.
+type: application
+version: 0.1.0
+appVersion: "3.8.3"
+dependencies:
+  # Same version as the dev cluster (deploy/dev/cluster/versions.env,
+  # TRAEFIK_CHART_VERSION) so dev and production exercise the same Traefik.
+  # Helm never upgrades a chart's CRDs: after changing this version, run
+  # deploy/cluster/traefik-crds/apply.sh on every cluster BEFORE helm upgrade (its README).
+  - name: traefik
+    version: 43.4.0
+    repository: https://traefik.github.io/charts

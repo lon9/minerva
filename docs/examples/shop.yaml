@@ -1,0 +1,55 @@
+# A small shop: one Environment with an Application and its Config, plus a
+# Topic and a Subscription. Preview with `minerva plan -f shop.yaml`, apply with
+# `minerva apply -f shop.yaml`.
+apiVersion: minerva.dev/v1
+kind: Environment
+metadata:
+  name: prod
+  project: shop
+---
+apiVersion: minerva.dev/v1
+kind: Application
+metadata:
+  name: api
+  project: shop
+  environment: prod
+spec:
+  displayName: Shop API
+  scaling:
+    minReplicas: 2
+---
+apiVersion: minerva.dev/v1
+kind: Config
+metadata:
+  name: api-config
+  project: shop
+  environment: prod
+spec:
+  data:
+    LOG_LEVEL: info
+  # Secret values are never written here. Store them first
+  # (`minerva secrets create db-password` and `minerva secrets versions add db-password --data-file -`).
+  # A `kind: Secret` document can declare the secret itself, but never its value.
+  # To publish a new value, add a version and raise the number here.
+  secretRefs:
+    - name: DB_PASSWORD
+      secret: db-password
+      version: 1
+---
+apiVersion: minerva.dev/v1
+kind: Topic
+metadata:
+  name: orders
+  project: shop
+spec:
+  retentionSeconds: 86400
+---
+apiVersion: minerva.dev/v1
+kind: Subscription
+metadata:
+  name: billing
+  project: shop
+refs:
+  topic: orders
+spec:
+  maxDeliver: 5

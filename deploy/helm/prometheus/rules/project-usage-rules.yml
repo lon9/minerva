@@ -1,0 +1,79 @@
+# ADR-0123: Project x service CPU/memory request gauges for usage metering.
+# workloadobs-admin owns these rules and reads them through fixed PromQL
+# templates (services/workloadobs/usage_source.go); Metering never reads
+# Prometheus itself.
+#
+# Source metrics come from kube-state-metrics, which must run with
+#   --metric-labels-allowlist=namespaces=[paas.dev/project-id],
+#                              pods=[paas.dev/workload-kind,paas.dev/build-id]
+# (deploy/helm/kube-state-metrics): a Namespace's Project comes from the label
+# EnvironmentReconciler stamps on every env-* Namespace, a Pod's service from
+# its paas.dev/workload-kind label. Only Running Pods count: Pending/Succeeded/
+# Failed Pods hold no resources, and a stopped Application has no Pod so its
+# series is simply absent.
+#
+# service is application, function, job, database, kv, workspace, or unknown (an allowlisted
+# label missing: a gap to alert on). function-schedule folds into function. A
+# Pod with paas.dev/build-id is a Build Pod: it is metered as `build` seconds by
+# build-admin, so it is left out here to avoid counting it twice.
+#
+# Integrate over a window with the evaluation interval, never with avg_over_time:
+#   sum_over_time(paas:project_cpu_requests_cores[1h]) * 30
+# The series vanishes while no Pod runs, so an average covers only the samples
+# that exist and overstates (+64.7% in the Phase 0 spike). The 30 is this
+# group's interval; it must equal workloadobs.RuleEvaluationInterval.
+#
+# paas:usage_rules_heartbeat is always 1. Its sample count over a window proves
+# the rules ran, which is the only way to tell "no Pod ran" (zero) from
+# "Prometheus lost the data" (unknown) when a query comes back empty.
+groups:
+  - name: paas-project-usage
+    interval: 30s
+    # Rules in a group run in order, so each can read the one above it.
+    rules:
+      - record: paas:usage_rules_heartbeat
+        expr: vector(1)
+      - record: paas:namespace_project:info
+        expr: |
+          label_replace(
+            kube_namespace_labels{label_paas_dev_project_id!=""},
+            "project_id", "$1", "label_paas_dev_project_id", "(.+)"
+          ) * 0 + 1
+      - record: paas:pod_service:info
+        expr: |
+          max by (namespace, pod, service) (
+            label_replace(
+              label_replace(
+                label_replace(
+                  label_replace(
+                    kube_pod_labels, "service", "unknown", "", ""
+                  ),
+                  "service", "$1", "label_paas_dev_workload_kind", "(application|job|function|database|kv|workspace)"
+                ),
+                "service", "function", "label_paas_dev_workload_kind", "function-schedule"
+              ),
+              "service", "build", "label_paas_dev_build_id", ".+"
+            )
+          )
+      - record: paas:project_cpu_requests_cores
+        expr: |
+          sum by (project_id, service) (
+            sum by (namespace, pod) (kube_pod_container_resource_requests{resource="cpu"})
+            * on (namespace, pod) group_left ()
+              (kube_pod_status_phase{phase="Running"} == 1)
+            * on (namespace, pod) group_left (service)
+              paas:pod_service:info{service!="build"}
+            * on (namespace) group_left (project_id)
+              max by (namespace, project_id) (paas:namespace_project:info)
+          )
+      - record: paas:project_memory_requests_bytes
+        expr: |
+          sum by (project_id, service) (
+            sum by (namespace, pod) (kube_pod_container_resource_requests{resource="memory"})
+            * on (namespace, pod) group_left ()
+              (kube_pod_status_phase{phase="Running"} == 1)
+            * on (namespace, pod) group_left (service)
+              paas:pod_service:info{service!="build"}
+            * on (namespace) group_left (project_id)
+              max by (namespace, project_id) (paas:namespace_project:info)
+          )

@@ -1,0 +1,7 @@
+# Workload log store (ADR-0079). Third-party image: the tag is pinned here to the
+# version spike 15 measured (versions.env).
+image:
+  tag: v1.56.0
+# A short-lived dev store on kind's default StorageClass.
+persistence:
+  size: 2Gi

@@ -1,0 +1,203 @@
+{{- if .Values.admin.enabled }}
+{{- $a := .Values.admin -}}
+{{- $c := $a.config -}}
+{{- $h := $a.hydra -}}
+{{- $au := $a.audit -}}
+{{- $k := .Values.kubeClusters -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $mount := "/etc/minerva/kubeconfigs" -}}
+{{- /* ADR-0147: one token per workload cluster, each with its own audience; "default" is this cluster. */ -}}
+{{- $tokenClusters := list -}}
+{{- if and $k.tokenAudiencePrefix $k.tokenClusterIDs -}}
+{{- $tokenClusters = without ($k.tokenClusterIDs | uniq | sortAlpha) "default" -}}
+{{- end -}}
+{{- range $name, $value := dict "admin.image.repository" $a.image.repository "admin.image.tag" $a.image.tag "admin.config.iamPlatformAdminAddr" $c.iamPlatformAdminAddr "admin.config.projectAddr" $c.projectAddr "admin.hydra.tokenURL" $h.tokenURL "admin.hydra.clientID" $h.clientID "admin.hydra.clientSecretRef.name" $h.clientSecretRef.name "admin.hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "function.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $k.tokenClusterIDs -}}
+{{- include "function.requireNonEmpty" (dict "name" "kubeClusters.secretName (kubeClusters.tokenClusterIDs is set)" "value" $k.secretName) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: function-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: function-admin
+spec:
+  {{- if not $a.autoscaling.enabled }}
+  replicas: {{ $a.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: function-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ $a.service.httpPort }}"
+      labels:
+        app: function-admin
+    spec:
+      serviceAccountName: function-admin
+      {{- if $a.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: function-admin
+        {{- if .Values.admin.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: function-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: function-admin
+          image: "{{ $a.image.repository }}:{{ $a.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ $a.service.httpPort }}
+            - name: svc-operator
+              containerPort: {{ $a.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          env:
+            - name: FUNCTION_ADMIN_JWKS_URL
+              value: {{ required "admin.jwt.jwksURL is required" .Values.admin.jwt.jwksURL | quote }}
+            - name: FUNCTION_ADMIN_JWT_ISSUER
+              value: {{ required "admin.jwt.issuer is required" .Values.admin.jwt.issuer | quote }}
+            - name: FUNCTION_ADMIN_JWT_AUDIENCE
+              value: {{ required "admin.jwt.audience is required" .Values.admin.jwt.audience | quote }}
+            - name: FUNCTION_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int $a.service.httpPort) | quote }}
+            - name: FUNCTION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int $a.service.serviceOperatorPort) | quote }}
+            - name: FUNCTION_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $c.iamPlatformAdminAddr | quote }}
+            - name: FUNCTION_ADMIN_PROJECT_ADDR
+              value: {{ $c.projectAddr | quote }}
+            - name: FUNCTION_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: FUNCTION_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: FUNCTION_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: FUNCTION_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $c.projectPlatformAdminAddr }}
+            - name: FUNCTION_ADMIN_PROJECT_PLATFORM_ADMIN_ADDR
+              value: {{ $c.projectPlatformAdminAddr | quote }}
+            {{- end }}
+            {{- if $c.registryHost }}
+            - name: FUNCTION_ADMIN_REGISTRY_HOST
+              value: {{ $c.registryHost | quote }}
+            {{- end }}
+            {{- if $c.invokeAddr }}
+            - name: FUNCTION_ADMIN_INVOKE_ADDR
+              value: {{ $c.invokeAddr | quote }}
+            {{- if $c.invokeCASecret.name }}
+            - name: FUNCTION_ADMIN_INVOKE_CA_FILE
+              value: {{ printf "/etc/minerva/invoke-ca/%s" $c.invokeCASecret.key | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $au.writerAddr }}
+            - name: FUNCTION_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $au.writerAddr | quote }}
+            {{- if $au.sourceService }}
+            - name: FUNCTION_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $au.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $k.secretName }}
+            - name: PLATFORM_KUBE_CLUSTERS_DIR
+              value: {{ $mount | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if and $c.invokeAddr $c.invokeCASecret.name }}
+            - name: invoke-ca
+              mountPath: /etc/minerva/invoke-ca
+              readOnly: true
+            {{- end }}
+            {{- if $k.secretName }}
+            - name: kubeconfigs
+              mountPath: {{ $mount }}
+              readOnly: true
+            {{- if $tokenClusters }}
+            - name: workload-token
+              mountPath: /var/run/secrets/minerva-workload
+              readOnly: true
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- if and $c.invokeAddr $c.invokeCASecret.name }}
+        - name: invoke-ca
+          secret:
+            secretName: {{ $c.invokeCASecret.name | quote }}
+            items:
+              - key: {{ $c.invokeCASecret.key | quote }}
+                path: {{ $c.invokeCASecret.key | quote }}
+        {{- end }}
+        {{- if $k.secretName }}
+        - name: kubeconfigs
+          secret:
+            secretName: {{ $k.secretName | quote }}
+        {{- if $tokenClusters }}
+        - name: workload-token
+          projected:
+            sources:
+              {{- range $id := $tokenClusters }}
+              - serviceAccountToken:
+                  audience: {{ printf "%s-%s" $k.tokenAudiencePrefix $id | quote }}
+                  expirationSeconds: {{ $k.tokenExpirationSeconds }}
+                  path: {{ printf "%s/token" $id | quote }}
+              {{- end }}
+        {{- end }}
+        {{- end }}
+{{- end }}

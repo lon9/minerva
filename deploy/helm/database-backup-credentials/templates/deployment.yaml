@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: database-backup-credentials
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: database-backup-credentials
+spec:
+  # Fixed at 1: the manager runs without leader election. A second replica would be harmless
+  # (the writes are idempotent) but would fetch a second STS set from Storage for nothing.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: database-backup-credentials
+  template:
+    metadata:
+      labels:
+        app: database-backup-credentials
+    spec:
+      serviceAccountName: database-backup-credentials
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: database-backup-credentials
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: health
+              containerPort: {{ .Values.healthPort }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            {{- if .Values.platformCA.configMapName }}
+            - name: DATABASE_BACKUP_CREDENTIALS_PLATFORM_CA_FILE
+              value: /etc/minerva/platform-ca/ca.crt
+            {{- end }}
+            - name: DATABASE_BACKUP_CREDENTIALS_STORAGE_PLATFORM_ADMIN_ADDR
+              value: {{ required "storagePlatformAdminAddr is required" .Values.storagePlatformAdminAddr | quote }}
+            - name: DATABASE_BACKUP_CREDENTIALS_HYDRA_TOKEN_URL
+              value: {{ required "hydra.tokenURL is required" .Values.hydra.tokenURL | quote }}
+            - name: DATABASE_BACKUP_CREDENTIALS_HYDRA_CLIENT_ID
+              value: {{ required "hydra.clientID is required" .Values.hydra.clientID | quote }}
+            - name: DATABASE_BACKUP_CREDENTIALS_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "hydra.clientSecretRef.name is required" .Values.hydra.clientSecretRef.name | quote }}
+                  key: {{ required "hydra.clientSecretRef.key is required" .Values.hydra.clientSecretRef.key | quote }}
+            - name: PLATFORM_DATABASE_BACKUP_OBJECT_STORE
+              value: {{ required "backup.objectStore is required" .Values.backup.objectStore | quote }}
+            - name: PLATFORM_DATABASE_BACKUP_CREDENTIALS_SECRET
+              value: {{ required "backup.credentialsSecret is required" .Values.backup.credentialsSecret | quote }}
+            - name: DATABASE_BACKUP_CREDENTIALS_HEALTH_ADDR
+              value: {{ printf ":%d" (int .Values.healthPort) | quote }}
+          {{- if .Values.platformCA.configMapName }}
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /etc/minerva/platform-ca
+              readOnly: true
+      volumes:
+        - name: platform-ca
+          configMap:
+            name: {{ .Values.platformCA.configMapName | quote }}
+          {{- end }}

@@ -1,0 +1,72 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+# Above 1, the controller elects a leader through a Lease in the release namespace
+# (workload-rbac grants it); spread replicas with the cluster's own scheduling policy.
+replicas: 1
+
+# Keeps one replica up through a node drain; rendered only when replicas > 1, because a
+# budget on a single replica would block the drain.
+podDisruptionBudget:
+  enabled: true
+
+image:
+  repository: ""
+  tag: ""
+
+# The SeaweedFS endpoint and admin keys are not values here: storage-controller reads the
+# StorageCell resources (deploy/helm/storage-cell) and the Secrets they name through the
+# Kubernetes API (workload-rbac grants the reads). A Bucket is created in the cell its
+# status.cell names.
+
+# Process defaults apply when empty. deletionGracePeriod is a Go duration (such
+# as 168h) between a Bucket's soft delete and the bucket purge.
+config:
+  deletionGracePeriod: ""
+
+# Prometheus scrape endpoint (no authentication, so it stays off Traefik).
+metrics:
+  port: 9093
+
+# UsageSourceService (ADR-0123) for Metering. Served only on the internal
+# entryPoint, never the public one; it reads the collector's last scan.
+usage:
+  port: 8122
+
+# storage-controller's trusted ServiceAccount, used only to publish bucket.failed
+# to notification-worker. Needed exactly when notification.workerAddr is set;
+# the identity is the Storage Service's, shared with storage-admin. The secret
+# is read from an existing Secret, never a value.
+notification:
+  workerAddr: ""
+  sourceService: ""
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Required. The Traefik namespace is admitted on the usage port (Metering reaches
+# it through the internal entryPoint); prometheusNamespace admits the scrape on
+# the metrics port. Without traefikNamespace the render fails. Egress is left
+# open (SeaweedFS, the Kubernetes API, notification-worker).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Parallel reconciles per controller (IMP-19; pkg/reconcileconc, 1-64). `all` sets the process
+# default; `bucket` sets the Bucket controller. A Bucket of a cell that does not answer holds a
+# worker for the whole call timeout (30s), so one worker would mark a stopped cell's Buckets one
+# by one and hold back every other cell's.
+reconcileConcurrency:
+  bucket: 8

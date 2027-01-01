@@ -1,0 +1,23 @@
+{
+  "name": "k_v_delete_k_v_store",
+  "description": "Permanently deletes the KVStore identified by kv_store_id with its contents. This cannot be undone; the caller must re-confirm the kv_store_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "kv_store_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kv_store_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

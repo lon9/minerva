@@ -1,0 +1,5 @@
+packages:
+  - "web/console"
+  - "web/operator-console"
+  - "web/packages/*"
+  - "sdk/typescript"

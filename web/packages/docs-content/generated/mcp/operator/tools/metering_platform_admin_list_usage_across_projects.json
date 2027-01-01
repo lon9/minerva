@@ -1,0 +1,33 @@
+{
+  "name": "metering_platform_admin_list_usage_across_projects",
+  "description": "Ranks every Project by its usage of one meter over a time window, highest usage first, so heavy users can be spotted. Each entry carries the Project, its Organization and the quantity; a Project with no complete day has no quantity and sorts last. Paginated via page_size/page_token. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "end_time": {
+        "type": "string",
+        "description": "Window end (exclusive); rounded up to a UTC day boundary.",
+        "format": "date-time"
+      },
+      "meter": {
+        "type": "string",
+        "description": "Required. The meter to rank by, as listed by ListMeters."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Projects to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response next_page_token; omit to fetch the first page."
+      },
+      "start_time": {
+        "type": "string",
+        "description": "Window start (inclusive); rounded down to a UTC day boundary.",
+        "format": "date-time"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

@@ -1,0 +1,25 @@
+# kind-only. On a workload-only cluster the Platform is not in the cluster: tenant Pods reach its
+# S3 (Database WAL/backups), tenant NATS, gateway and, for Build Pods pushing images, the zot
+# registry and the registry-admin token endpoint through the NodePorts of platform-expose.yaml
+# on the docker network. The Environment egress rules (ADR-0081) deny private ranges, which is
+# where those addresses are, so this opens just those ports for Environment Namespaces. Production
+# reaches the same services through Traefik on a public address, which allow-egress-internet
+# already permits. Applied by `stack.sh workload`.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: dev-platform-nodeport-egress
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: "k8s:io.cilium.k8s.namespace.labels.paas.dev/project-id", operator: Exists}
+      - {key: "k8s:paas.dev/workload-kind", operator: NotIn, values: [workspace]}
+  egress:
+    - toCIDR: [172.16.0.0/12]
+      toPorts:
+        - ports:
+            - {port: "30833", protocol: TCP}
+            - {port: "30422", protocol: TCP}
+            - {port: "30800", protocol: TCP}
+            - {port: "30500", protocol: TCP}
+            - {port: "30103", protocol: TCP}

@@ -1,0 +1,16 @@
+{
+  "sts": {
+    "tokenDuration": "1h",
+    "maxSessionLength": "12h",
+    "issuer": "minerva-storage",
+    "signingKey": "REPLACE_WITH_FIXED_BASE64_KEY_FROM_openssl_rand_-base64_32"
+  },
+  "policy": {"defaultEffect": "Deny", "storeType": "memory"},
+  "roles": [{
+    "roleName": "TenantAccess",
+    "roleArn": "arn:aws:iam::role/TenantAccess",
+    "trustPolicy": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::000000000000:user/admin"}, "Action": ["sts:AssumeRole"]}]},
+    "attachedPolicies": ["S3Full"]
+  }],
+  "policies": [{"name": "S3Full", "document": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["s3:*"], "Resource": ["*"]}]}}]
+}

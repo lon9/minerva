@@ -1,0 +1,189 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $r := .Values.clickhouse.runtimeDsnSecretRef -}}
+{{- $au := .Values.audit -}}
+{{- $ar := .Values.archive -}}
+{{- $pk := $ar.publicKeys -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $keysDir := "/etc/minerva/archive-keys" -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "clickhouse.runtimeDsnSecretRef.name" $r.name "clickhouse.runtimeDsnSecretRef.key" $r.key -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- /* Bucket verification needs the IAM self-grant address before Hydra, so a missing address is named first. */ -}}
+{{- if $ar.storageAddr -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" "archive.iamPlatformAdminAddr (archive.storageAddr is set)" "value" $ar.iamPlatformAdminAddr) -}}
+{{- end -}}
+{{- /* Audit recording and bucket verification both call as the trusted ServiceAccount: the Hydra client is needed only then. */ -}}
+{{- $needHydra := or $au.writerAddr $ar.storageAddr -}}
+{{- if $needHydra -}}
+{{- range $name, $value := dict "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" (printf "%s (audit.writerAddr or archive.storageAddr is set)" $name) "value" $value) -}}
+{{- end -}}
+{{- end -}}
+{{- /* A ConfigMap without its file key (or the reverse) would point the process at nothing. */ -}}
+{{- if or $pk.configMapName $pk.key -}}
+{{- range $name, $value := dict "archive.publicKeys.configMapName" $pk.configMapName "archive.publicKeys.key" $pk.key -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: audit-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: audit-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: audit-admin
+        app.kubernetes.io/name: audit-admin
+    spec:
+      serviceAccountName: audit-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: audit-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: audit-admin
+        {{- end }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      containers:
+        - name: audit-admin
+          image: "{{ include "audit-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "audit-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: platform
+              containerPort: {{ .Values.listen.platformPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: AUDIT_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: AUDIT_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: AUDIT_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: AUDIT_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: AUDIT_ADMIN_PLATFORM_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.platformPort) | quote }}
+            - name: AUDIT_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: AUDIT_CLICKHOUSE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $r.name | quote }}
+                  key: {{ $r.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: AUDIT_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $c.internalProjectID }}
+            - name: AUDIT_ADMIN_INTERNAL_PROJECT_ID
+              value: {{ $c.internalProjectID | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: AUDIT_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: AUDIT_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | quote }}
+            {{- end }}
+            {{- if $au.writerAddr }}
+            - name: AUDIT_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $au.writerAddr | quote }}
+            {{- if $au.sourceService }}
+            - name: AUDIT_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $au.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $ar.storageAddr }}
+            - name: AUDIT_ADMIN_STORAGE_ADDR
+              value: {{ $ar.storageAddr | quote }}
+            - name: AUDIT_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $ar.iamPlatformAdminAddr | quote }}
+            {{- end }}
+            {{- if $needHydra }}
+            - name: AUDIT_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: AUDIT_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: AUDIT_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if $pk.configMapName }}
+            - name: AUDIT_ADMIN_ARCHIVE_PUBLIC_KEYS_FILE
+              value: {{ printf "%s/%s" $keysDir $pk.key | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if $pk.configMapName }}
+            - name: archive-public-keys
+              mountPath: {{ $keysDir }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- if $pk.configMapName }}
+        - name: archive-public-keys
+          configMap:
+            name: {{ $pk.configMapName | quote }}
+        {{- end }}

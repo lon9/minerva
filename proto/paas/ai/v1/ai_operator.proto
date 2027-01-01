@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package paas.ai.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/ai/v1;aiv1";
+
+import "paas/ai/v1/ai.proto";
+
+// ai-service-design.md 5.2. Manages operator-scope credentials (dedicated to operator features
+// such as the Operator Console assistant; never used to resolve tenant credentials).
+// Protected by the is_operator claim and served only on the operator-only entry point (ADR-0017).
+// OPERATOR scope has only one row. Messages are shared with ai.proto.
+service AiOperatorService {
+  rpc CreateOperatorAiCredential(CreateOperatorAiCredentialRequest) returns (AiCredential);
+  // resource.etag is required: INVALID_ARGUMENT if missing, ABORTED if stale.
+  rpc UpdateOperatorAiCredential(UpdateAiCredentialRequest) returns (AiCredential);
+  rpc DeleteOperatorAiCredential(DeleteAiCredentialRequest) returns (DeleteOperatorAiCredentialResponse);
+  rpc SetOperatorAiCredentialEnabled(SetAiCredentialEnabledRequest) returns (AiCredential);
+  rpc GetOperatorAiCredential(GetOperatorAiCredentialRequest) returns (AiCredential);
+  rpc VerifyOperatorAiCredential(VerifyAiCredentialRequest) returns (AiCredential);
+}
+
+message CreateOperatorAiCredentialRequest {
+  AiProvider provider = 1;
+  string base_url = 2;
+  string api_key = 3;
+  string fast_model = 4;
+  string smart_model = 5;
+}
+
+// OPERATOR scope has only one row, so there is no field to specify. NOT_FOUND if there is none.
+message GetOperatorAiCredentialRequest {}
+
+message DeleteOperatorAiCredentialResponse {}

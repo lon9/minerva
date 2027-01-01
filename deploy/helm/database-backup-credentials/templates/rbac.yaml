@@ -1,0 +1,34 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: database-backup-credentials
+rules:
+  # One ObjectStore per Environment Namespace holding a Database; the Orchestrator creates it.
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores]
+    verbs: [get, list, watch]
+  # The credential Secret beside each ObjectStore. Namespaces are created on demand, so the
+  # grant is cluster-wide, but get and update are confined to the one configured name: the
+  # sidecar can read and rewrite no other Secret. create cannot be confined by resourceNames
+  # (the name is not known to the authorizer before the object exists), so it is its own rule;
+  # it cannot read anything and fails if the Secret already exists.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ required "backup.credentialsSecret is required" .Values.backup.credentialsSecret | quote }}]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: database-backup-credentials
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: database-backup-credentials
+subjects:
+  - kind: ServiceAccount
+    name: database-backup-credentials
+    namespace: {{ .Release.Namespace }}

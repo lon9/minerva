@@ -1,0 +1,4 @@
+#!/bin/sh
+# protoc compatible with the protobuf runtime pinned in pyproject.toml (grpcio-tools bundles one).
+# buf.gen.yaml points `protoc_path` here so generated code matches the runtime version.
+exec "$(dirname "$0")/../.venv/bin/python" -m grpc_tools.protoc "$@"

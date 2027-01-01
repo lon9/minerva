@@ -1,0 +1,1 @@
+(function(){try{var p=null;try{p=localStorage.getItem("minerva.theme")}catch(e){}var d=p==="dark"||((p!=="light")&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}})();

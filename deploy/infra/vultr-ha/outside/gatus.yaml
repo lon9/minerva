@@ -1,0 +1,34 @@
+alerting:
+  discord:
+    webhook-url: "@@WEBHOOK@@"
+    title: "[outside monitor] @@DOMAIN@@"
+    default-alert:
+      failure-threshold: 1
+      success-threshold: 1
+      send-on-resolved: true
+
+# The Platform's Prometheus and Alertmanager, by the Watchdog alert they send every 5 minutes (R-11).
+external-endpoints:
+  - name: alerting
+    group: platform
+    token: "@@PING_TOKEN@@"
+    heartbeat:
+      interval: 15m
+    alerts:
+      - type: discord
+        description: "no heartbeat from Alertmanager for 15 minutes: Prometheus, Alertmanager or the cluster is down"
+
+# The public entrance (R-12).
+endpoints:
+  - name: console
+    group: platform
+    url: "https://console.@@DOMAIN@@/"
+    interval: 1m
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 168h"
+    alerts:
+      - type: discord
+        failure-threshold: 3
+        success-threshold: 2
+        description: "the console does not answer"

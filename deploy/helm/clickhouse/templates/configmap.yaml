@@ -1,0 +1,72 @@
+{{- include "clickhouse.validate" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $keepers := .Values.keeper.replicas | int -}}
+{{- $chs := .Values.replicas | int -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clickhouse-config
+  namespace: {{ $ns }}
+data:
+  cluster.xml: |
+    <clickhouse>
+        <listen_host>0.0.0.0</listen_host>
+
+        <macros>
+            <cluster>{{ .Values.clusterName }}</cluster>
+            <shard>01</shard>
+            <replica from_env="POD_NAME"/>
+        </macros>
+
+        <zookeeper>
+            {{- range $i := until $keepers }}
+            <node>
+                <host>{{ include "clickhouse.keeperHost" (dict "i" $i "ns" $ns) }}</host>
+                <port>9181</port>
+            </node>
+            {{- end }}
+        </zookeeper>
+
+        <remote_servers>
+            <{{ .Values.clusterName }}>
+                <shard>
+                    <internal_replication>true</internal_replication>
+                    {{- range $i := until $chs }}
+                    <replica>
+                        <host>clickhouse-{{ $i }}.clickhouse-headless.{{ $ns }}.svc</host>
+                        <port>9000</port>
+                        <user>{{ $.Values.distributedDDL.user }}</user>
+                        <password from_env="DDL_PASSWORD"/>
+                    </replica>
+                    {{- end }}
+                </shard>
+            </{{ .Values.clusterName }}>
+        </remote_servers>
+
+        <distributed_ddl>
+            <path>/clickhouse/task_queue/ddl</path>
+        </distributed_ddl>
+    </clickhouse>
+  keeper.xml: |
+    <clickhouse>
+        <listen_host>0.0.0.0</listen_host>
+        <keeper_server>
+            <tcp_port>9181</tcp_port>
+            <server_id from_env="KEEPER_ID"/>
+            <log_storage_path>/var/lib/clickhouse/coordination/log</log_storage_path>
+            <snapshot_storage_path>/var/lib/clickhouse/coordination/snapshots</snapshot_storage_path>
+            <coordination_settings>
+                <operation_timeout_ms>10000</operation_timeout_ms>
+                <session_timeout_ms>30000</session_timeout_ms>
+            </coordination_settings>
+            <raft_configuration>
+                {{- range $i := until $keepers }}
+                <server>
+                    <id>{{ add $i 1 }}</id>
+                    <hostname>{{ include "clickhouse.keeperHost" (dict "i" $i "ns" $ns) }}</hostname>
+                    <port>9234</port>
+                </server>
+                {{- end }}
+            </raft_configuration>
+        </keeper_server>
+    </clickhouse>

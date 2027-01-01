@@ -1,0 +1,39 @@
+{
+  "name": "workspace_write_file",
+  "description": "Writes a file under /workspace in an AVAILABLE workspace, replacing it if it exists and creating parent directories. path is relative to /workspace. Give text for a text file or data (base64) for binary content, at most 4 MiB. The content is verified after writing.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "data": {
+        "type": "string",
+        "description": "The file's content, base64-encoded, for binary files.",
+        "contentEncoding": "base64"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "Path relative to /workspace."
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string",
+        "description": "The file's content as text. Give text or data, not both."
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "workspace_id",
+      "path"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,31 @@
+# How agent-orchestrator (apps/agent-orchestrator) checks a change to this repository.
+# The checks cover only the module apps/agent-orchestrator, and need the workspace image of
+# deploy/images/agent-orchestrator-workspace (WORKSPACE_PLAN=medium).
+checks:
+  - name: gofmt
+    run: |
+      files=$(gofmt -l apps/agent-orchestrator) && [ -z "$files" ] || { echo "$files"; exit 1; }
+    paths: ["apps/agent-orchestrator/**"]
+  - name: go vet
+    run: cd apps/agent-orchestrator && GOWORK=off go vet ./...
+    paths: ["apps/agent-orchestrator/**", "proto/paas/**", "sdk/go/**"]
+  - name: go test
+    run: |
+      set -e
+      cd apps/agent-orchestrator
+      # A Postgres server of its own for the database tests, on a socket only.
+      dir=$(mktemp -d)
+      initdb -D "$dir/data" -U postgres --auth=trust >"$dir/initdb.log" 2>&1 || { cat "$dir/initdb.log"; exit 1; }
+      trap 'pg_ctl -D "$dir/data" -m immediate stop >/dev/null 2>&1' EXIT
+      pg_ctl -D "$dir/data" -w -l "$dir/postgres.log" -o "-k $dir -c listen_addresses= -c fsync=off" start >/dev/null || { cat "$dir/postgres.log"; exit 1; }
+      MINERVA_TEST_POSTGRES_URL="postgres://postgres@/postgres?host=$dir&sslmode=disable" GOWORK=off go test -p 1 ./...
+    paths: ["apps/agent-orchestrator/**", "proto/paas/**", "sdk/go/**"]
+    timeout: 20m
+protectedPaths:
+  - apps/agent-orchestrator/skills/
+testPaths:
+  - "**/*_test.go"
+# Defects that nobody asked to look for (ADR-0188). Only this module: the checks above cover no other.
+planning:
+  at: "10:00" # UTC
+  paths: ["apps/agent-orchestrator/cmd", "apps/agent-orchestrator/internal"]

@@ -1,0 +1,18 @@
+{
+  "name": "iam_admin_delete_role_binding",
+  "description": "Revokes access by permanently deleting the RoleBinding identified by role_binding_id. This changes the target principal's effective permissions immediately and cannot be undone; the caller must re-confirm the role_binding_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "role_binding_id": {
+        "type": "string",
+        "description": "Id of the RoleBinding to permanently delete, immediately revoking that grant. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "role_binding_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

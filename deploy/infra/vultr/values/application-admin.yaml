@@ -1,0 +1,3 @@
+# The parent of every workload cluster's tenant domain (<id>.apps.__PLATFORM_DOMAIN__).
+config:
+  appsBaseDomain: apps.__PLATFORM_DOMAIN__

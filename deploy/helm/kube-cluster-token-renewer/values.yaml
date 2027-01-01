@@ -1,0 +1,37 @@
+# kubectl image (needs sh, kubectl and base64). Nothing defaults, so a release can
+# never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Run well inside tokenExpirationSeconds so the file kubelet-projected Pods read is
+# always valid (client-go re-reads tokenFile, so no restart is needed).
+schedule: "*/30 * * * *"
+tokenExpirationSeconds: 7200
+
+# Audience of the issued token; empty uses the workload apiserver's default.
+audience: ""
+
+# One entry per workload cluster. kubeconfigSecretRef points at a Secret holding a kubeconfig
+# whose identity may only `create` serviceaccounts/token for the ServiceAccounts below. That
+# kubeconfig is the long-lived credential this fallback cannot avoid.
+clusters: []
+#  - id: wl2
+#    kubeconfigSecretRef: {name: wl2-token-issuer, key: kubeconfig}
+
+# One entry per Platform service. The token is the workload-side ServiceAccount
+# (workloadNamespace/serviceAccount) and lands in Secret namespace/secretName under
+# the key <cluster id>.token. The Secret must already exist.
+targets: []
+#  - namespace: application
+#    secretName: kube-clusters
+#    workloadNamespace: application
+#    serviceAccount: application-admin
+
+serviceAccountName: kube-cluster-token-renewer
+successfulJobsHistoryLimit: 1
+failedJobsHistoryLimit: 3
+backoffLimit: 2
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 64Mi}

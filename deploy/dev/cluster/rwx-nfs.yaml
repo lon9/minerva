@@ -1,0 +1,136 @@
+# A ReadWriteMany StorageClass for the Kind dev stack (DEV_RWX_NFS=1, stack.sh): one NFS server Pod
+# and a pool of static PersistentVolumes that the Volume reconciler's PVCs bind to.
+#
+# Plain NFS cannot limit capacity (df shows the server's whole disk), so this is for trying the
+# wiring (mounting one Volume into several Workspaces, task_id sharing, deletion rules), not for
+# checking capacity or visibility. Those need a real class: docs/spikes/volume-rwx-spike-results.md.
+#
+# The host kernel needs the NFS modules; on WSL2 run `sudo modprobe nfs` and `sudo modprobe nfsd`
+# (two commands: `modprobe nfs nfsd` loads only the first). The server Pod is privileged, so it
+# lives in its own namespace, outside the env Namespaces' Pod Security rules.
+#
+# Each PV is bound once and kept (Retain), and the export is an emptyDir. To reuse a Released PV,
+# delete it and apply this file again.
+#
+# The kubelet's kernel NFS client runs on the node, where neither cluster DNS nor a ClusterIP or
+# NodePort of the same node is reachable under Cilium (the mount hangs). So the server runs on the
+# control-plane node's own network and the PVs name that node's address, which stack.sh puts in
+# place of __NFS_SERVER_IP__.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rwx-nfs
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rwx-nfs-dev
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: Immediate
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nfs-server
+  namespace: rwx-nfs
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: nfs-server}
+  template:
+    metadata:
+      labels: {app: nfs-server}
+    spec:
+      hostNetwork: true
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: nfs-server
+          image: itsthenetwork/nfs-server-alpine:12
+          # The export is NFSv4 with the shared directory as the root, so each PV is a subdirectory
+          # created here before the server starts.
+          command:
+            - sh
+            - -c
+            - mkdir -p /nfsshare/pv-1 /nfsshare/pv-2 /nfsshare/pv-3 /nfsshare/pv-4 /nfsshare/pv-5 /nfsshare/pv-6 && chmod 777 /nfsshare/pv-* && exec /usr/bin/nfsd.sh
+          env:
+            - {name: SHARED_DIRECTORY, value: /nfsshare}
+          ports:
+            - {name: nfs, containerPort: 2049}
+          securityContext:
+            privileged: true
+          readinessProbe:
+            tcpSocket: {port: 2049}
+          volumeMounts:
+            - {name: export, mountPath: /nfsshare}
+      volumes:
+        - name: export
+          emptyDir: {}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: rwx-nfs-dev-1}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rwx-nfs-dev
+  mountOptions: [nfsvers=4.1]
+  nfs: {server: __NFS_SERVER_IP__, path: /pv-1}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: rwx-nfs-dev-2}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rwx-nfs-dev
+  mountOptions: [nfsvers=4.1]
+  nfs: {server: __NFS_SERVER_IP__, path: /pv-2}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: rwx-nfs-dev-3}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rwx-nfs-dev
+  mountOptions: [nfsvers=4.1]
+  nfs: {server: __NFS_SERVER_IP__, path: /pv-3}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: rwx-nfs-dev-4}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rwx-nfs-dev
+  mountOptions: [nfsvers=4.1]
+  nfs: {server: __NFS_SERVER_IP__, path: /pv-4}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: rwx-nfs-dev-5}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rwx-nfs-dev
+  mountOptions: [nfsvers=4.1]
+  nfs: {server: __NFS_SERVER_IP__, path: /pv-5}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: rwx-nfs-dev-6}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: rwx-nfs-dev
+  mountOptions: [nfsvers=4.1]
+  nfs: {server: __NFS_SERVER_IP__, path: /pv-6}

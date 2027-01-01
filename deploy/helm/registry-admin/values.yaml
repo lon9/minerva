@@ -1,0 +1,148 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: the signing key is shared, every replica reads the same zot and
+# the same token rules. The usage collector and the bucket ensurer run per
+# replica, which is harmless (the ensurer is idempotent).
+replicas: 2
+
+# `token` is the Docker token endpoint behind Traefik's public registry-token
+# route; docker clients reach it without a Minerva JWT. `api` serves
+# RegistryService behind the JWT ForwardAuth (it must never carry the token
+# endpoint). `operator` serves ServiceOperatorService, UsageSourceService and
+# /metrics and must never sit behind a public entryPoint.
+service:
+  tokenPort: 8103
+  apiPort: 8105
+  operatorPort: 8104
+
+# zot's in-cluster Registry v2 address (deploy/helm/zot). registry-admin
+# signs its own tokens for zot, so zot's bearer config must name the same
+# service and realm (below).
+zot:
+  url: ""
+
+# Must equal zot's http.auth.bearer `service` and `realm`: `service` is the
+# value zot checks in the token, `realm` the public /token URL docker is sent
+# to (the Traefik registry-token route). Replace both per environment.
+token:
+  service: ""
+  realm: ""
+  # The `iss` claim; empty keeps the process default ("registry-admin").
+  issuer: ""
+  # Go duration; the process refuses values above its ceiling because a
+  # docker token cannot be revoked. Empty keeps the process default.
+  ttl: ""
+
+# The PEM EC (P-256) private key that signs tokens, read from an existing
+# Secret and mounted read-only. Its certificate is zot's bearer `cert`; the
+# secret key is the file name inside the mount.
+signingKeySecretRef:
+  name: ""
+  key: ""
+
+# Hydra's public URL is where ServiceAccount client credentials are exchanged
+# for an access token, and the verifier takes its JWKS, issuer and audience from
+# the JWT settings below (the gateway audience).
+hydra:
+  publicURL: ""
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Audit recording of token issuance and denials. Off unless writerAddr is set.
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# StoragePlatformAdminService, dialled as host:port. When set, registry-admin
+# creates zot's blob bucket sys-registry-blobs at startup (ADR-0092). Best
+# effort: Storage being down does not stop the service from starting.
+storage:
+  platformAdminAddr: ""
+
+# ApplicationPlatformService, dialled as host:port (the internal Traefik entrypoint). When set,
+# DeleteTag and DeleteRepository ask Application Service whether a running Release uses the image
+# and refuse with FAILED_PRECONDITION if so; if the answer cannot be had they fail closed
+# (UNAVAILABLE). Empty leaves deletes unchecked. Needs the Hydra client.
+application:
+  platformAddr: ""
+
+# Kubelet pull path (ADR-0132): the kubelet credential provider presents a Pod's
+# ServiceAccount token as the Basic password (username project-agent-token), and
+# registry-admin has IAM's ResolveProjectAgent verify it. Setting platformAdminAddr
+# (iam-admin's platform listener) turns it on and needs the Hydra client, because
+# the RPC is callable by trusted system services only. Leave it empty until the
+# credential provider is deployed on the nodes.
+iam:
+  platformAdminAddr: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Required. Traefik's namespace is admitted on every listener (its public and
+# internal routes come from the same pods, so a namespace policy cannot split
+# them). prometheusNamespace admits the /metrics scrape on the operator
+# listener. Without traefikNamespace the render fails: the token endpoint
+# would be cut off. Egress is left open (zot, Hydra, JWKS, IAM, Project,
+# Storage, audit).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+  # Namespaces whose pods call the token endpoint directly (build-controller's
+  # namespace); admitted on the token listener only.
+  tokenClientNamespaces: []
+  # Address ranges that call the token endpoint from outside the cluster (the nodes of other
+  # workload clusters pulling images, ADR-0097); admitted on the token listener only.
+  tokenClientCIDRs: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false

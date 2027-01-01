@@ -1,0 +1,22 @@
+{
+  "name": "pub_sub_get_topic",
+  "description": "Returns the Topic identified by topic_id, including its state and retention settings.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Topic."
+      },
+      "topic_id": {
+        "type": "string",
+        "description": "Id of the Topic."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

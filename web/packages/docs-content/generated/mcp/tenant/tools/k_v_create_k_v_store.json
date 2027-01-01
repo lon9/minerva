@@ -1,0 +1,48 @@
+{
+  "name": "k_v_create_k_v_store",
+  "description": "Creates a managed Valkey KVStore (in-memory, no persistence: its contents are lost on restart, stop or plan change) in the Environment identified by environment_id under project_id and returns it; provisioning is asynchronous, so follow it with GetKVStore until status.phase is AVAILABLE. Fails with ALREADY_EXISTS if name is taken in the Environment, RESOURCE_EXHAUSTED if a Project quota is used up, and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "display_name": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "eviction_policy": {
+        "type": "string",
+        "enum": [
+          "KV_EVICTION_POLICY_UNSPECIFIED",
+          "KV_EVICTION_POLICY_ALLKEYS_LRU",
+          "KV_EVICTION_POLICY_VOLATILE_LRU",
+          "KV_EVICTION_POLICY_NOEVICTION"
+        ]
+      },
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see KVStore.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "name": {
+        "type": "string"
+      },
+      "plan": {
+        "type": "string",
+        "enum": [
+          "KV_PLAN_UNSPECIFIED",
+          "KV_PLAN_NANO",
+          "KV_PLAN_SMALL",
+          "KV_PLAN_MEDIUM"
+        ]
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,22 @@
+{{- $g := .Values.global | default dict -}}
+{{- $s3 := .Values.s3Endpoint | default (dig "storage" "internalS3Endpoint" "" $g) -}}
+{{- $sts := .Values.stsEndpoint | default $s3 -}}
+{{- $ref := .Values.credentialsSecretRef -}}
+{{- range $name, $value := dict "s3Endpoint" $s3 "publicS3Endpoint" .Values.publicS3Endpoint "credentialsSecretRef.name" $ref.name "credentialsSecretRef.namespace" $ref.namespace -}}
+{{- if not $value -}}
+{{- fail (printf "%s is required" $name) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: paas.dev/v1beta1
+kind: StorageCell
+metadata:
+  name: {{ .Values.name }}
+spec:
+  s3Endpoint: {{ $s3 | quote }}
+  stsEndpoint: {{ $sts | quote }}
+  publicS3Endpoint: {{ .Values.publicS3Endpoint | quote }}
+  state: {{ .Values.state }}
+  weight: {{ .Values.weight }}
+  credentialsSecretRef:
+    name: {{ $ref.name | quote }}
+    namespace: {{ $ref.namespace | quote }}

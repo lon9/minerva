@@ -1,0 +1,72 @@
+{{- include "seaweedfs.validate" . -}}
+{{- $ns := .Release.Namespace -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-master
+  namespace: {{ $ns }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: seaweedfs-master
+  ports:
+    - {name: http, port: 9333}
+    - {name: grpc, port: 19333}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: seaweedfs-master
+  namespace: {{ $ns }}
+spec:
+  serviceName: seaweedfs-master
+  replicas: {{ .Values.master.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs-master
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seaweedfs-master
+        app: seaweedfs-master
+      annotations:
+        # annotated-pods scrape job: only the master knows which volumes lack a copy
+        # (SeaweedFSVolumesUnderReplicated).
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: {{ .Values.master.metricsPort | quote }}
+    spec:
+      affinity:
+        {{- include "seaweedfs.podAntiAffinity" (dict "mode" .Values.podAntiAffinity "labels" (dict "app.kubernetes.io/name" "seaweedfs-master")) | nindent 8 }}
+      securityContext:
+        {{- include "seaweedfs.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: master
+          image: {{ include "seaweedfs.image" . }}
+          args:
+            - master
+            - -port=9333
+            - -mdir=/data
+            - -ip=$(POD_NAME).seaweedfs-master.{{ $ns }}.svc
+            - -ip.bind=0.0.0.0
+            {{- if gt (int .Values.master.replicas) 1 }}
+            - -peers={{ include "seaweedfs.masters" . }}
+            {{- end }}
+            - -defaultReplication={{ .Values.defaultReplication }}
+            - -metricsPort={{ .Values.master.metricsPort }}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          ports:
+            - {name: http, containerPort: 9333}
+            - {name: grpc, containerPort: 19333}
+            - {name: metrics, containerPort: {{ .Values.master.metricsPort }}}
+          readinessProbe:
+            httpGet: {path: /cluster/status, port: http}
+          resources:
+            {{- toYaml .Values.master.resources | nindent 12 }}
+          securityContext:
+            {{- include "seaweedfs.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    {{- include "seaweedfs.claim" .Values.master.storage | nindent 4 }}

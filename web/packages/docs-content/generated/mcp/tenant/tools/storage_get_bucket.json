@@ -1,0 +1,22 @@
+{
+  "name": "storage_get_bucket",
+  "description": "Returns the bucket identified by bucket_name in the Project, including its readiness and any pending deletion time. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "bucket_name": {
+        "type": "string",
+        "description": "Name of the bucket."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the bucket."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

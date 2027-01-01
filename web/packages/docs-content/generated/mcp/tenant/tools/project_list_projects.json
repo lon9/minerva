@@ -1,0 +1,23 @@
+{
+  "name": "project_list_projects",
+  "description": "Lists the Projects belonging to any Organization the caller is a member of, paginated via page_size/page_token. If organization_id is set, narrows the result to that single Organization (the caller must be a member of it). Authorization for acting on an individual project is enforced separately when acting on it, not at listing time.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string",
+        "description": "If set, narrows the result to Projects belonging to this single Organization instead of every Organization the caller is a member of. The caller must be a member of this Organization."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Projects to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

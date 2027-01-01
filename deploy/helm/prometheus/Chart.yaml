@@ -1,0 +1,12 @@
+apiVersion: v2
+name: prometheus
+description: >-
+  Prometheus server Deployment/Service/PersistentVolumeClaim
+  (docs/todo/observability-implementation-todo.md Phase 8; metrics backend
+  decided in docs/design/observability-design.md 1章/10章). Scrapes each minerva
+  service's /metrics endpoint (Phase 3) directly over values.scrapeTargets -
+  independent of the otel-collector chart's OTLP pipeline, which carries
+  traces only.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

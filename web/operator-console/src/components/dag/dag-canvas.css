@@ -1,0 +1,14 @@
+/* @xyflow/react's Controls panel (bottom-left zoom/fit buttons) ships
+   hardcoded light-mode colors. Overriding its CSS custom properties with this
+   app's design tokens keeps it legible in dark mode without forking the
+   library's styles. Same approach as the IAM graph in web/console. */
+.dag-canvas {
+  --xy-controls-button-background-color: var(--color-background);
+  --xy-controls-button-background-color-hover: var(--color-muted);
+  --xy-controls-button-color: var(--color-foreground);
+  --xy-controls-button-color-hover: var(--color-foreground);
+  --xy-controls-button-border-color: var(--color-border);
+  --xy-background-color: var(--color-background);
+  --xy-edge-label-background-color: var(--color-background);
+  --xy-edge-label-color: var(--color-foreground);
+}

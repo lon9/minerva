@@ -1,0 +1,10 @@
+apiVersion: v2
+name: database-backup-credentials
+description: >-
+  Keeps the Barman Cloud plugin's S3 credentials (short-lived STS credentials for the
+  sys-database-backups bucket, ADR-0092) in a Secret next to every ObjectStore of a workload
+  cluster (ADR-0118 Decision 7), and creates the bucket. Install one release per workload cluster,
+  after the Orchestrator's database.backup is set and the Storage Service is reachable.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

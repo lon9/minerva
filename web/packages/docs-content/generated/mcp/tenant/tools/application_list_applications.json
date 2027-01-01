@@ -1,0 +1,35 @@
+{
+  "name": "application_list_applications",
+  "description": "Lists the Applications in the given Environment, paginated via page_size/page_token. Set name to return only the Application with that name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment whose Applications to list."
+      },
+      "name": {
+        "type": "string",
+        "description": "Return only the Application with this name; omit to list all."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Applications to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

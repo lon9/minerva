@@ -1,0 +1,113 @@
+# Image is built/mirrored outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# JetStream R3 streams need a 3-node quorum; fewer is for throwaway setups only.
+replicas: 3
+
+# preferred: replicas go to different nodes where there is room, so a one-node cluster still works.
+# required: two replicas never share a node, and one without a free node stays Pending. Use it in
+# production: a Pod keeps the node its volume is on, so replicas that once shared one can stay there
+# and are lost together with it. Needs at least as many schedulable nodes as replicas.
+podAntiAffinity: preferred
+
+# Existing Secret with the operator-mode material, created once by
+# `scripts/pubsub-dev-nats -production` (docs/guides/RUNBOOK.md, PubSub Service
+# (operations)). Keys:
+#   auth.conf     operator / system_account / resolver_preload directives
+#   operator.jwt  the operator JWT auth.conf refers to
+authSecretName: ""
+
+# One claim per replica holds the JetStream store and the JWT resolver
+# directory (Account JWTs are the resolver's only copy besides the other
+# replicas).
+storage:
+  size: ""
+  storageClassName: ""
+
+# Client TLS. secretName must name an existing kubernetes.io/tls Secret: Tenant
+# clients reach this cluster from outside, so the chart refuses to render
+# without it (ADR-0090 Decision 7). A local stack that has no certificate sets
+# allowInsecure: true instead (never both, never in production).
+tls:
+  secretName: ""
+  allowInsecure: false
+
+# Runs beside nats-server when tls.secretName is set and makes it re-read a
+# renewed certificate (natsio/nats-server-config-reloader). Nothing has a
+# default, like image.
+reloader:
+  image:
+    repository: ""
+    tag: ""
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# Prometheus exporter beside nats-server (natsio/prometheus-nats-exporter): the server's own series
+# (connections, JetStream storage and streams) that pubsub-admin's $SYS metrics do not cover. Pods get
+# the paas.dev/scrape annotations the Prometheus chart's annotated-pods job reads. Nothing has a
+# default for image, like the reloader. A dedicated NATS cluster turns this on and federates the series
+# to the Platform (deploy/cluster/nats-cluster/prometheus-values.yaml).
+metrics:
+  enabled: false
+  port: 7777
+  image:
+    repository: ""
+    tag: ""
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# Publish the client port on the node (hostPort), for a single-node NATS cluster reached without a
+# load balancer (deploy/infra/vultr: the firewall admits only the Platform and the workload nodes, and
+# networkPolicy.clientFrom names their addresses). 0 leaves it to the Service.
+hostPort: 0
+
+# Client Service. A dedicated NATS cluster (docs/design/tenant-nats-cluster-separation-design.md)
+# sets type LoadBalancer; loadBalancerSourceRanges and annotations are the
+# provider's way to limit and configure it. The default keeps the in-cluster
+# Service behind Traefik.
+service:
+  type: ClusterIP
+  loadBalancerSourceRanges: []
+  annotations: {}
+
+# NetworkPolicy (ADR-0106 decision of 2026-10-12: direct-connection control
+# instead of proxy_required). The client port admits only clientFrom; empty
+# means no client can connect.
+networkPolicy:
+  enabled: true
+  # NetworkPolicy "from" entries for Traefik, e.g.
+  #   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+  clientFrom: []
+  # CIDRs admitted on the client port besides clientFrom: the public addresses of the
+  # Platform's and the workload clusters' nodes on a dedicated NATS cluster. `minerva-operator
+  # clusters join` and `remove` write it, so put nothing else here.
+  clusterClientCIDRs: []
+  # Extra "from" entries (besides the replicas themselves) for the cluster and
+  # monitor ports: pubsub-admin (set [] on a dedicated NATS cluster, where it is not
+  # in this cluster; clientFrom then alone opens the client port), which also uses the client port via Traefik
+  # or the Service. Also admitted on the client port. Defaults to pubsub-admin pods in this namespace.
+  adminFrom:
+    - podSelector:
+        matchLabels:
+          app: pubsub-admin
+  # "from" entries admitted on the metrics port when metrics.enabled, e.g. the Prometheus
+  # namespace. Empty means nobody can scrape (an empty "from" would admit every source).
+  metricsFrom: []

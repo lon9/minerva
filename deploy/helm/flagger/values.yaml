@@ -1,0 +1,14 @@
+# Passed through to the upstream flagger chart. Traefik is the only supported
+# provider (ADR-0071); metricsServer is the Prometheus that scrapes Traefik's
+# per-service metrics (deploy/helm/prometheus, job "traefik").
+flagger:
+  meshProvider: traefik
+  metricsServer: http://prometheus.monitoring.svc.cluster.local:9090
+
+# Prometheus address written into the platform MetricTemplates. Keep it equal
+# to flagger.metricsServer unless the analysis should read a different server.
+prometheusAddress: http://prometheus.monitoring.svc.cluster.local:9090
+
+# The MetricTemplates live here, outside every tenant namespace; tenants
+# cannot supply PromQL (the Canary only references these by name).
+metricTemplatesNamespace: flagger-system

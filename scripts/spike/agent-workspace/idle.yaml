@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Pod
+metadata: {name: idle-gvisor, namespace: env-spike-sandbox}
+spec:
+  runtimeClassName: gvisor
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+  containers:
+  - {name: c, image: "docker.io/library/python:3.13-slim", command: ["sleep","infinity"], securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: spike-runc}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: idle-runc, namespace: spike-runc}
+spec:
+  containers:
+  - {name: c, image: "docker.io/library/python:3.13-slim", command: ["sleep","infinity"]}

@@ -1,0 +1,27 @@
+{
+  "name": "job_list_job_runs",
+  "description": "Lists the recent runs of a Job, newest first: at most the last 10 scheduled runs per outcome and the manual runs of the last 7 days. History is not kept beyond that.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Job lives in."
+      },
+      "job_id": {
+        "type": "string",
+        "description": "Id of the Job whose runs to list."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,23 @@
+{
+  "name": "git_hub_app_delete_git_hub_installation",
+  "description": "Unlinks the GitHub App installation from the Project. Fails with FAILED_PRECONDITION while a GITHUB_APP Git credential still uses it. The installation itself stays on GitHub; uninstall the App there to revoke access. The caller must re-confirm the github_installation_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "github_installation_id": {
+        "type": "string",
+        "description": "Installation to unlink. Must be re-supplied as the confirmation value."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project."
+      }
+    },
+    "required": [
+      "project_id",
+      "github_installation_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

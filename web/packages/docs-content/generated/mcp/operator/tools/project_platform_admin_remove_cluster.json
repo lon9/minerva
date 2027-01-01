@@ -1,0 +1,17 @@
+{
+  "name": "project_platform_admin_remove_cluster",
+  "description": "Takes a workload cluster that is STANDBY and never had a Project out of the registry, such as one whose first join failed. It deletes the registration only and changes no connection of the Platform: FAILED_PRECONDITION while project-admin's cluster list still has the cluster, so `minerva-operator clusters remove`, which takes it out of the Platform's configuration first, is the usual way. Also FAILED_PRECONDITION for `default`, for a cluster that is not STANDBY and for one a Project refers to. Audited. The caller must re-confirm the cluster_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "cluster_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "cluster_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,38 @@
+{
+  "name": "pub_sub_publish_message",
+  "description": "Publishes one test message to an ACTIVE Topic without issuing a credential, and returns its sequence. Intended for checking a Topic; production publishers connect to NATS with a PUBLISHER credential.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "data": {
+        "type": "string",
+        "description": "Message payload; non-empty and at most the Topic's max_msg_bytes.",
+        "contentEncoding": "base64"
+      },
+      "headers": {
+        "type": "object",
+        "description": "Message headers (at most 16). Names starting with Nats- are reserved.",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Topic."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id on the same Topic within 2 minutes stores no second message and returns the sequence of the first one; after that the message is published again. The data and headers of a retry are ignored. Use a fresh value (for example a UUID) per intended message."
+      },
+      "topic_id": {
+        "type": "string",
+        "description": "Id of the ACTIVE Topic to publish to."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

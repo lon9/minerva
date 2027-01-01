@@ -1,0 +1,20 @@
+{{- if gt (int .Values.replicas) 1 }}
+# Per-Pod DNS names for cluster.members. Not-ready Pods are published too: a
+# member resolves its peers' names while they are still starting.
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: zot
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: zot
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+{{- end }}

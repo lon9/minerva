@@ -1,0 +1,14 @@
+{
+  "name": "pub_sub_platform_admin_resume_account",
+  "description": "Resumes the suspended Pub/Sub Account of project_id. Idempotent. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

@@ -1,0 +1,72 @@
+# promtool test rules deploy/helm/prometheus/rules/target-down-alerts.test.yml
+rule_files:
+  - target-down-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a target that stays down fires after two minutes
+    interval: 1m
+    input_series:
+      - series: 'up{job="storage-admin", instance="storage-admin:8080"}'
+        values: '1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ScrapeTargetDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ScrapeTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: storage-admin
+              instance: "storage-admin:8080"
+            exp_annotations:
+              summary: "A scrape target is down"
+              description: "Prometheus has not been able to scrape job storage-admin (storage-admin:8080) for 2 minutes."
+  - name: a target that flaps for one scrape does not fire
+    interval: 1m
+    input_series:
+      - series: 'up{job="storage-admin", instance="storage-admin:8080"}'
+        values: '1 0 1 1 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ScrapeTargetDown
+        exp_alerts: []
+  - name: a Deployment with unavailable replicas fires after ten minutes
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_unavailable{namespace="storage", deployment="storage-admin"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: DeploymentReplicasUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: DeploymentReplicasUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: storage
+              deployment: storage-admin
+            exp_annotations:
+              summary: "A Deployment has had unavailable replicas for 10 minutes"
+              description: "storage/storage-admin has 1 unavailable replica(s). A Pod that never reaches Running (Pending, ImagePullBackOff, Unschedulable) has no scrape target, so ScrapeTargetDown cannot see it."
+  - name: a rolling update that settles within ten minutes does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_unavailable{namespace="storage", deployment="storage-admin"}'
+        values: '0 1 1 1 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: DeploymentReplicasUnavailable
+        exp_alerts: []
+  - name: a Deployment scaled to zero on purpose does not fire
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_unavailable{namespace="storage", deployment="storage-admin"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DeploymentReplicasUnavailable
+        exp_alerts: []

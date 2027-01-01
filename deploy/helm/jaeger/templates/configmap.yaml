@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jaeger-config
+  labels:
+    app: jaeger
+data:
+  config.yaml: |
+    # Jaeger v2 (an OTel Collector distribution) config, following the
+    # jaeger_storage/jaeger_query extension shape from
+    # jaegertracing/jaeger's cmd/jaeger/config-badger.yaml (v2.23.0, this
+    # chart's pinned image version). Only one badger backend is declared
+    # (no traces_archive store, unlike upstream's example) - this repo
+    # doesn't have an archive-storage requirement yet.
+    #
+    # ADR-0040: storage is Badger, persisted (ephemeral: false) to this
+    # chart's PersistentVolumeClaim - unlike docker-compose's local dev
+    # profile (Phase 7), which intentionally runs on the image's default
+    # ephemeral storage since dev traces don't need to survive a restart.
+    service:
+      extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [jaeger_storage_exporter]
+
+    extensions:
+      healthcheckv2:
+        use_v2: true
+        http:
+
+      jaeger_query:
+        storage:
+          traces: badger_main
+
+      jaeger_storage:
+        backends:
+          badger_main:
+            badger:
+              directories:
+                keys: /badger/data/keys
+                values: /badger/data/values
+              ephemeral: false
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:{{ .Values.service.otlpGrpcPort }}
+          http:
+            endpoint: 0.0.0.0:{{ .Values.service.otlpHttpPort }}
+
+    processors:
+      batch:
+
+    exporters:
+      jaeger_storage_exporter:
+        trace_storage: badger_main

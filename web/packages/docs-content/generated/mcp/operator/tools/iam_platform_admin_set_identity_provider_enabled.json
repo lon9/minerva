@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_set_identity_provider_enabled",
+  "description": "Enables or disables one login identity provider by id. Disabling removes it from the login screen immediately, so users who sign in only through it are locked out until it is enabled again; the last enabled provider cannot be disabled (FAILED_PRECONDITION). Returns the updated provider without its client secret. The caller must re-confirm the id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "identity_provider_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "identity_provider_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

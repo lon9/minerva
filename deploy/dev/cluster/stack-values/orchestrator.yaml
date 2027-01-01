@@ -1,0 +1,76 @@
+image:
+  repository: ghcr.io/minerva/orchestrator
+  tag: 0.1.0
+config:
+  traefikNamespace: traefik
+  # kind defaults: Pods 10.244.0.0/16, Services 10.96.0.0/16, and the docker network the nodes sit on.
+  egressDenyCIDRs: [10.244.0.0/16, 10.96.0.0/16, 172.16.0.0/12]
+  # SeaweedFS (installed by up.sh): tenants reach its S3 gateway only.
+  storageNamespace: paas-storage
+  storagePodLabels:
+    app.kubernetes.io/name: seaweedfs-filer
+  storagePort: 8333
+  # Build Pods push to zot; the internet egress rule excludes the cluster CIDRs.
+  registryNamespace: registry
+  registryPodLabels:
+    app.kubernetes.io/name: zot
+  registryPort: 5000
+  # Traefik's web entryPoint, which is where tenant Pods call the Minerva API.
+  gatewayPort: 8000
+  gatewayURL: http://traefik.traefik.svc.cluster.local:8000
+  podSecurityVersion: v1.37
+  # IAM derives the expected audience from Hydra's public URL + /oauth2/token.
+  workloadIdentityAudience: http://localhost:4444/oauth2/token
+  # Must equal application-admin's appsBaseDomain (TestExecEndpointsAgreeAcrossCharts).
+  appsBaseDomain: apps.localtest.me
+  flaggerEnabled: true
+  # Knative Serving is installed by stack.sh (pre_install_orchestrator); without it no Function becomes Ready.
+  knativeEnabled: true
+  workspacesEnabled: true
+  # The image of a Function's schedule CronJobs; stack.sh builds it and loads it into the nodes.
+  functionInvokerImage: ghcr.io/minerva/function-invoker:0.1.0
+  prometheusNamespace: monitoring
+  # Traefik's ForwardAuth target for IAM-mode Applications (ADR-0122); workload-auth's Service.
+  workloadAuthAddress: http://workload-auth.paas-system.svc.cluster.local:8117
+  # How the Secret-reading controllers appear to this apiserver (IMP-14); the Environment reconciler
+  # binds env-secret-reader-<service> to each in every env Namespace. Same namespaces as workload-rbac.
+  secretReaders:
+    build-controller: {kind: ServiceAccount, namespace: build, name: build-controller}
+    config-admin: {kind: ServiceAccount, namespace: config, name: config-admin}
+    database-admin: {kind: ServiceAccount, namespace: database, name: database-admin}
+    kv-admin: {kind: ServiceAccount, namespace: kv, name: kv-admin}
+# Kind: the informer cache of a dev cluster is tiny; the chart's default is sized for 50,000 Applications.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+# Database Service (ADR-0116/0118): the CloudNativePG operator and Barman Cloud plugin run in
+# cnpg-system. Kind has one worker node, so HA replicas cannot be anti-affined.
+database:
+  enabled: true
+  operatorNamespace: cnpg-system
+  requireAntiAffinity: false
+  backup:
+    objectStore: database-backups
+    credentialsSecret: database-backup-s3
+    endpointURL: http://seaweedfs-s3.paas-storage.svc.cluster.local:8333
+# Deploy notifications (release.rollout_*, IMP-51). The host cluster's orchestrator dials
+# notification-worker directly, like build-controller; its Hydra client is registered by
+# bootstrap.sh in the service group `orchestrator` (no service name), and the overlay replaces
+# hydraClientID. Audit events (IMP-70, `audit` below) reuse this Hydra client: its service group
+# `orchestrator` is what audit-writer reads as the source_service.
+notification:
+  workerAddr: notification-worker.notification.svc.cluster.local:9097
+  hydraTokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  hydraClientID: bootstrap-pending
+  hydraClientSecretRef:
+    name: orchestrator-notification-hydra-client
+    key: secret
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+  sourceService: orchestrator
+# KV Service (ADR-0154): a Valkey Deployment per KVStore; no operator.
+kv:
+  enabled: true

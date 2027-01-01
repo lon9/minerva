@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package paas.function.v1;
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+option go_package = "github.com/lon9/minerva/proto/paas/function/v1;functionv1";
+
+// FunctionPlatformAdminService is the Operator-or-trusted-system-service surface of function-admin
+// (cross-project views, function-design.md chapter 6). Like ApplicationPlatformAdminService
+// it is reached through the internal Traefik entrypoint only and is guarded by
+// the is_operator claim alone (ADR-0023: no CheckPermission).
+service FunctionPlatformAdminService {
+  // ListFunctionsAcrossProjects lists Functions of every Project on every
+  // workload cluster, optionally narrowed to one Project, for capacity and
+  // abuse review. A cluster that cannot be reached is an error, never a
+  // silently shorter list.
+  rpc ListFunctionsAcrossProjects(ListFunctionsAcrossProjectsRequest) returns (ListFunctionsAcrossProjectsResponse) {
+    option (paas.mcp.v1.tool) = {
+      operator_only: true,
+      description: "Lists Functions across all Projects and workload clusters, ordered by cluster, Environment and Function ID, paginated via page_size/page_token; project_id narrows it to one Project. Each entry carries the Project, Environment and cluster, the hostname, the invocation auth mode and the active version. Read-only. An unreachable cluster fails the call instead of returning a partial list."
+    };
+  }
+}
+
+message ListFunctionsAcrossProjectsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Optional: only Functions of this Project." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Functions to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message FunctionSummary {
+  string function_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  // cluster_id is the workload cluster holding the Function; empty in a single-cluster setup.
+  string cluster_id = 4;
+  string name = 5;
+  string hostname = 6;
+  // invocation_auth is "IAM" or "PUBLIC".
+  string invocation_auth = 7;
+  string active_version_ref = 8;
+  google.protobuf.Timestamp create_time = 9;
+}
+
+message ListFunctionsAcrossProjectsResponse {
+  repeated FunctionSummary functions = 1;
+  string next_page_token = 2;
+}

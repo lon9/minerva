@@ -1,0 +1,145 @@
+#cloud-config
+# One single-node k3s cluster (${role}, id ${cluster_id}). Mirrors the dev cluster's shape
+# (deploy/dev/cluster/up.sh): Cilium with kube-proxy replacement, gVisor RuntimeClass, no packaged
+# ingress or service LB (Traefik is installed by Helm and takes the node's ports).
+# What makes a k3s server of ours (its config, the gVisor and Cilium setup, the install script) is
+# in pkg/k3snode/files, shared with `minerva-operator clusters create`; main.tf reads it. Only
+# what is this environment's own stays here: the login user, the host firewall, the wait for the
+# network, Caddy. The Storage and NATS clusters are plain k3s servers like a workload cluster, without
+# the per-cluster issuer (no tenant Pods run there); their certificates come from cert-manager.
+# Runs once. Cross-cluster wiring that needs the other clusters' CA and issuer
+# (AuthenticationConfiguration, kube-clusters Secrets) is NOT done here: wire/wire.sh does it after
+# all nodes are up.
+hostname: ${hostname}
+manage_etc_hosts: true
+
+# Vultr's images log in as root; wire/wire.sh and `clusters create` use ubuntu with sudo.
+disable_root: true
+users:
+  - name: ubuntu
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${ssh_key}
+
+write_files:
+  - path: /etc/sysctl.d/90-minerva.conf
+    content: |
+      ${k3s_sysctl}
+
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0600"
+    content: |
+      ${k3s_config}
+
+  # gVisor handler for containerd (RuntimeClass gvisor, ADR-0081). k3s on containerd 2.x reads
+  # config-v3.toml.tmpl. Seen to work on arm64, and on amd64 in a container (`clusters create`, 2026-12-02): if tenant Pods stay Pending on
+  # RuntimeClass, check this file name and the plugin path first.
+  - path: /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+    content: |
+      ${k3s_containerd}
+
+  # Applied by k3s' deploy controller once the apiserver is up.
+  - path: /var/lib/rancher/k3s/server/manifests/00-runtimeclass-gvisor.yaml
+    content: |
+      ${k3s_runtimeclass}
+
+  # socketLB.hostNamespaceOnly is required: with the default a gVisor Pod cannot reach a ClusterIP
+  # (deploy/dev/cluster/up.sh). Single node, so no WireGuard node-to-node encryption.
+  - path: /var/lib/rancher/k3s/server/manifests/01-cilium.yaml
+    content: |
+      ${k3s_cilium}
+
+  # Every cluster's issuer discovery document and JWKS are readable anonymously (ADR-0097): the
+  # workload apiservers read the Platform's (deploy/dev/cluster/oidc-trust.sh step 1) and the
+  # Platform reads theirs (project-admin jwks_url). The firewall group admits 6443 only from the peers.
+  - path: /var/lib/rancher/k3s/server/manifests/02-oidc-discovery-anonymous.yaml
+    content: |
+      ${k3s_oidc_discovery}
+
+  - path: /usr/local/sbin/minerva-k3s-install
+    permissions: "0700"
+    content: |
+      ${k3s_install}
+%{ if role == "platform" ~}
+
+  # TLS for the web entryPoint (the Console, the API, Hydra, the registry; public S3 while there is no
+  # Storage cluster): the chart
+  # serves plain HTTP there (webTLS.terminatedUpstream). Certificates come from ACME HTTP-01 and
+  # TLS-ALPN-01, so no DNS credential is on the node. The Platform's Traefik must not take 80/443.
+  # Forwarded to the web entryPoint on the node itself; 8000 is not open in the firewall group.
+  - path: /etc/caddy/Caddyfile
+    content: |
+      {
+        email ${acme_email}
+%{ if caddy_acme_ca != "" ~}
+        acme_ca ${caddy_acme_ca}
+%{ endif ~}
+      }
+
+      ${caddy_hosts} {
+        reverse_proxy 127.0.0.1:8000
+      }
+
+  - path: /etc/systemd/system/caddy.service
+    content: |
+      [Unit]
+      Description=Caddy (TLS for the minerva web entryPoint)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      User=caddy
+      Group=caddy
+      ExecStart=/usr/local/bin/caddy run --environ --config /etc/caddy/Caddyfile --adapter caddyfile
+      ExecReload=/usr/local/bin/caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+      Restart=on-failure
+      AmbientCapabilities=CAP_NET_BIND_SERVICE
+      CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+      NoNewPrivileges=true
+      ProtectSystem=full
+
+      [Install]
+      WantedBy=multi-user.target
+%{ endif ~}
+
+  # One script with `set -e`: separate runcmd entries would carry on after a failure and
+  # `cloud-init status` would report only the last one.
+  - path: /usr/local/sbin/minerva-bootstrap
+    permissions: "0700"
+    content: |
+      #!/bin/sh
+      set -eux
+
+      # Vultr's Ubuntu images enable ufw (only SSH passes). The firewall groups are the firewall.
+      if command -v ufw >/dev/null; then ufw disable; fi
+
+      # The VPC interface and the route out may come up after cloud-init starts.
+      i=0
+      until curl -fsS --max-time 5 -o /dev/null https://get.k3s.io; do
+        i=$((i + 1))
+        [ "$i" -lt 120 ] || { echo "no internet after 10 minutes" >&2; exit 1; }
+        sleep 5
+      done
+
+      K3S_VERSION='${k3s_version}' GVISOR_RELEASE='${gvisor_release}' /usr/local/sbin/minerva-k3s-install
+%{ if role == "platform" ~}
+
+      # After k3s: a failure here must not leave the Platform without a cluster.
+      tmp=$(mktemp -d)
+      release=https://github.com/caddyserver/caddy/releases/download/v${caddy_version}
+      tarball=caddy_${caddy_version}_linux_$(dpkg --print-architecture).tar.gz
+      curl -fsSL -o "$tmp/$tarball" "$release/$tarball"
+      curl -fsSL -o "$tmp/checksums.txt" "$release/caddy_${caddy_version}_checksums.txt"
+      (cd "$tmp" && grep " $tarball\$" checksums.txt | sha512sum -c -)
+      tar -xzf "$tmp/$tarball" -C "$tmp" caddy
+      install -m 0755 "$tmp/caddy" /usr/local/bin/caddy
+      rm -rf "$tmp"
+      useradd --system --home-dir /var/lib/caddy --create-home --shell /usr/sbin/nologin caddy
+      systemctl daemon-reload
+      systemctl enable --now caddy
+%{ endif ~}
+
+runcmd:
+  - [/usr/local/sbin/minerva-bootstrap]

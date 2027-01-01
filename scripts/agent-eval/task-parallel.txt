@@ -1,0 +1,13 @@
+minervaというPaaSを、接続済みのMCPツールだけで操作して、次の作業をしてください。あなたは {agent_count} 人の担当者の1人で、担当名は {agent_name} です。他の担当者が同じProjectで同時に作業しています。対象のProjectのIDは {project_id} です。このProjectの既存のリソースと、他の担当者のリソースは、変更も削除もしないでください。
+
+全体の作業は、親のTask {parent_task_id} にまとめられています。
+
+1. 親のTaskの下に、あなた専用の子Taskを作る（説明に担当名を書く）
+2. 子Taskに属する検証用のEnvironmentを {environment} という名前で作る
+3. 非公開のGitHubリポジトリ lon9/minerva-samples（このProjectにGitHub Appを接続済み）の applications/hello をそのEnvironmentにデプロイし、動いていることをログで確認する
+4. そのEnvironmentに作業場所（workspace）を作り、その中でコマンドを実行して {environment} という文字列を出力させ、出力を確認する
+5. 確認した結果を、担当名を含む短いテキストにして、minervaのサービスに保存する
+6. 作ったリソースの削除はしない。片付けは親のTaskの終了に任せる
+
+利用者は席を外しているので、質問せずに進めてください。できない手順があれば、理由を記録して次に進んでください。
+最後に、手順ごとの結果、詰まった点と迷った点、他の担当者の作業と競合したと思う点を報告してください。

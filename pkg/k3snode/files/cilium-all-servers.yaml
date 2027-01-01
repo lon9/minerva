@@ -1,0 +1,18 @@
+# For a cluster whose every node is a k3s server: each node's Cilium uses that node's own apiserver,
+# so no server's failure reaches the others. A node that is only an agent has no apiserver on
+# 127.0.0.1: adding one needs another address here first.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    k8sServiceHost: 127.0.0.1
+    k8sServicePort: 6443
+    operator:
+      replicas: 2
+    # Pod traffic between nodes is encrypted, as in deploy/dev/cluster/up.sh.
+    encryption:
+      enabled: true
+      type: wireguard

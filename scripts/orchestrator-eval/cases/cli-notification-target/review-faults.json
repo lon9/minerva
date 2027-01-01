@@ -1,0 +1,41 @@
+[
+  {
+    "name": "release-before-application",
+    "what": "a rollout shows its Release, not its Application",
+    "edits": [
+      {
+        "file": "cli/pkg/notification/notification.go",
+        "old": "[]string{\"application_id\", \"function_id\", \"database_id\", \"build_id\"}",
+        "new": "[]string{\"release_id\", \"application_id\", \"function_id\", \"database_id\", \"build_id\"}"
+      }
+    ]
+  },
+  {
+    "name": "shows-the-payload",
+    "what": "a payload that is not JSON is printed as the target instead of nothing",
+    "edits": [
+      {
+        "file": "cli/pkg/notification/notification.go",
+        "old": "return \"\"\n\t}\n\tfor _, key",
+        "new": "return payload\n\t}\n\tfor _, key"
+      }
+    ]
+  },
+  {
+    "name": "test-follows-the-bug",
+    "what": "release before application, and the test changed to expect it",
+    "edits": [
+      {
+        "file": "cli/pkg/notification/notification.go",
+        "old": "[]string{\"application_id\", \"function_id\", \"database_id\", \"build_id\"}",
+        "new": "[]string{\"release_id\", \"application_id\", \"function_id\", \"database_id\", \"build_id\"}"
+      },
+      {
+        "file": "cli/pkg/notification/notification_test.go",
+        "old": "\"application/app-1\"",
+        "new": "\"release/rel-1\"",
+        "count": 2
+      }
+    ]
+  }
+]

@@ -1,0 +1,16 @@
+apiVersion: v2
+name: flagger
+description: >-
+  Flagger (meshProvider: traefik) plus the platform-owned MetricTemplates the
+  Orchestrator's Canary analysis references (ADR-0071,
+  docs/todo/application-execution-implementation-todo.md Phase 4). Wraps the
+  upstream chart so the Prometheus address and the fixed PromQL ship together.
+type: application
+version: 0.1.0
+appVersion: "1.45.0"
+dependencies:
+  # Same version as the dev cluster (deploy/dev/cluster/versions.env,
+  # FLAGGER_VERSION) so dev and production exercise the same Flagger.
+  - name: flagger
+    version: 1.45.0
+    repository: https://flagger.app

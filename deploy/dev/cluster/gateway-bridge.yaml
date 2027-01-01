@@ -1,0 +1,49 @@
+# Dev-only bridge from the cluster's Traefik (traefik namespace, "web" :8000) to the host's
+# gateway Traefik (:8000). Environment NetworkPolicies only let workload Pods egress to the
+# traefik namespace's gateway port (allow-egress-minerva-gateway), as in production, but in
+# dev the real gateway is a host process. Pods therefore use
+# PLATFORM_GATEWAY_URL=http://traefik.traefik.svc:8000, and this forwards every /paas.* RPC on.
+# __HOST_IP__ is the WSL2 address (changes on WSL restart); gateway-bridge.sh substitutes it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: host-gateway
+  namespace: traefik
+spec:
+  ports:
+    - name: web
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: host-gateway
+  namespace: traefik
+  labels:
+    kubernetes.io/service-name: host-gateway
+addressType: IPv4
+ports:
+  - name: web
+    port: 8000
+    protocol: TCP
+endpoints:
+  - addresses:
+      - __HOST_IP__
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: host-gateway
+  namespace: traefik
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: PathPrefix(`/paas.`)
+      kind: Rule
+      priority: 10
+      services:
+        - name: host-gateway
+          port: 8000

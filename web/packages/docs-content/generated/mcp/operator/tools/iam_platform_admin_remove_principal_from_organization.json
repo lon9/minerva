@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_remove_principal_from_organization",
+  "description": "Removes the given user's role bindings and group memberships from every Project the Organization owns. Called by Organization Service when a member is excluded; idempotent. Trusted system services only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string"
+      },
+      "principal_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "principal_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,97 @@
+{{- if .Values.dispatcher.enabled }}
+{{- $d := .Values.dispatcher -}}
+{{- $c := $d.config -}}
+{{- $h := $d.hydra -}}
+{{- range $name, $value := dict "dispatcher.image.repository" $d.image.repository "dispatcher.image.tag" $d.image.tag "dispatcher.config.pubsubAddr" $c.pubsubAddr "dispatcher.hydra.tokenURL" $h.tokenURL "dispatcher.hydra.clientID" $h.clientID "dispatcher.hydra.clientSecretRef.name" $h.clientSecretRef.name "dispatcher.hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "function.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: function-trigger-dispatcher
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: function-trigger-dispatcher
+spec:
+  replicas: {{ $d.replicas }}
+  selector:
+    matchLabels:
+      app: function-trigger-dispatcher
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ $d.metricsPort }}"
+      labels:
+        app: function-trigger-dispatcher
+    spec:
+      # The in-cluster token is how it lists Functions (pkg/kubeclient).
+      serviceAccountName: function-trigger-dispatcher
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: function-trigger-dispatcher
+          image: "{{ $d.image.repository }}:{{ $d.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # The only listener is /metrics, which Prometheus scrapes by Pod annotation; there is
+          # no health endpoint, so a crash is the signal.
+          ports:
+            - name: metrics
+              containerPort: {{ $d.metricsPort }}
+          resources:
+            {{- toYaml $d.resources | nindent 12 }}
+          env:
+            - name: FUNCTION_TRIGGER_DISPATCHER_METRICS_ADDR
+              value: {{ printf ":%d" (int $d.metricsPort) | quote }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_PUBSUB_ADDR
+              value: {{ $c.pubsubAddr | quote }}
+            {{- if $.Values.platformCA.configMapName }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_PLATFORM_CA_FILE
+              value: /etc/minerva/platform-ca/ca.crt
+            {{- end }}
+            {{- if $c.natsTLSFirst }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_NATS_TLS_FIRST
+              value: "true"
+            {{- end }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- range $key, $env := dict "syncInterval" "SYNC_INTERVAL" "credentialTTL" "CREDENTIAL_TTL" "renewBefore" "RENEW_BEFORE" "retryDelay" "RETRY_DELAY" "callTimeout" "CALL_TIMEOUT" "fetchWait" "FETCH_WAIT" "nakDelay" "NAK_DELAY" }}
+            {{- with index $c $key }}
+            - name: FUNCTION_TRIGGER_DISPATCHER_{{ $env }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $.Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ $.Values.otlpEndpoint | quote }}
+            {{- end }}
+          {{- if $.Values.platformCA.configMapName }}
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /etc/minerva/platform-ca
+              readOnly: true
+      volumes:
+        - name: platform-ca
+          configMap:
+            name: {{ $.Values.platformCA.configMapName | quote }}
+          {{- end }}
+{{- if $d.serviceAccount.create }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: function-trigger-dispatcher
+  namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}

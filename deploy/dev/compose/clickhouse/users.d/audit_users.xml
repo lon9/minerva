@@ -1,0 +1,58 @@
+<!--
+  The three least-privilege users of audit-log-design.md 4.4節 / ADR-0044
+  「Tamper Resistance」. The passwords here are LOCAL/TEST values only; a real
+  deployment supplies its own credentials from a secret store.
+
+  audit_events is append-only: no user that the running services use can
+  rewrite or remove rows. The migration user can create objects but has no
+  ALTER privilege yet (append-only; add specific ALTER ADD ... grants together
+  with the first ALTER migration, never a blanket ALTER).
+-->
+<clickhouse>
+    <users>
+        <!-- writer / admin: INSERT and SELECT on audit_events only. -->
+        <audit_runtime>
+            <password>audit_runtime</password>
+            <networks><ip>::/0</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT SELECT, INSERT ON audit.audit_events</query>
+            </grants>
+        </audit_runtime>
+
+        <!--
+          pruning job: drops expired partitions. ClickHouse has no privilege
+          finer than ALTER DELETE for `ALTER TABLE ... DROP PARTITION`, so this
+          credential can ALSO delete individual rows by mutation. That is a
+          known gap (audit-log-implementation-todo.md 既知のギャップ, pinned by
+          TestKnownGapPruneUser... in db/auditch). It cannot UPDATE, INSERT,
+          TRUNCATE, drop the table, or read events. It may read
+          system.parts (partition names and sizes, no event content) so the
+          job can list the partitions it might drop. Keep this credential
+          exclusive to the pruning CronJob; the writer/admin never hold it.
+        -->
+        <audit_prune>
+            <password>audit_prune</password>
+            <networks><ip>::/0</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT ALTER DELETE ON audit.audit_events</query>
+                <query>GRANT SELECT ON system.parts</query>
+            </grants>
+        </audit_prune>
+
+        <!-- `audit-admin migrate` Job: DDL only. CLUSTER is needed for ON CLUSTER. -->
+        <audit_migrate>
+            <password>audit_migrate</password>
+            <networks><ip>::/0</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT CLUSTER ON *.*</query>
+                <query>GRANT CREATE DATABASE, CREATE TABLE ON audit.*</query>
+            </grants>
+        </audit_migrate>
+    </users>
+</clickhouse>

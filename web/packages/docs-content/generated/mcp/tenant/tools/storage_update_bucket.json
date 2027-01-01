@@ -1,0 +1,111 @@
+{
+  "name": "storage_update_bucket",
+  "description": "resource.etag is required: the etag from the latest read of the Bucket. An update without it is refused (INVALID_ARGUMENT); if the Bucket changed since that read it fails with ABORTED, so read it again and retry. Changes the labels of the bucket named bucket_name. Only the labels can be changed: a bucket's settings are fixed at creation. update_mask must be [\"labels\"]; labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "bucket_name": {
+        "type": "string",
+        "description": "Name of the bucket to update."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the bucket."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delete_request_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment_ref": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Bucket. `apply --prune` deletes only Buckets that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "physical_name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "versioning_enabled": {
+            "type": "boolean"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change. Only \"labels\" can be changed; it replaces the whole label set."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

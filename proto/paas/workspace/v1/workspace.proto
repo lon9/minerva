@@ -1,0 +1,259 @@
+syntax = "proto3";
+
+package paas.workspace.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/workspace/v1;workspacev1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// docs/design/workspace-design.md, ADR-0161. A Workspace is a closed gVisor Pod in an
+// Environment, driven over Kubernetes exec. The Workspace CRD is the source of truth; there is no
+// database. Every RPC takes project_id (and, except ListWorkspaceImages, environment_id) and is
+// authorised on project_id.
+service WorkspaceService {
+  rpc CreateWorkspace(CreateWorkspaceRequest) returns (Workspace) {
+    option (paas.mcp.v1.tool) = { description: "Creates a workspace: an isolated, disposable Linux container in the Environment in which you can run commands (ExecCommand) and read and write files (WriteFile, ReadFile). Use it to try things out before deploying. Returns immediately; wait for status.phase AVAILABLE with wait_for_resource. It has NO network at all, DNS included, unless network is WORKSPACE_NETWORK_INTERNET or application_access names Applications of the Environment whose ports it may reach; each needs an extra permission and cannot be changed later. Volumes (ReadWriteMany, same Environment) can be shown in it with volumes, which needs another extra permission. It is deleted, with its files, when ttl_seconds runs out. image must be one that ListWorkspaceImages reports. Fails with ALREADY_EXISTS if name is taken in the Environment and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetWorkspace(GetWorkspaceRequest) returns (Workspace) {
+    option (paas.mcp.v1.tool) = { description: "Returns the workspace identified by workspace_id, including its image, network, expire_time and status." };
+  }
+  rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the workspaces in the given Environment, paginated via page_size/page_token. Set name to return only the workspace with that name." };
+  }
+  rpc ListWorkspaceImages(ListWorkspaceImagesRequest) returns (ListWorkspaceImagesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the images a workspace of this Project may use: the platform's images (they carry no compiler or build tools), and the prefix of the Project's own registry repositories. A prepared image with the tools you need may be in the Project's registry: find it with registry_list_repositories and registry_list_tags, and use prefix + repository:tag." };
+  }
+  rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "workspace_id", description: "Deletes the workspace and every file in it. This cannot be undone; the caller must re-confirm the workspace_id. A workspace is also deleted by itself at expire_time." };
+  }
+  // ExecCommand runs one command and returns when it ends or its time limit passes.
+  rpc ExecCommand(ExecCommandRequest) returns (ExecCommandResponse) {
+    option (paas.mcp.v1.tool) = { description: "Runs one command in an AVAILABLE workspace and returns its exit_code, stdout and stderr. command is an argument list, not a shell line: use [\"sh\",\"-c\",\"...\"] for pipes and redirects. The working directory is /workspace. The command is killed after timeout_seconds (default 30, at most 45; timed_out is then true). For longer work use StartExec and GetExec. stdout and stderr are cut at 256 KiB each. The command line is recorded in the audit log: never put a secret in it, write it to a file with WriteFile instead. Sending the same request again runs the command again.", call_timeout_seconds: 60 };
+  }
+  // StartExec starts one command that may outlive the request. GetExec reads its state and output.
+  rpc StartExec(StartExecRequest) returns (StartExecResponse) {
+    option (paas.mcp.v1.tool) = { description: "Starts one command in an AVAILABLE workspace and returns at once with an exec_id; poll it with GetExec. Use this instead of ExecCommand for anything that may take more than a few seconds (builds, test runs, installs). command is an argument list, not a shell line: use [\"sh\",\"-c\",\"...\"] for pipes and redirects. The working directory is /workspace. The command is killed after timeout_seconds (default 600, at most 7200). Its output is kept in the workspace until the workspace is deleted. The command line is recorded in the audit log: never put a secret in it, write it to a file with WriteFile instead. Sending the same request again starts the command again." };
+  }
+  // GetExec returns the state of a command started by StartExec and its output from an offset.
+  rpc GetExec(GetExecRequest) returns (GetExecResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the state of a command started with StartExec (RUNNING, EXITED, TIMED_OUT) and its stdout and stderr from stdout_offset and stderr_offset (default 0), each cut at 256 KiB. To follow a command, call it again with stdout_offset and stderr_offset set to the stdout_next_offset and stderr_next_offset it returned, until the state is not RUNNING and more_output is false. wait_seconds (0 to 30) makes the call wait for the command to end, which saves polling.", call_timeout_seconds: 60 };
+  }
+  rpc WriteFile(WriteFileRequest) returns (WriteFileResponse) {
+    option (paas.mcp.v1.tool) = { description: "Writes a file under /workspace in an AVAILABLE workspace, replacing it if it exists and creating parent directories. path is relative to /workspace. Give text for a text file or data (base64) for binary content, at most 4 MiB. The content is verified after writing.", call_timeout_seconds: 60 };
+  }
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse) {
+    option (paas.mcp.v1.tool) = { description: "Reads a file under /workspace in an AVAILABLE workspace: path is relative to /workspace. Returns text when the content is valid UTF-8, otherwise data (base64). Fails with RESOURCE_EXHAUSTED over 4 MiB; read part of a large file with ExecCommand (head, tail) instead.", call_timeout_seconds: 60 };
+  }
+}
+
+enum WorkspacePlan {
+  WORKSPACE_PLAN_UNSPECIFIED = 0;
+  // 0.5 CPU, 512 MiB of memory, 2 GiB of disk.
+  WORKSPACE_PLAN_SMALL = 1;
+  // 1 CPU, 1 GiB of memory, 4 GiB of disk.
+  WORKSPACE_PLAN_MEDIUM = 2;
+  // 4 CPU, 8 GiB of memory, 20 GiB of disk. Counts against the Environment quota, whose default
+  // (4 CPU requested) is too small for it: raise the quota first.
+  WORKSPACE_PLAN_LARGE = 3;
+}
+
+enum WorkspaceNetwork {
+  WORKSPACE_NETWORK_UNSPECIFIED = 0;
+  // All traffic is denied, DNS included.
+  WORKSPACE_NETWORK_NONE = 1;
+  // Egress to public addresses and DNS. Ingress stays denied.
+  WORKSPACE_NETWORK_INTERNET = 2;
+}
+
+message Workspace {
+  string workspace_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  // name is unique in the Environment and cannot change.
+  string name = 4 [(paas.api.v1.immutable) = true];
+  string display_name = 5;
+  string image = 6;
+  WorkspacePlan plan = 7;
+  WorkspaceNetwork network = 8;
+  // IN_PROGRESS (reason Provisioning, NetworkPolicyMissing, QuotaExceeded, ImagePullFailed),
+  // AVAILABLE, FAILED (ToolMissing, PodLost, ...) or DELETING.
+  paas.common.v1.ResourceStatus status = 9;
+  google.protobuf.Timestamp expire_time = 10;
+  google.protobuf.Timestamp create_time = 11;
+  // The Volumes this workspace shows, as set at creation.
+  repeated WorkspaceVolume volumes = 12;
+  // The Applications of the Environment whose ports this workspace may reach, as set at creation
+  // (ADR-0174).
+  repeated WorkspaceApplicationAccess application_access = 13;
+}
+
+// WorkspaceApplicationAccess lets a workspace open TCP connections to ports of one Application of
+// its Environment, and to nothing else in it (ADR-0174). The Application is a relay or a
+// middleware (Postgres, Redis, ...): a worker Application declares the port with container.port.
+// The workspace reaches it by the Application's name, for example postgres:5432 (the Application id works too).
+message WorkspaceApplicationAccess {
+  string application = 1 [(paas.mcp.v1.field) = { description: "Name of an Application of the same Environment that is AVAILABLE.", required: true }];
+  repeated int32 ports = 2 [(paas.mcp.v1.field) = { description: "TCP ports of the Application to open, 1 to 4. Each must be the container.port of its active Release.", required: true }];
+}
+
+// WorkspaceVolume shows a directory of a ReadWriteMany Volume of the Environment in a workspace
+// (ADR-0176). The server picks the directory, so a workspace never sees another one's files:
+// tasks/<task_id> when the workspace has a task_id, workspaces/<workspace_id> otherwise. The Volume
+// is not mounted whole and the path cannot be chosen.
+message WorkspaceVolume {
+  // Id of a Volume of the same Environment with access_mode READ_WRITE_MANY.
+  string volume_id = 1 [(paas.mcp.v1.field) = { description: "Id of a ReadWriteMany Volume in the same Environment.", required: true }];
+  // Absolute path in the workspace where the writable directory appears, for example /repo.
+  string mount_path = 2 [(paas.mcp.v1.field) = { description: "Absolute path in the workspace where this workspace's own writable directory of the Volume appears, for example /repo. Not under /proc, /sys, /dev, /etc or /var/run.", required: true }];
+  // Optional absolute path where the Volume's shared/ directory appears, read-only.
+  string shared_mount_path = 3 [(paas.mcp.v1.field) = { description: "Optional: absolute path where the Volume's shared/ directory appears, read-only, for example /objects." }];
+}
+
+message CreateWorkspaceRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to run the workspace in.", required: true }];
+  string name = 3 [(paas.mcp.v1.field) = { description: "Name, unique in the Environment: lower-case letters, digits and hyphens, at most 40 characters.", required: true }];
+  string display_name = 4;
+  string image = 5 [(paas.mcp.v1.field) = { description: "Image to run, as ListWorkspaceImages reports.", required: true }];
+  WorkspacePlan plan = 6 [(paas.mcp.v1.field) = { description: "Optional: defaults to WORKSPACE_PLAN_SMALL." }];
+  WorkspaceNetwork network = 7 [(paas.mcp.v1.field) = { description: "Optional: defaults to WORKSPACE_NETWORK_NONE. INTERNET needs the permission workspace.workspaces.useInternet." }];
+  int32 ttl_seconds = 8 [(paas.mcp.v1.field) = { description: "Optional: seconds until the workspace is deleted, 60 to 86400 (24 hours). Defaults to 3600." }];
+  repeated WorkspaceVolume volumes = 9 [(paas.mcp.v1.field) = { description: "Optional: ReadWriteMany Volumes of the Environment to show in the workspace, at most 2. Needs the permission workspace.workspaces.mountVolume and cannot be changed later. Each workspace gets its own directory of the Volume, so file locks do NOT work between workspaces: do not run two workspaces on the same task_id." }];
+  repeated WorkspaceApplicationAccess application_access = 11 [(paas.mcp.v1.field) = { description: "Optional: Applications of the Environment (a relay, Postgres, Redis, ...) whose TCP ports the workspace may reach, at most 4, each by its name. Nothing else in the Environment is reachable. Needs the permission workspace.workspaces.useApplication and cannot be changed later; it can be combined with network INTERNET (both permissions are needed). Whatever the Application can reach is a way out for the workspace's data." }];
+  string task_id = 10 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that this workspace works for; refused (FAILED_PRECONDITION) otherwise. It only names the Volume directory (tasks/<task_id>); it does not make the Task own the workspace. Without it the directory is workspaces/<workspace_id>. Only with volumes." }];
+}
+
+message GetWorkspaceRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+}
+
+message ListWorkspacesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  int32 page_size = 3;
+  string page_token = 4;
+  string name = 5;
+}
+
+message ListWorkspacesResponse {
+  repeated Workspace workspaces = 1;
+  string next_page_token = 2;
+}
+
+message ListWorkspaceImagesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+}
+
+message ListWorkspaceImagesResponse {
+  // images are the platform's images, usable as written.
+  repeated string images = 1;
+  // project_image_prefix is what an image of the Project's own registry starts with; empty when
+  // the platform has no registry.
+  string project_image_prefix = 2;
+}
+
+message DeleteWorkspaceRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+}
+
+message DeleteWorkspaceResponse {}
+
+message ExecCommandRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+  repeated string command = 4 [(paas.mcp.v1.field) = { description: "The program and its arguments, for example [\"sh\",\"-c\",\"ls -l\"]. Recorded in the audit log: no secrets.", required: true }];
+  int32 timeout_seconds = 5 [(paas.mcp.v1.field) = { description: "Optional: 1 to 45, default 30." }];
+}
+
+message ExecCommandResponse {
+  // exit_code is absent when the command did not report one (timed_out).
+  optional int32 exit_code = 1;
+  // Bytes that are not UTF-8 are replaced.
+  string stdout = 2;
+  string stderr = 3;
+  bool stdout_truncated = 4;
+  bool stderr_truncated = 5;
+  bool timed_out = 6;
+}
+
+message StartExecRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+  repeated string command = 4 [(paas.mcp.v1.field) = { description: "The program and its arguments, for example [\"sh\",\"-c\",\"ls -l\"]. Recorded in the audit log: no secrets.", required: true }];
+  int32 timeout_seconds = 5 [(paas.mcp.v1.field) = { description: "Optional: 1 to 7200, default 600." }];
+}
+
+message StartExecResponse {
+  // exec_id identifies the command in GetExec. It is valid until the workspace is deleted.
+  string exec_id = 1;
+}
+
+message GetExecRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+  string exec_id = 4 [(paas.mcp.v1.field) = { required: true }];
+  int64 stdout_offset = 5 [(paas.mcp.v1.field) = { description: "Optional: byte offset in stdout to read from (default 0)." }];
+  int64 stderr_offset = 6 [(paas.mcp.v1.field) = { description: "Optional: byte offset in stderr to read from (default 0)." }];
+  int32 wait_seconds = 7 [(paas.mcp.v1.field) = { description: "Optional: 0 to 30. Wait up to this long for the command to end before answering." }];
+}
+
+message GetExecResponse {
+  // status is IN_PROGRESS (reason Running) while the command runs, AVAILABLE (reason Exited) once
+  // it ended by itself, whatever its exit code, and FAILED (reason TimedOut) when it was killed at
+  // its time limit.
+  paas.common.v1.ResourceStatus status = 1;
+  // exit_code is set when the command ended by itself.
+  optional int32 exit_code = 2;
+  // stdout and stderr are what was read from the offsets, at most 256 KiB each. Bytes that are
+  // not UTF-8 are replaced.
+  string stdout = 3;
+  string stderr = 4;
+  // The offsets to pass next to continue reading.
+  int64 stdout_next_offset = 5;
+  int64 stderr_next_offset = 6;
+  // True while the output written so far is not all returned yet.
+  bool more_output = 7;
+}
+
+message WriteFileRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+  string path = 4 [(paas.mcp.v1.field) = { description: "Path relative to /workspace.", required: true }];
+  oneof content {
+    string text = 5 [(paas.mcp.v1.field) = { description: "The file's content as text. Give text or data, not both." }];
+    bytes data = 6 [(paas.mcp.v1.field) = { description: "The file's content, base64-encoded, for binary files." }];
+  }
+}
+
+message WriteFileResponse {
+  string path = 1;
+  int32 size_bytes = 2;
+  string sha256 = 3;
+}
+
+message ReadFileRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { required: true }];
+  string workspace_id = 3 [(paas.mcp.v1.field) = { required: true }];
+  string path = 4 [(paas.mcp.v1.field) = { description: "Path relative to /workspace.", required: true }];
+}
+
+message ReadFileResponse {
+  oneof content {
+    string text = 1;
+    bytes data = 2;
+  }
+  int32 size_bytes = 3;
+  string sha256 = 4;
+}

@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package paas.events.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/events/v1;eventsv1";
+
+import "google/protobuf/timestamp.proto";
+
+// ProjectServicesChanged is published by Project Service to NATS JetStream
+// (ADR-0100) on subject paas.project.services.<project_id> whenever a Project's
+// set of enabled services changes. It carries the whole current set rather
+// than a delta, and the stream keeps only the latest message per subject, so
+// replaying it yields every Project's current enabled services.
+message ProjectServicesChanged {
+  string project_id = 1;
+  // enabled_services is every service enabled on the Project (empty once the
+  // last one is disabled).
+  repeated string enabled_services = 2;
+  // services_version increases on every change of the Project's enabled
+  // services. Consumers ignore an event whose version is not greater than the
+  // one they already hold, which makes duplicate and out-of-order delivery
+  // harmless.
+  int64 services_version = 3;
+  google.protobuf.Timestamp occur_time = 4;
+}

@@ -1,0 +1,30 @@
+{{- include "hydra.validate" . -}}
+{{- $tls := dict "tls" (dict "allow_termination_from" .Values.tlsTermination.allowFromCIDRs) -}}
+{{- $config := dict
+  "strategies" (dict "access_token" .Values.strategies.accessToken)
+  "ttl" (dict "access_token" .Values.ttl.accessToken "refresh_token" .Values.ttl.refreshToken "device_user_code" "10m")
+  "oauth2" (dict "token_hook" (dict "url" .Values.tokenHookURL) "device_authorization" (dict "user_code" (dict "length" 8 "character_set" "BCDFGHJKLMNPQRSTVWXZ23456789")))
+  "urls" (dict "self" (dict "issuer" .Values.urls.issuer) "login" .Values.urls.login "consent" .Values.urls.consent "logout" .Values.urls.logout "device" (dict "verification" .Values.urls.deviceVerification "success" .Values.urls.deviceSuccess))
+  "serve" (dict "public" $tls "admin" $tls) -}}
+{{- if .Values.urls.publicURL -}}
+{{- $_ := set $config.urls.self "public" .Values.urls.publicURL -}}
+{{- end -}}
+{{- if .Values.clientRegistrationURL -}}
+{{- /* Advertised as registration_endpoint only. Hydra's own DCR stays disabled: it lets the payload choose scope and audience (ADR-0165). */ -}}
+{{- $_ := set $config "webfinger" (dict "oidc_discovery" (dict "client_registration_url" .Values.clientRegistrationURL)) -}}
+{{- end -}}
+{{- if .Values.cors.allowedOrigins -}}
+{{- $_ := set $config.serve.public "cors" (dict "enabled" true "allowed_origins" .Values.cors.allowedOrigins "allowed_methods" (list "POST" "GET" "PUT" "DELETE") "allowed_headers" (list "Authorization" "Content-Type")) -}}
+{{- end -}}
+# Rendered from values. The DSN and secrets.system arrive as DSN and
+# SECRETS_SYSTEM from existing Secrets, never through this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hydra
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: hydra
+data:
+  hydra.yml: |
+    {{- toYaml $config | nindent 4 }}

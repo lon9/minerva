@@ -1,0 +1,25 @@
+{
+  "name": "pub_sub_platform_admin_list_all_accounts",
+  "description": "Lists Pub/Sub Accounts across every Project, with each one's project id, state (PENDING, ACTIVE or DELETING), suspended flag, suspend reason and suspend time. Pass suspended_only to list only the suspended Accounts, and project_id to look at one Project. Paged: pass next_page_token back to fetch the next page. Read-only: it never suspends or resumes anything.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Optional. Only the Account of this Project."
+      },
+      "suspended_only": {
+        "type": "boolean",
+        "description": "If true, only suspended Accounts are returned."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

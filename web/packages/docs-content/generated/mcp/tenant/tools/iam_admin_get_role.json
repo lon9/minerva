@@ -1,0 +1,15 @@
+{
+  "name": "iam_admin_get_role",
+  "description": "Returns one Role by role_id, including its permission_keys. Basic and predefined roles are global and are returned to any authenticated caller. A custom role belongs to one Project and requires the role read permission on that Project. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "role_id": {
+        "type": "string",
+        "description": "Id of the Role to read. Basic and predefined roles are global; a custom role needs read permission on its Project."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

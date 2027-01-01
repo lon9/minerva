@@ -1,0 +1,11 @@
+# actionlint runs shellcheck over every `run:` block. These two findings are
+# intentional in this repo, so they are ignored here instead of in each step
+# (a one-line `run:` has no place for a `# shellcheck disable` comment).
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # `go test $(scripts/ci-go-packages.sh ...)`: the package list must be word-split.
+      - 'shellcheck reported issue in this script: SC2046:.+'
+      # Single quotes that hold a `$(...)` / `$(VAR)` to be expanded later by
+      # another shell or by make, not by this one.
+      - 'shellcheck reported issue in this script: SC2016:.+'

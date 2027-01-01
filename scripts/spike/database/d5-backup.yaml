@@ -1,0 +1,7 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: {name: d5-base-1, namespace: spike-db}
+spec:
+  cluster: {name: d5-src}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}

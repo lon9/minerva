@@ -1,0 +1,134 @@
+{
+  "name": "function_deploy_function",
+  "description": "Builds the given source (git, inline files, an upload made with create_source_upload, or an existing image), creates a FunctionVersion from it and activates it, as one operation. Returns at once with the build_id; the Build and rollout are asynchronous, so follow them with GetFunction and GetFunctionVersion. An inline source carries up to 16 UTF-8 text files, 64 KiB in total, in the request. A source that has to be built is built with Buildpacks, so on an arm64 cluster (Environment.cluster_arch) only an existing image is accepted; other sources are INVALID_ARGUMENT.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "config_ref": {
+        "type": "string",
+        "description": "Optional name of a ConfigRevision in the same Environment."
+      },
+      "container": {
+        "type": "object",
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Overrides the image entrypoint."
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Literal, non-secret environment variables. Secrets must not be placed here; use config_ref."
+          }
+        }
+      },
+      "entry_point": {
+        "type": "string",
+        "description": "Functions Framework function name; required for a source that is built, empty for an existing image."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function to deploy to."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id and function_id returns the build_id of the first call, whatever that build's phase, instead of deploying again; the other fields of a retry are ignored. Use a fresh value (for example a UUID) per intended deploy."
+      },
+      "runtime": {
+        "type": "string",
+        "description": "Language runtime for a source that is built: \"nodejs\", \"python\" or \"go\". An inline source supports \"nodejs\" and \"python\" only; use a git source for \"go\"."
+      },
+      "source": {
+        "type": "object",
+        "properties": {
+          "existing_image": {
+            "type": "string"
+          },
+          "git": {
+            "type": "object",
+            "properties": {
+              "context_dir": {
+                "type": "string",
+                "description": "Optional directory inside the repository to build, e.g. \"services/api\" in a monorepo; empty means the repository root. A relative path without \"..\", leading \"/\" or backslash."
+              },
+              "credential_ref": {
+                "type": "string",
+                "description": "Optional id of a GitCredential for a private repository."
+              },
+              "dockerfile_path": {
+                "type": "string",
+                "description": "Optional Dockerfile to build, as a path from the repository root (not from context_dir), e.g. \"deploy/Dockerfile.api\"; empty means \u003ccontext_dir\u003e/Dockerfile. Only the \"buildkit\" builder reads it. A relative path without \"..\", leading \"/\" or backslash."
+              },
+              "ref": {
+                "type": "string",
+                "description": "Branch, tag or commit; empty means the remote's default branch."
+              },
+              "url": {
+                "type": "string",
+                "description": "Repository URL; https or ssh only. May be left empty when credential_ref is a GitHub App credential: the repository it selects is used."
+              }
+            }
+          },
+          "inline": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string",
+                      "description": "File content, UTF-8 text."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path inside the source tree, e.g. \"index.js\" or \"lib/util.js\". No \"..\", leading \"/\" or backslash."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tarball_object_ref": {
+            "type": "string"
+          }
+        },
+        "description": "Where to build from: a git repository, inline files, the tarball_object_ref returned by create_source_upload (for local code that does not fit inline), or an existing image (which skips the build)."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

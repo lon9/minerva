@@ -1,0 +1,24 @@
+[
+  {
+    "name": "loss-counts-zero",
+    "what": "a lost message is no longer counted",
+    "edits": [
+      {
+        "file": "pkg/eventbus/eventbus.go",
+        "old": "durable, 1)",
+        "new": "durable, 0)"
+      }
+    ]
+  },
+  {
+    "name": "nothing-at-zero",
+    "what": "the series is not made when the consumer attaches: the issue is not solved",
+    "edits": [
+      {
+        "file": "pkg/eventbus/eventbus.go",
+        "old": "\tb.exhausted.add(ctx, stream, durable, 0)\n",
+        "new": ""
+      }
+    ]
+  }
+]

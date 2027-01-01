@@ -1,0 +1,54 @@
+{
+  "$comment": "Golden fixtures for poll-until (docs/design/sdk-common-behavior.md section 8). steps are the results of successive get calls: {value} or {error, code?}. code is the RPC code of the failure (without it the error carries none). A value in doneValues satisfies done. intervalMs is small so tests are fast. expect.value is the last value read (null when get failed first); expect.gets is how many times get was called.",
+  "cases": [
+    {
+      "name": "returns immediately when the first value is done",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "ready" }],
+      "expect": { "value": "ready", "gets": 1, "error": false }
+    },
+    {
+      "name": "repeats until the value is done",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "pending" }, { "value": "pending" }, { "value": "ready" }],
+      "expect": { "value": "ready", "gets": 3, "error": false }
+    },
+    {
+      "name": "a get failure without a code ends the wait with that error",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "pending" }, { "error": "boom" }, { "value": "ready" }],
+      "expect": { "value": null, "gets": 2, "error": true }
+    },
+    {
+      "name": "an unavailable read is read again",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "pending" }, { "error": "boom", "code": "unavailable" }, { "value": "ready" }],
+      "expect": { "value": "ready", "gets": 3, "error": false }
+    },
+    {
+      "name": "a read that timed out is read again",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "pending" }, { "error": "boom", "code": "deadline_exceeded" }, { "value": "ready" }],
+      "expect": { "value": "ready", "gets": 3, "error": false }
+    },
+    {
+      "name": "a rate limit ends the wait",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "pending" }, { "error": "boom", "code": "resource_exhausted" }, { "value": "ready" }],
+      "expect": { "value": null, "gets": 2, "error": true }
+    },
+    {
+      "name": "an internal error ends the wait",
+      "intervalMs": 1,
+      "doneValues": ["ready"],
+      "steps": [{ "value": "pending" }, { "error": "boom", "code": "internal" }, { "value": "ready" }],
+      "expect": { "value": null, "gets": 2, "error": true }
+    }
+  ]
+}

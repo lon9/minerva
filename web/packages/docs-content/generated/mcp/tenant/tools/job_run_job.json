@@ -1,0 +1,31 @@
+{
+  "name": "job_run_job",
+  "description": "Starts one run of the Job now, independent of its schedule, and returns the run's name. The run is started asynchronously; use ListJobRuns to follow it. Fails with FAILED_PRECONDITION while the Job's Build has no image.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Job lives in."
+      },
+      "job_id": {
+        "type": "string",
+        "description": "Id of the Job to run."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id and job_id returns the run_name of the first call instead of starting another run. A run is remembered until it is cleaned up, 7 days after it finishes. Use a fresh value (for example a UUID) per intended run."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

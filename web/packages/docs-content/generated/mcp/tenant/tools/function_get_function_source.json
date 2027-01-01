@@ -1,0 +1,31 @@
+{
+  "name": "function_get_function_source",
+  "description": "Returns the inline source files a FunctionVersion was built from, with its runtime and entry point. function_version_id empty means the version the Function currently runs. Fails with FAILED_PRECONDITION if that version was not built from an inline source (for example from git).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function."
+      },
+      "function_version_id": {
+        "type": "string",
+        "description": "Id of the FunctionVersion; empty means the version the Function currently runs."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

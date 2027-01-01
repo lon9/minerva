@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_delete_identity_provider",
+  "description": "Permanently deletes one login identity provider and its stored client secret; users who sign in only through it can no longer log in. Refused with FAILED_PRECONDITION for a provider seeded from server configuration (source=config) and for the last enabled provider. This cannot be undone; the caller must re-confirm the id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "identity_provider_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "identity_provider_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

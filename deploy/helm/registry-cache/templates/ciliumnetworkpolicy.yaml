@@ -1,0 +1,37 @@
+{{- if .Values.networkPolicy.enabled }}
+# The cache accepts pulls from this cluster's nodes only; it is not read-only, so a wider
+# audience could push (ADR-0151 Decision 7). Egress is the upstream (another cluster is `world`)
+# and DNS. Cilium entities, not CIDR blocks: the other nodes are the `remote-node` entity,
+# which a CIDR rule does not match.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: registry-cache
+  namespace: {{ .Release.Namespace }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: registry-cache
+  ingress:
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - {port: "5000", protocol: TCP}
+  egress:
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            {{- range .Values.networkPolicy.upstreamPorts }}
+            - {port: {{ . | quote }}, protocol: TCP}
+            {{- end }}
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: ANY}
+{{- end }}

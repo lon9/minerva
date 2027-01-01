@@ -1,0 +1,9 @@
+apiVersion: v2
+name: nats-tenant
+description: >-
+  The Tenant NATS cluster pubsub-admin manages (ADR-0106): JetStream in
+  operator mode with a full JWT resolver, one Account per Project. Separate
+  from the platform-internal NATS (deploy/dev/compose/nats).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

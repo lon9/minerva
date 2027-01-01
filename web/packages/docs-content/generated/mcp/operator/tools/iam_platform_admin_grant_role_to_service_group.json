@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_grant_role_to_service_group",
+  "description": "Grants the predefined role role_name on project_id to the calling service's own service group (the group of the authenticated trusted system service, never a request field). role_name must be one the service declared as grantable in its catalog. ALREADY_EXISTS means the group already holds it; an unregistered role is FAILED_PRECONDITION. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      },
+      "role_name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

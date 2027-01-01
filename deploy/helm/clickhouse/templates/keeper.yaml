@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: keeper
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: clickhouse-keeper
+spec:
+  replicas: {{ .Values.keeper.replicas }}
+  serviceName: keeper-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: clickhouse-keeper
+  template:
+    metadata:
+      labels:
+        app: clickhouse-keeper
+        app.kubernetes.io/name: clickhouse-keeper
+    spec:
+      affinity:
+        {{- include "clickhouse.podAntiAffinity" (dict "mode" .Values.podAntiAffinity "labels" (dict "app" "clickhouse-keeper")) | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: keeper
+          image: "{{ .Values.keeper.image.repository }}:{{ .Values.keeper.image.tag }}"
+          # The Raft server id is the pod ordinal + 1 (matches raft_configuration).
+          command:
+            - /bin/sh
+            - -c
+            - |
+              export KEEPER_ID=$(( ${HOSTNAME##*-} + 1 ))
+              exec clickhouse-keeper --config-file=/etc/clickhouse-keeper/keeper_config.xml
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: client, containerPort: 9181}
+            - {name: raft, containerPort: 9234}
+          readinessProbe:
+            tcpSocket: {port: client}
+          resources:
+            {{- toYaml .Values.keeper.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/clickhouse-keeper/keeper_config.xml, subPath: keeper.xml, readOnly: true}
+            - {name: data, mountPath: /var/lib/clickhouse}
+      volumes:
+        - name: config
+          configMap:
+            name: clickhouse-config
+  volumeClaimTemplates:
+    {{- include "clickhouse.claim" .Values.keeper.storage | nindent 4 }}

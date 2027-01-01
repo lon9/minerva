@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package protomcptest.v1;
+
+option go_package = "github.com/lon9/minerva/services/mcp-adapter/protomcp/testdata/testpb;testpb";
+
+import "paas/mcp/v1/annotations.proto";
+
+// test.proto is a fixture used only by services/mcp-adapter/protomcp's unit
+// tests (design doc 8章: "テスト用の小さな.protoを使い、期待するツール名・
+// JSON Schema・destructive/confirm_fieldの扱いをgoldenテストで検証する").
+// It is generated once via protoc (not part of the repo's regular `buf
+// generate` workspace under proto/, since it must never be exposed as a
+// real Control Plane RPC) and the generated testpb.pb.go is checked in
+// alongside it, matching how every other *.pb.go in this repo is committed.
+//
+// Regenerate with:
+//   protoc -I proto -I services/mcp-adapter/protomcp/testdata/testpb \
+//     --go_out=paths=source_relative:services/mcp-adapter/protomcp/testdata/testpb \
+//     services/mcp-adapter/protomcp/testdata/testpb/test.proto
+
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_ACTIVE = 1;
+  STATUS_INACTIVE = 2;
+}
+
+message Label {
+  string key = 1;
+  string value = 2;
+}
+
+message GetWidgetRequest {
+  string widget_id = 1 [(paas.mcp.v1.field) = { description: "The id of the widget to fetch.", required: true }];
+}
+
+message GetWidgetResponse {
+  string widget_id = 1;
+}
+
+message CreateWidgetRequest {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Display name of the new widget.", required: true }];
+  int64 quantity = 2;
+  double price = 3;
+  bool enabled = 4;
+  Status status = 5;
+  repeated string tags = 6 [(paas.mcp.v1.field) = { description: "Free-form labels applied to the widget." }];
+  repeated Label labels = 7;
+  map<string, string> annotations = 8;
+}
+
+message CreateWidgetResponse {
+  string widget_id = 1;
+}
+
+message DeleteWidgetRequest {
+  string widget_id = 1;
+}
+
+message DeleteWidgetResponse {}
+
+message ArchiveWidgetRequest {
+  string widget_id = 1;
+}
+
+message ArchiveWidgetResponse {}
+
+// WidgetService exercises every (paas.mcp.v1.tool) branch ADR-0035/ADR-0036
+// define: a plain read-only tool (mechanical name derivation),
+// name_override, destructive+confirm_field, exclude=true, operator_only=true,
+// and an RPC with no option at all (opt-in default: not published).
+service WidgetService {
+  rpc GetWidget(GetWidgetRequest) returns (GetWidgetResponse) {
+    option (paas.mcp.v1.tool) = { description: "Fetches a single widget by its widget_id. Returns an error if no widget with that id exists." };
+  }
+  rpc CreateWidget(CreateWidgetRequest) returns (CreateWidgetResponse) {
+    option (paas.mcp.v1.tool) = { name_override: "widget_create", description: "Creates a new widget with the given name, quantity, price, and optional labels/tags. Returns the newly assigned widget_id." };
+  }
+  rpc DeleteWidget(DeleteWidgetRequest) returns (DeleteWidgetResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "widget_id", description: "Permanently deletes the widget identified by widget_id. This cannot be undone; the caller must re-confirm the widget_id." };
+  }
+  rpc ArchiveWidget(ArchiveWidgetRequest) returns (ArchiveWidgetResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, recoverable: true, confirm_field: "widget_id", description: "Archives the widget identified by widget_id. An archived widget can be restored later; the caller must re-confirm the widget_id." };
+  }
+  rpc InternalWidgetOp(GetWidgetRequest) returns (GetWidgetResponse) {
+    option (paas.mcp.v1.tool) = { exclude: true };
+  }
+  rpc UnannotatedOp(GetWidgetRequest) returns (GetWidgetResponse);
+  rpc OperatorWidgetOp(GetWidgetRequest) returns (GetWidgetResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Fetches a single widget by its widget_id, for Operator-only tooling. Behaves like GetWidget but is not exposed to Tenant-audience MCP listeners." };
+  }
+}

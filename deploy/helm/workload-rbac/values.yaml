@@ -1,0 +1,86 @@
+# Namespace of the orchestrator / webhook ServiceAccounts and of the Roles that read
+# Secrets (webhook secrets, GitHub installations).
+namespace: paas-system
+
+# The admin services run in the Namespaces Traefik's routers.yml names
+# (<svc>.application.svc and so on), as storage does below.
+applicationNamespace: application
+buildNamespace: build
+configNamespace: config
+releaseNamespace: release
+workloadobsNamespace: workloadobs
+databaseNamespace: database
+# kv-admin runs here (Traefik routes to kv-admin.kv.svc).
+kvNamespace: kv
+# workspace-admin runs here (Traefik routes to workspace-admin.workspace.svc).
+workspaceNamespace: workspace
+# routing-admin and routing-controller run here (Traefik routes to routing-admin.routing.svc).
+routingNamespace: routing
+# function-admin and the trigger dispatcher run here (Traefik routes to function-admin.function.svc).
+functionNamespace: function
+
+# storage-admin / storage-controller run here (Traefik routes to it).
+storageNamespace: storage
+
+# The Secret the default StorageCell names (deploy/helm/storage-cell's credentialsSecretRef):
+# storage-admin and storage-controller may read exactly this one, in its Namespace.
+storageCellSecret:
+  name: storage-cell-default
+  namespace: storage
+
+# The Prometheus / VictoriaLogs namespace database-admin and workloadobs-admin
+# may reach through the apiserver's service proxy.
+monitoringNamespace: monitoring
+
+serviceAccounts:
+  # Off when a service chart in the same namespace already created its
+  # ServiceAccount (single-cluster setups).
+  create: true
+
+# Which services' rights to install. The optional ones are off by default.
+components:
+  application: true
+  build: true
+  config: true
+  orchestrator: true
+  release: true
+  routing: true
+  storage: true
+  webhook: true
+  database: false
+  kv: false
+  workspace: false
+  function: false
+  functionDispatcher: false
+  workloadobs: false
+  # Only the Roles on the GitHubInstallation links (ADR-0121), for a Platform cluster without the
+  # application and webhook components; either of those installs its own.
+  githubInstallations: false
+
+# Must match WORKLOADOBS_ADMIN_{VICTORIALOGS,PROMETHEUS}_{SERVICE,PORT}: the
+# service-proxy rule names exactly these two Services, in monitoringNamespace.
+workloadobs:
+  victoriaLogs:
+    service: victorialogs
+    port: 9428
+  prometheus:
+    service: prometheus
+    port: 9090
+
+# How the Platform's admin services (application-admin, build-admin, ...) appear in RBAC.
+#   serviceAccount: a ServiceAccount of this cluster (the Platform shares the cluster, or dev tokens).
+#   oidcUser: a User named userPrefix + system:serviceaccount:<ns>:<sa>, for a workload-only cluster
+#     whose apiserver trusts the Platform's issuer (AuthenticationConfiguration, ADR-0097). No
+#     long-lived Secret leaves the Platform.
+platformIdentity:
+  mode: serviceAccount
+  userPrefix: "platform:"
+
+# SEC-018 (templates/cilium-tenant-public-ingress-egress.yaml): lets tenant Pods call what their own
+# cluster publishes on 80 and 443. It also opens TCP 80 and 443 of every node of the cluster, private
+# addresses included: leave it off where anything but the public ingress listens there, a
+# kube-apiserver on 443 for one (RUNBOOK). Needs Cilium.
+tenantPublicIngress:
+  enabled: false
+  # The Namespace of the cluster's Traefik.
+  traefikNamespace: traefik

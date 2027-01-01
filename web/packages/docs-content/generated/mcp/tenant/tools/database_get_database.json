@@ -1,0 +1,20 @@
+{
+  "name": "database_get_database",
+  "description": "Returns the Database identified by database_id in the given Environment, including its plan, storage, status.phase and reason, and the in-cluster endpoint. Never returns the password.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

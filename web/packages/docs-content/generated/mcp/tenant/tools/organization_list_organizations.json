@@ -1,0 +1,19 @@
+{
+  "name": "organization_list_organizations",
+  "description": "Lists the Organizations the caller is a member of, paginated via page_size/page_token. Unlike ProjectService.ListProjects, this does not return organizations the caller does not belong to.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Organizations to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

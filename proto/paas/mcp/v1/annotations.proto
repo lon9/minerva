@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package paas.mcp.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/lon9/minerva/proto/paas/mcp/v1;mcpv1";
+
+// mcp-adapter-design.md chapter 6, ADR-0035. Giving an RPC `option (paas.mcp.v1.tool) =
+// {...};` makes services/mcp-adapter/protomcp register that RPC as an MCP tool automatically.
+// An RPC with nothing (= ToolOptions with default values) is not exposed (opt-in, ADR-0035
+// Decision 1).
+extend google.protobuf.MethodOptions {
+  ToolOptions tool = 50101;
+}
+
+message ToolOptions {
+  // If true, user confirmation through MCP elicitation is required before execution
+  // (ADR-0033 Decision 3, services/mcp-adapter/confirm.go).
+  bool destructive = 1;
+  // When destructive=true, the name of the request field to be re-entered for confirmation.
+  string confirm_field = 2;
+  // If true, this RPC is not exposed as an MCP tool. An escape hatch for RPCs that need their own
+  // confirmation UX or output formatting (hand-written in services/mcp-adapter/<domain>/tools.go,
+  // ADR-0035 Decision 3).
+  bool exclude = 3;
+  // If omitted, "<short service name>_<method in snake_case>" is derived mechanically
+  // (ADR-0035 Decision 2).
+  string name_override = 4;
+  // Description presented to the LLM as the MCP tool. Describe in at least 3-4 sentences what the RPC
+  // does, when to use it and what it does not return (RegisterAll/ResolveTools return an error for an
+  // empty string; this removes the earlier implementation that used the raw RPC name as the
+  // Description, prompt-audit 2026-09-24).
+  string description = 6;
+  // If true, this RPC is registered only on the Operator-facing MCP listener
+  // (protomcp.AudienceOperator) and excluded from the Tenant-facing MCP listener
+  // (protomcp.AudienceTenant) (ADR-0036). When giving (paas.mcp.v1.tool) to an RPC under
+  // IamPlatformAdminService (ADR-0022; it has no CheckPermission and is protected only by the network
+  // boundary), set this to true by default.
+  bool operator_only = 5;
+  // If true, the result of this destructive RPC can be undone later (for example, a deletion request
+  // with a grace period). The confirmation message says that it can be restored instead of that it
+  // cannot be undone. Meaningful only when destructive=true.
+  bool recoverable = 7;
+  // If true, calling it requires the MCP change scope (mcp:write) even if its name is a read
+  // (Get/List/Query/Peek). Apply it to RPCs whose response contains credentials usable for writing
+  // (update of ADR-0034, pkg/mcpaccess).
+  bool requires_write = 8;
+  // Deadline (seconds) given to the upstream RPC. 0 means the default of the adapter's connection
+  // (30 seconds). Apply it to RPCs whose processing time limit is longer.
+  int32 call_timeout_seconds = 9;
+}
+
+// Giving a field `option (paas.mcp.v1.field) = {...};` adds the description to that property of the
+// JSON Schema that services/mcp-adapter/protomcp derives (mcp-adapter-implementation-todo.md,
+// continuation of Phase 2.6: adding per-parameter descriptions). Unlike ToolOptions.description,
+// an empty string is allowed here: resolveToolEntries does not validate it. So that they can be
+// filled in gradually, an unset field only omits the description from the JSON Schema and does not
+// block registration.
+extend google.protobuf.FieldOptions {
+  FieldOptions field = 50102;
+}
+
+message FieldOptions {
+  // Description of this field on its own. Write information that the field name alone does not
+  // convey: what value it represents, the behavior when omitted, units, format and so on.
+  string description = 1;
+  // If true, this field is included in required of inputSchema. Apply it to values that the server
+  // rejects when left empty (such as the id that determines the target). The confirm_field of a
+  // destructive tool is always required even without it.
+  bool required = 2;
+  // If true, this field cannot be specified through MCP. It does not appear in inputSchema, and a call
+  // that specifies it is rejected before the RPC runs. Apply it to settings that must not be left to
+  // the LLM.
+  bool hidden = 3;
+}

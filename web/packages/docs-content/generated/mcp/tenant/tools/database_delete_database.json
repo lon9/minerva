@@ -1,0 +1,23 @@
+{
+  "name": "database_delete_database",
+  "description": "Permanently deletes the Database identified by database_id with its data and volumes. Refused with FAILED_PRECONDITION while deletion_protection is true; clear it with UpdateDatabase first. Config revisions that reference it are listed in the response, not blocked. This cannot be undone; the caller must re-confirm the database_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "database_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

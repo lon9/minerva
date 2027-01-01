@@ -1,0 +1,24 @@
+image:
+  repository: valkey/valkey
+  tag: 9-alpine
+networkPolicy:
+  clientFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+      podSelector: {matchLabels: {app: iam-authz}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+      podSelector: {matchLabels: {app: iam-admin}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai}}
+      podSelector: {matchLabels: {app: ai-admin}}
+# One instance shared by IAM and AI, each limited to "<user>:*" (ADR-0158, pkg/valkeykey). Either can
+# move to its own instance by changing only its connection settings.
+auth:
+  users:
+    - name: iam
+      passwordSecretName: valkey-user-iam
+      keys: ["iam:*"]
+      commands: "+@all -@admin -@dangerous"
+    # No SCAN or KEYS: IAM reads its keys by name and never lists them.
+    - name: ai
+      passwordSecretName: valkey-user-ai
+      keys: ["ai:*"]
+      commands: "-@all +@connection +get +set +del +exists +pexpire +pttl"

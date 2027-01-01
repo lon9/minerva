@@ -1,0 +1,20 @@
+{
+  "name": "routing_platform_admin_force_release_custom_domain",
+  "description": "Releases a custom domain by custom_domain_id regardless of its owner, as abuse response: its routing resource is deleted and the domain becomes RELEASED. reason is required. Idempotent: an already released domain is left as it is. Also callable by a trusted system service. The caller must re-confirm the custom_domain_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "custom_domain_id": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "custom_domain_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

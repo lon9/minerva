@@ -1,0 +1,25 @@
+# Jaeger authenticates nobody: its UI and API show every service's traces, and whoever reaches a
+# receiver can write false ones. Only the Collector connects; an operator reads the UI through a
+# port-forward, which no NetworkPolicy covers.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jaeger
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: jaeger
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: otel-collector
+          {{- with .Values.networkPolicy.collectorNamespace }}
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+          {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.service.otlpGrpcPort }}}

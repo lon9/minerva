@@ -1,0 +1,70 @@
+# Built and pushed outside this chart (make image-workload-auth); nothing has a
+# default so a release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless; the permission cache is per replica. Two keep ForwardAuth up
+# through a rollout (an unavailable workload-auth fails closed, ADR-0111).
+replicas: 2
+
+# See iam-authz/values.yaml: the HPA owns the count when enabled, resources.requests.cpu is
+# its denominator, and the PDB renders only when more than one replica can exist.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  extraMetrics: []
+
+podDisruptionBudget:
+  enabled: true
+
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+config:
+  # JWKS URL and issuer of the IAM token endpoint; both are required.
+  jwksURL: ""
+  jwtIssuer: ""
+  # Empty keeps the process default, the gateway audience ("minerva-gateway").
+  jwtAudience: ""
+
+service:
+  httpPort: 8117
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the default.
+# A workload cluster without iam-nodeagent sets socketDir to "" (no hostPath, no socket) and
+# fallbackAddr to the Platform's IAM Authz.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Ingress allow-list (IMP-03). traefikNamespace is required; prometheusNamespace
+# opens /metrics to Prometheus when set.
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# Workload-only cluster: the ConfigMap (key ca.crt) in the release Namespace holding the server CA of
+# the Platform's workload entryPoint (deploy/infra/vultr/wire/wire.sh creates it). When set, the
+# connections to the Platform use TLS and trust it. Empty keeps in-cluster plaintext.
+platformCA:
+  configMapName: ""

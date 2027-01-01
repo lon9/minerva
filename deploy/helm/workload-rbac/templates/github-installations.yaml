@@ -1,0 +1,56 @@
+{{- /*
+GitHubInstallation links (ADR-0121). application-admin and application-webhook keep them in the
+Namespace below of the cluster they run in (the Platform's), whatever clusters the tenants run in.
+The objects hold no secret. A cluster that runs those services but none of their tenant rights
+(a Platform apart from its workload clusters) turns on components.githubInstallations alone.
+*/ -}}
+{{- if or .Values.components.application .Values.components.githubInstallations }}
+# application-admin links, lists and unlinks installations.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: application-admin-github-installations
+  namespace: {{ .Values.namespace }}
+rules:
+  - apiGroups: [paas.dev]
+    resources: [githubinstallations]
+    verbs: [get, list, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: application-admin-github-installations
+  namespace: {{ .Values.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: application-admin-github-installations
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "application-admin" "namespace" .Values.applicationNamespace) | nindent 2 }}
+{{- end }}
+{{- if or .Values.components.webhook .Values.components.githubInstallations }}
+---
+# The GitHub App webhook mirrors installation suspend/unsuspend/deleted. It can read and update
+# the links only; creating or deleting them is application-admin's.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: application-webhook-github-installations
+  namespace: {{ .Values.namespace }}
+rules:
+  - apiGroups: [paas.dev]
+    resources: [githubinstallations]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: application-webhook-github-installations
+  namespace: {{ .Values.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: application-webhook-github-installations
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "application-webhook" "namespace" .Values.namespace) | nindent 2 }}
+{{- end }}

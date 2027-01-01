@@ -1,0 +1,10 @@
+{
+  "name": "project_platform_admin_list_firing_alerts",
+  "description": "Lists the alerts firing now in Alertmanager (not silenced or inhibited; the always-firing Watchdog heartbeat is left out) with name, severity, summary and start time. Read-only. UNIMPLEMENTED when no Alertmanager is configured, UNAVAILABLE when it cannot be reached.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

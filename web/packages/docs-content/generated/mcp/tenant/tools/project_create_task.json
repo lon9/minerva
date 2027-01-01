@@ -1,0 +1,35 @@
+{
+  "name": "project_create_task",
+  "description": "Creates a Task in project_id: a unit of temporary work that cleans up after itself. Create the Environments for the work with this task_id (create_environment), and pass it too when creating a Bucket, Secret, Topic, Subscription or CustomDomain that only this work needs (this also needs permission to delete it). When the Task expires, or close_task is called, the Environments are permanently deleted with everything in them, including Databases and KV data, and so are those resources, without asking anyone (Buckets and Secrets stay restorable for their grace period). Keep data that must survive out of the Task. The Task expires ttl_seconds from now (24 hours by default, between 5 minutes and 7 days; a child Task never outlives its parent).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "description": {
+        "type": "string",
+        "description": "Short description of the purpose of the work, shown to the people supervising it. Never put a secret in it: it is kept until 90 days after the Task closes."
+      },
+      "parent_task_id": {
+        "type": "string",
+        "description": "Optional: id of an open Task of the same Project that this Task is part of."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation."
+      },
+      "ttl_seconds": {
+        "type": "integer",
+        "description": "Optional: seconds until the Task expires, 300 to 604800 (7 days). Defaults to 86400 (24 hours)."
+      }
+    },
+    "required": [
+      "project_id",
+      "description"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

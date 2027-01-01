@@ -1,0 +1,299 @@
+image:
+  # Pinned to the same version as the local dev docker-compose profile
+  # (docker-compose.yml's prometheus service) so dev/prod stay on the same
+  # Prometheus behavior, mirroring the otel-collector/jaeger charts' own
+  # dev/prod parity goal. Latest stable release as of 2026-09-16
+  # (https://github.com/prometheus/prometheus/releases/tag/v3.17.0).
+  repository: prom/prometheus
+  tag: "v3.17.0"
+
+service:
+  name: prometheus
+  port: 9090
+
+# Prometheus's local TSDB is a single-process store closed over one
+# instance, the same non-horizontally-scalable constraint as Jaeger's
+# Badger (ADR-0040) - a second replica scraping independently would
+# produce two divergent, incomplete datasets rather than scale collection.
+# This chart deliberately does not expose a replicaCount value (see
+# templates/deployment.yaml, hardcoded to 1).
+persistence:
+  size: 8Gi
+  # Empty string means "use the cluster's default StorageClass".
+  storageClassName: ""
+
+# scrapeTargets lists the targets this Prometheus scrapes over a fixed Service address
+# (Phase 3, docs/todo/observability-implementation-todo.md). Each entry becomes its own
+# scrape_configs job so per-target failures/relabeling stay isolated. An optional keepMetrics
+# (a regex over __name__) keeps only the matching series of that job (metric_relabel_configs
+# action keep); omit it to keep everything. ADR-0099 4.: the targets whose series count grows
+# with the number of Applications set it, because a 50,000-Application cluster otherwise
+# produces millions of series.
+#
+# minerva's own services are NOT listed here: their Pod template carries
+# paas.dev/scrape and paas.dev/scrape-port and the annotated-pods job (below) scrapes
+# every such Pod, so a service this stack does not install has no target and cannot sit at
+# up == 0 for good, and each replica is scraped instead of whichever one a Service picks.
+# A target stays here only when it needs a keepMetrics filter or is not a minerva Pod.
+# iam-nodeagent is a DaemonSet with its own Pod job (see iamNodeAgent below).
+scrapeTargets:
+  # cert-manager's controller metrics: the expiry and ACME request series
+  # rules/routing-alerts.yml reads for the cd-* Certificates of custom domains
+  # (ADR-0105). Only those families are kept; the rest scales with the number
+  # of Certificates for nothing that reads it.
+  - job: cert-manager
+    target: cert-manager.cert-manager.svc.cluster.local:9402
+    keepMetrics: "certmanager_(certificate_expiration_timestamp_seconds|http_acme_client_request_count)"
+  # kube-state-metrics feeds rules/project-usage-rules.yml (ADR-0087, ADR-0123).
+  # It must run with --metric-labels-allowlist=namespaces=[paas.dev/project-id],
+  # pods=[paas.dev/workload-kind,paas.dev/build-id]; deploy/helm/kube-state-metrics
+  # ships that and this Service name/namespace (guarded by its chart_test.go).
+  # keepMetrics is exactly what rules/project-usage-rules.yml reads plus the
+  # ready replica count workloadobs reports; kube_pod_info and the like scale
+  # with Pods and are dropped. dropSeries then drops the pod phases that hold no
+  # resources, which the rules never read: a Pod's phase series go from five to
+  # one (ADR-0123 Phase 0 M5). kube_deployment_status_replicas_unavailable feeds
+  # DeploymentReplicasUnavailable (rules/target-down-alerts.yml), which watches the
+  # platform's own Deployments only, so it is dropped for the env-* tenant namespaces
+  # (otherwise one more series per tenant Deployment, ADR-0099 4.). dropSeries is a list.
+  - job: kube-state-metrics
+    target: kube-state-metrics.kube-system.svc.cluster.local:8080
+    keepMetrics: "kube_namespace_labels|kube_pod_labels|kube_pod_status_phase|kube_pod_container_resource_requests|kube_deployment_status_replicas_ready|kube_deployment_status_replicas_unavailable|kube_cronjob_status_last_successful_time|kube_cronjob_created|kube_pod_status_unschedulable|kube_node_status_allocatable"
+    dropSeries:
+      - sourceLabels: [__name__, phase]
+        regex: "kube_pod_status_phase;(Pending|Succeeded|Failed|Unknown)"
+      - sourceLabels: [__name__, namespace]
+        regex: "(kube_deployment_status_replicas_unavailable|kube_cronjob_status_last_successful_time|kube_cronjob_created);env-.+"
+  # VictoriaLogs' disk gauges feed rules/victorialogs-disk-alerts.yml
+  # (ADR-0079). The Service name/namespace/port are deploy/helm/victorialogs's
+  # defaults (monitoring, victorialogs, 9428); only the two disk series the
+  # rule reads are kept.
+  - job: victorialogs
+    target: victorialogs.monitoring.svc.cluster.local:9428
+    keepMetrics: "vl_(free|total)_disk_space_bytes"
+
+# etcd adds the etcd scrape job, the source of rules/etcd-quota-alerts.yml (ADR-0082). It is off
+# by default: kubeadm serves etcd's metrics on --listen-metrics-urls (default 127.0.0.1:2381,
+# loopback only) and a managed control plane hides etcd, so a default target is one that does
+# not exist and would sit at up == 0 for good (ScrapeTargetDown). Turn it on where etcd is
+# reachable and point target at it; without it PaasEtcdDatabaseNearQuota has no data and a
+# managed control plane needs the provider's own etcd-size alarm instead.
+etcd:
+  enabled: false
+  target: etcd.kube-system.svc.cluster.local:2381
+
+# clusterAutoscaler scrapes a Cluster Autoscaler and loads rules/cluster-autoscaler-alerts.yml
+# (ClusterNodePoolAtMaximum, ClusterAutoscalerMetricsMissing). Leave it off where no autoscaler
+# runs: nothing then exports a node pool's size or limit, and the missing-metrics alert would fire
+# for good. The autoscaler must run with --emit-per-nodegroup-metrics, or the per-pool gauges the
+# first alert reads are not exported. target is its metrics address (port 8085 by default).
+clusterAutoscaler:
+  enabled: false
+  target: cluster-autoscaler.kube-system.svc.cluster.local:8085
+
+# cadvisor adds the kubelet-cadvisor scrape job (ADR-0099 3.), the source of
+# workloadobs's CPU and memory metrics, plus the ServiceAccount's node
+# discovery/nodes/metrics RBAC it needs. interval overrides the global 15s.
+# insecureSkipVerify is for the kind dev cluster only: kind's kubelet serves a
+# certificate signed by its own CA with just a hostname SAN, so verification
+# against the ServiceAccount CA fails for every node IP. Keep it false where the
+# kubelet serving certificates are signed by the cluster CA.
+cadvisor:
+  enabled: true
+  insecureSkipVerify: false
+
+# iamNodeAgent adds the iam-nodeagent Pod scrape job: the DaemonSet has no
+# Service, and one DNS target would reach a single node's agent only, so every
+# Pod labelled app=iam-nodeagent in the iam namespace is discovered on its
+# metrics port 8085 (deploy/helm/iam-nodeagent), plus the pods get/list/watch
+# RBAC it needs. Disable it where the Node Agent is not deployed.
+iamNodeAgent:
+  enabled: true
+
+# knativeFunctions adds the knative-queue-proxy Pod scrape job (docs/faas-
+# design.md 8章), the source of workloadobs's request rate, error rate and
+# latency for workload_kind=function, plus the pods get/list/watch RBAC it
+# needs. Enable it only where Knative is installed (orchestrator's
+# PLATFORM_KNATIVE_ENABLED); it needs deploy/cluster/knative's config-observability
+# so the queue-proxy exports Prometheus metrics at all.
+knativeFunctions:
+  enabled: false
+
+# orchestrator adds the Pod scrape job of the Orchestrator's metrics port (9091), the source of
+# paas_crd_objects{kind}: object counts that size etcd and, with Knative on, expose leaked
+# Function Revisions (rules/function-revision-alerts.yml). The Orchestrator has no Service.
+# namespace is where the orchestrator chart is released. interval overrides the global 15s.
+orchestrator:
+  enabled: false
+  namespace: paas-system
+
+# traefik adds the traefik Pod scrape job: Traefik's Prometheus entryPoint
+# (metrics.prometheus.addServicesLabels), read by Flagger's built-in Canary queries (ADR-0071)
+# and by workloadobs. Every Traefik Pod is scraped on its metrics port (9100) on its own, not
+# through the traefik-metrics Service: a Service sends each scrape to one replica, so with two
+# replicas the counter flips between two Pods and rate() reads the difference as a reset
+# (OPS-07). The pods get/list/watch RBAC is added with it. namespace is where the traefik chart
+# is released. interval overrides the global 15s: the Canary analysis interval is 30s and must
+# exceed the scrape interval by a wide margin (spike plan 5/7).
+# keepMetrics is the two families workloadobs (request rate, 5xx rate, latency quantiles) and
+# Flagger's error-rate/latency-p99 read, for the service and router levels: requests_total and the
+# duration histogram's buckets. The histogram's _sum/_count are read by nothing and dropped, as are
+# the rest of Traefik's per-service series (bytes, connections, entrypoint). Per backend that is one
+# series per (code, method) for requests_total plus one per (code, method, le) for the buckets.
+# Do NOT thin these with labeldrop on method/protocol: series that differ only in those labels
+# collapse into one label set within a scrape and Prometheus keeps one sample and discards the rest
+# (measured on the dev cluster: a 5-method counter summing to 270 read back as 30), which corrupts
+# the very counters Flagger rates. Thinning has to be an aggregating recording rule or a
+# Traefik-side setting. Every query sums over the pod label, so per-Pod series add up.
+traefik:
+  enabled: true
+  namespace: traefik
+  interval: 5s
+  keepMetrics: "traefik_(service|router)_(requests_total|request_duration_seconds_bucket)"
+
+# cloudnativePG adds the cnpg-postgres Pod scrape job, the source of
+# database-admin's GetUsage (storage used, connections), plus the pods
+# get/list/watch RBAC it needs. Enable it only where the Database service runs
+# (the Orchestrator's PLATFORM_DATABASE_ENABLED) with PLATFORM_PROMETHEUS_NAMESPACE
+# set, so each Database's NetworkPolicy admits this Prometheus on the exporter
+# port 9187. interval overrides the global 15s.
+cloudnativePG:
+  enabled: false
+  # Namespaces of the platform's own Postgres Clusters, scraped for backup freshness only (OPS-04).
+  # Add paas-storage when the SeaweedFS filer metadata is in a Postgres there
+  # (deploy/examples/platform/seaweedfs-meta.yaml).
+  platformNamespaces: [postgres]
+
+# annotatedPods adds the annotated-pods Pod scrape job: every Pod with the annotation
+# paas.dev/scrape: "true" is scraped at /metrics on the port in its paas.dev/scrape-port
+# annotation, with the job label taken from its app label. The service charts set both on their
+# Pod template, so a service needs no scrapeTargets entry; scrapeTargets stays for the targets
+# that need keepMetrics. Pods get/list/watch RBAC is added with it. interval overrides the global 15s.
+annotatedPods:
+  enabled: true
+
+# federations pull series from another cluster's Prometheus over /federate (D4: a dedicated Storage
+# cluster, docs/design/storage-cluster-separation-design.md 4.5). Entries: job, target (host:port),
+# scheme (default https), interval, match (a list of series selectors). The remote cluster
+# evaluates its own alerts and sends them itself; this only makes its series visible here.
+federations: []
+
+# clusterID names the cluster these alerts come from, as the external label minerva_cluster:
+# every cluster's alerts reach the same channel. The bundled cluster of the single-cluster setup
+# is "default"; a workload-only cluster sets the id it is registered under.
+clusterID: default
+
+# platformAlerts loads the rules that read gauges only Platform services export:
+# rules/cluster-capacity-alerts.yml (project-admin, ADR-0146) and rules/metering-alerts.yml
+# (metering-admin, ADR-0123). Keep it on where the Platform's services are scraped, and turn it
+# off on a workload-only cluster: with neither service there, ClusterCapacityMetricsMissing and
+# MeteringCollectionMetricsMissing would fire for good. rules/cluster-physical-alerts.yml is
+# loaded on every cluster.
+platformAlerts:
+  enabled: true
+
+# backupJobAlerts alerts when a backup CronJob (ADR-0137) is missing or has never succeeded. The
+# etcd-snapshot and backup-replicator charts are installed by hand, so without this an installation
+# that skipped them has no series to go stale and looks healthy. Turn etcdSnapshot off where someone
+# else backs etcd up (a managed control plane, or k3s on SQLite), or where kube-state-metrics is not scraped; turn
+# replicator off only if you have chosen to keep no off-cluster copy. replicator also needs
+# platformAlerts.enabled: only the Platform cluster runs it.
+backupJobAlerts:
+  etcdSnapshot: true
+  replicator: true
+
+# Resource-minimization architecture decision (2026-09-09): every container
+# declares both requests and limits. Sized above the otel-collector/jaeger
+# charts' baselines since Prometheus holds the TSDB (query engine + WAL +
+# chunk cache), not just a receive/batch/forward or single-process
+# collector+storage pipeline.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+# alertmanager is the direct path from a firing rule to a person (OPS-04, CF-39). Before it the
+# rules had nowhere to go. It sends straight to a Discord or Slack webhook and depends on nothing
+# else of ours, so the notification service, Postgres or this Prometheus being down still reaches
+# someone (ADR-0135 Decision 10). Alerts into the notification service (and from there to the
+# destinations users register) are a second path added on top of this one, not a replacement.
+#
+# It renders only with a receiver: enabled with no type or no Secret fails, because an
+# Alertmanager that has nowhere to send is how alerts stayed unseen. Turn it off explicitly where
+# another Alertmanager is used.
+alertmanager:
+  enabled: true
+  image:
+    repository: prom/alertmanager
+    tag: "v0.35.1"
+  service:
+    name: alertmanager
+    port: 9093
+  receiver:
+    # discord or slack.
+    type: ""
+    # A Secret in this namespace that holds the webhook URL under key. It is mounted as a file and
+    # read with webhook_url_file / api_url_file, so the URL is never in values, the ConfigMap or
+    # the rendered manifests. The chart does not create it: it is the secret.
+    webhookSecret:
+      name: ""
+      key: webhook-url
+  # bridge adds Alertmanager's alerts to the notification service as Operator notifications
+  # (cmd/alertmanager-bridge, ADR-0135 Decision 10), on top of the direct receiver, which keeps
+  # sending. Off by default; needs the alertmanager-bridge chart and a bearer token Secret.
+  bridge:
+    enabled: false
+    # The bridge's /alerts endpoint, for example http://alertmanager-bridge.<ns>.svc:8095/alerts.
+    url: ""
+    # A Secret in this namespace that holds the bearer token under key. Mounted as a file
+    # (credentials_file), so the token is never in values or the ConfigMap.
+    tokenSecret:
+      name: ""
+      key: token
+  # Alerts with the same alertname and job are sent together; repeatInterval is how often a
+  # still-firing group is sent again.
+  repeatInterval: 4h
+  # Watchdog always fires. It is sent to the same webhook every interval, so a Prometheus or an
+  # Alertmanager that has stopped shows up as the heartbeat no longer arriving. In a chat nothing
+  # checks for that: a person has to notice the silence. externalSecret also sends it to a dead
+  # man's switch outside the cluster, which alerts by itself when the pings stop.
+  heartbeat:
+    interval: 1h
+    # A Secret in this namespace that holds the monitor's ping URL under key; it receives an HTTP
+    # POST every interval. Empty sends nothing outside. Give the monitor a period of interval and a
+    # grace of at least two more. The cluster's egress rules must let Alertmanager reach it.
+    externalSecret:
+      name: ""
+      key: ping-url
+      interval: 5m
+  # Silences and the notification log live in an emptyDir: a restart forgets silences and may send
+  # a still-firing alert once more, which is the safe direction.
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+# Who may connect to Prometheus and Alertmanager (CiliumNetworkPolicy, N-2). namespace defaults to
+# the release's own. A list set in an overlay replaces the whole list here.
+networkPolicy:
+  # The apiserver's service proxy carries the queries of workloadobs-admin and database-admin to
+  # Prometheus. Anything with the services/proxy RBAC on the Service can therefore
+  # still read it. A managed control plane may connect from a different source; check that metric
+  # queries still work there. Alertmanager needs it too: `minerva-operator clusters verify` sends and
+  # silences its test alert through the service proxy.
+  # remote-node is needed beside kube-apiserver: an apiserver on another node arrives through the
+  # tunnel as that node's Cilium address, which carries only remote-node. It also admits hostNetwork
+  # Pods and node processes of other nodes (tenant Pods cannot use hostNetwork).
+  fromEntities: [kube-apiserver, remote-node]
+  prometheusFrom:
+    - {namespace: flagger-system, podLabels: {app.kubernetes.io/name: flagger}}
+    - podLabels: {app: prometheus}
+  alertmanagerFrom:
+    - {namespace: project, podLabels: {app: project-admin}}
+    - podLabels: {app: prometheus}

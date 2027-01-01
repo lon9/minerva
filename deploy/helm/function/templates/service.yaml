@@ -1,0 +1,19 @@
+{{- if .Values.admin.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: function-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: function-admin
+spec:
+  selector:
+    app: function-admin
+  ports:
+    - name: http
+      port: {{ .Values.admin.service.httpPort }}
+      targetPort: http
+    - name: svc-operator
+      port: {{ .Values.admin.service.serviceOperatorPort }}
+      targetPort: svc-operator
+{{- end }}

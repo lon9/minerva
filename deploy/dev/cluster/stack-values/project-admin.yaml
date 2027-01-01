@@ -1,0 +1,54 @@
+image:
+  repository: ghcr.io/minerva/project-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+database:
+  urlSecretRef: {name: project-database, key: url}
+config:
+  # Traefik's internal entryPoint (ForwardAuth injects the trusted-service headers only there).
+  iamPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  organizationPlatformAdminAddr: organization-admin.organization.svc.cluster.local:8094
+  applicationPlatformAddr: traefik-internal.traefik.svc.cluster.local:8001
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until Phase 2: the ServiceAccount needs an authenticated Operator to create.
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: project-admin-hydra-client, key: secret}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+# Project events and the warning before a Task expires (ADR-0157).
+notification:
+  workerAddr: notification-worker.notification.svc.cluster.local:9097
+# Project lifecycle and service-enablement events (ADR-0090/0100); without them an
+# enabled OPT_IN service stays "not enabled" in every authz check.
+nats:
+  url: nats://nats.nats.svc.cluster.local:4222
+  replicas: 1
+# ListFiringAlerts (DES-24): the Operator Console dashboard's firing alert count.
+alertmanager:
+  url: http://alertmanager.monitoring.svc.cluster.local:9093
+# Workload Identity (ADR-0097): the Kind API server is cluster "default". IAM reads its JWKS
+# through k8s-oidc-proxy (k8s-oidc-proxy.yaml), which adds the credentials the endpoint needs.
+clusters:
+  - id: default
+    arch: amd64
+    api_server_url: https://kubernetes.default.svc.cluster.local
+    oidc_issuer: https://kubernetes.default.svc.cluster.local
+    jwks_url: http://k8s-oidc-proxy.iam.svc.cluster.local:8118/openid/v1/jwks
+
+# The Kind stack keeps no spare cluster, so the "prepare the next standby" notice
+# (ADR-0146) would fire for good.
+capacity:
+  standbyTarget: 0
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

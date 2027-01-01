@@ -1,0 +1,18 @@
+# Labels selecting the Hydra Admin API's own Pods (the policy target: who
+# may be reached).
+hydraAdminPodSelector:
+  app.kubernetes.io/name: hydra
+  app.kubernetes.io/component: admin
+
+# IAM Admin's Pods (the only allowed caller, per design doc 7: "K8s
+# NetworkPolicyでIAM AdminのPodラベルからのみ到達可能に制限する"). namespace is
+# required because Hydra runs in its own namespace and a podSelector alone only
+# matches the policy's own namespace. `app` is the label the iam-admin chart
+# puts on its Pods.
+iamAdmin:
+  namespace: iam
+  podLabels:
+    app: iam-admin
+
+# Ory Hydra's default Admin API port.
+hydraAdminPort: 4445

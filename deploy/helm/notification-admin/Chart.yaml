@@ -1,0 +1,11 @@
+apiVersion: v2
+name: notification-admin
+description: >-
+  notification-admin (Notification Service's query API, NotificationService, and
+  the internal-only NotificationPlatformAdminService) for the Platform cluster.
+  It owns the `notification` Postgres database, applied by a
+  pre-install/pre-upgrade Job running `notification-admin migrate`; each
+  replica holds a long-lived LISTEN session for live watch streams.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

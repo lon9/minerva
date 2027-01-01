@@ -1,0 +1,14 @@
+{
+  "name": "metering_list_meters",
+  "description": "Lists the meters usage is recorded for, with each one's base unit and the service that produces it. Use it to learn the meter names GetProjectUsage accepts in meters[].",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

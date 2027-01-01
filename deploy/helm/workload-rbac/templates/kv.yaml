@@ -1,0 +1,57 @@
+{{- if .Values.components.kv }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for kv-admin (ADR-0154, the KV Service RPCs).
+#
+# Cluster-scoped because KVStores live in per-Environment Namespaces created on demand. It touches:
+#   - KVStore (paas.dev): full lifecycle, plus a cluster-wide list for the per-Project ceilings
+#     and for deleting a Project's stores.
+#   - ConfigRevision: list only, to name the revisions that reference a KVStore.
+#   - Lease: name reservations for KVStores (ADR-0130 decision 8).
+#   - Secret: create, update and delete of the connection and server Secrets (password, ACL, TLS).
+#     Reads are bound per Environment Namespace (env-secret-reader-kv-admin), and the writes are
+#     confined to env-* Namespaces by confine-controller-writes.
+# The Orchestrator never touches these Secrets (ADR-0154): the Pod waits for them.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kv-admin
+  namespace: {{ .Values.kvNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kv-admin
+rules:
+  # pkg/envensure ensures the Environment CRD of the Environment a KVStore is created in:
+  # Get, then Create when absent.
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, create]
+  - apiGroups: [paas.dev]
+    resources: [kvstores]
+    # patch: marks a KVStore for deletion and bumps the credentials generation.
+    verbs: [get, list, create, update, patch, delete]
+  # Listed (not changed) to name the ConfigRevisions that reference a KVStore.
+  - apiGroups: [paas.dev]
+    resources: [configrevisions]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, update, delete]
+  # Name reservations (ADR-0130 decision 8), as for Databases.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kv-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kv-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "kv-admin" "namespace" .Values.kvNamespace) | nindent 2 }}
+{{- end }}

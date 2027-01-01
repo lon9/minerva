@@ -1,0 +1,54 @@
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $o := .Values.migrationJob.databaseUrlSecretRef -}}
+{{- $dbName := default $d.name $o.name -}}
+{{- $dbKey := default $d.key $o.key -}}
+{{- $m := .Values.clickhouse.migrateDsnSecretRef -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $dbName "database.urlSecretRef.key" $dbKey "clickhouse.migrateDsnSecretRef.name" $m.name "clickhouse.migrateDsnSecretRef.key" $m.key -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+# Applies db/audit's Postgres migrations, then the ClickHouse ones, before the new
+# replicas start (`audit-admin migrate`). It needs only the database URL and the
+# migrate DSN: the DDL credential is never given to a serving Pod (a Postgres DDL
+# URL can be given to the Job alone via migrationJob.databaseUrlSecretRef). A pre-install
+# hook runs before the release's own ServiceAccount exists, so the pod uses the
+# namespace default.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: audit-admin-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: audit-admin-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrationJob.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        app: audit-admin-migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: migrate
+          image: "{{ include "audit-admin.image" . }}"
+          args: [migrate]
+          securityContext:
+            {{- include "audit-admin.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrationJob.resources | nindent 12 }}
+          env:
+            - name: AUDIT_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $dbName | quote }}
+                  key: {{ $dbKey | quote }}
+            - name: AUDIT_CLICKHOUSE_MIGRATE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $m.name | quote }}
+                  key: {{ $m.key | quote }}

@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package paas.registry.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/registry/v1;registryv1";
+
+import "paas/mcp/v1/annotations.proto";
+
+// container-registry-design.md chapter 4, ADR-0073. Management API for repositories and tags. zot
+// itself is the source of truth for the contents, and registry-admin calls the Registry v2 API with
+// short-lived tokens it signs itself. Authorization is decided on the request's project_id (listing
+// is registry.repositories.read, deletion is registry.repositories.delete). docker push/pull goes
+// through the token endpoint (/token), not through this API.
+service RegistryService {
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Project's container image repositories in name order, paginated via page_size/page_token. Repository names are relative to the Project (the Project id prefix is not included). Does not list tags; use ListTags for those." };
+  }
+  rpc ListTags(ListTagsRequest) returns (ListTagsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the tags of one repository in the Project. Fails with NOT_FOUND if the repository does not exist. Does not return image digests or sizes." };
+  }
+  rpc DeleteRepository(DeleteRepositoryRequest) returns (DeleteRepositoryResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "repository_name", description: "Permanently deletes every tag of the repository; image data is reclaimed later by garbage collection. This cannot be undone and Releases that reference these images by digest will fail to pull; the caller must re-confirm the repository name. Fails with NOT_FOUND if the repository does not exist." };
+  }
+  rpc DeleteTag(DeleteTagRequest) returns (DeleteTagResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "tag_name", description: "Permanently deletes one tag of the repository. This cannot be undone; the caller must re-confirm the tag name. Image content that other tags still reference is kept. Fails with NOT_FOUND if the repository or tag does not exist." };
+  }
+}
+
+message ListRepositoriesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose repositories to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of repositories to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListRepositoriesResponse {
+  // Name relative to the Project (without `<project_id>/`). Ascending by name.
+  repeated string repositories = 1;
+  string next_page_token = 2;
+}
+
+message ListTagsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the repository.", required: true }];
+  string repository_name = 2 [(paas.mcp.v1.field) = { description: "Repository name relative to the Project, e.g. \"api\" or \"team/api\"." }];
+  int32 page_size = 3 [(paas.mcp.v1.field) = { description: "Maximum number of tags to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 4 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListTagsResponse {
+  repeated string tags = 1;
+  string next_page_token = 2;
+}
+
+message DeleteRepositoryRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the repository.", required: true }];
+  string repository_name = 2 [(paas.mcp.v1.field) = { description: "Name of the repository to delete, relative to the Project." }];
+}
+
+message DeleteRepositoryResponse {
+  int32 deleted_tag_count = 1;
+}
+
+message DeleteTagRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the repository.", required: true }];
+  string repository_name = 2 [(paas.mcp.v1.field) = { description: "Repository name relative to the Project." }];
+  string tag_name = 3 [(paas.mcp.v1.field) = { description: "Name of the tag to delete." }];
+}
+
+message DeleteTagResponse {}

@@ -1,0 +1,9 @@
+version: v2
+# Operator API reference (web/packages/docs-content/generated/api-operator). Run via
+# scripts/generate-api-docs.sh, which passes --path for only the operator-facing protos.
+plugins:
+  - local: protoc-gen-doc
+    out: web/packages/docs-content/generated/api-operator
+    opt: markdown,operator.md
+    # "all": a single combined file, see buf.gen.docs-tenant.yaml.
+    strategy: all

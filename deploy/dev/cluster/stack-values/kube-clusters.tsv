@@ -1,0 +1,15 @@
+# release namespace serviceaccount — the Platform services that reach the workload clusters
+# (chart value kubeClusters). `stack.sh up` with DEV_WORKLOAD_CLUSTERS set mints, for each, a token
+# of <serviceaccount> on every workload cluster and mounts it through a `kube-clusters` Secret.
+# The ServiceAccount is the one workload-rbac binds the service's rights to.
+application-admin application application-admin
+application-webhook paas-system application-webhook
+release-admin release release-admin
+build-admin build build-admin
+config-admin config config-admin
+workloadobs-admin workloadobs workloadobs-admin
+database-admin database database-admin
+kv-admin kv kv-admin
+workspace-admin workspace workspace-admin
+routing-admin routing routing-admin
+function function function-admin

@@ -1,0 +1,30 @@
+{{- /*
+ServiceOperatorService endpoints (ADR-0096 2.). Each service registers
+"<name>-operator.<namespace>.svc.cluster.local" as its operator_endpoint; the
+name resolves through cluster DNS to the Traefik pods' internal entryPoint,
+where deploy/helm/traefik/dynamic/service-operator-routers.yml tells the services apart by
+Host. They are ClusterIP only and carry the internal port only, so none of
+them can become a way onto the public entryPoints. The Host rules in that file
+spell out the "traefik" Namespace, so the release must live there.
+*/}}
+{{- if ne .Release.Namespace "traefik" }}
+{{- fail "the traefik chart must be installed in the \"traefik\" Namespace: service-operator-routers.yml's Host rules name <svc>.traefik.svc.cluster.local" }}
+{{- end }}
+{{- range .Values.operatorServices }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ . }}-operator
+  namespace: {{ $.Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: {{ $.Release.Name }}-{{ $.Release.Namespace }}
+  ports:
+    - name: internal
+      port: {{ $.Values.traefik.ports.internal.port }}
+      targetPort: internal
+      protocol: TCP
+{{- end }}

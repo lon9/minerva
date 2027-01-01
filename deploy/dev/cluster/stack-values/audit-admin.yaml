@@ -1,0 +1,35 @@
+image:
+  repository: ghcr.io/minerva/audit-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+database:
+  urlSecretRef: {name: audit-database, key: url}
+# The runtime DSN names the database; the migrate DSN must not (the migration creates it).
+clickhouse:
+  runtimeDsnSecretRef: {name: audit-clickhouse-dsn, key: runtime}
+  migrateDsnSecretRef: {name: audit-clickhouse-dsn, key: migrate}
+config:
+  # The seeded platform-scope Project; must equal audit-writer's.
+  internalProjectID: "00000000-0000-0000-0000-000000000000"
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+# audit-admin records its own operations (retention policy changes, denied reads) through
+# audit-writer. sourceService must equal the service_name bootstrap.sh registers the
+# audit-log-service ServiceAccount under.
+audit:
+  writerAddr: audit-writer.audit.svc.cluster.local:9096
+  sourceService: audit
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: audit-admin-hydra-client, key: secret}
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

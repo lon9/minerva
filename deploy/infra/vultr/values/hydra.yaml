@@ -1,0 +1,13 @@
+# k3s' Pod range: Traefik and the services reach Hydra's plain HTTP listener from it.
+tlsTermination:
+  allowFromCIDRs: ["10.42.0.0/16"]
+urls:
+  publicURL: https://hydra.__PLATFORM_DOMAIN__/
+  login: https://console.__PLATFORM_DOMAIN__/iam/login
+  consent: https://console.__PLATFORM_DOMAIN__/iam/consent
+  logout: https://console.__PLATFORM_DOMAIN__/iam/logout
+  deviceVerification: https://console.__PLATFORM_DOMAIN__/iam/device/verify
+  deviceSuccess: https://console.__PLATFORM_DOMAIN__/iam/device/done
+clientRegistrationURL: https://console.__PLATFORM_DOMAIN__/iam/register
+cors:
+  allowedOrigins: ["https://console.__PLATFORM_DOMAIN__"]

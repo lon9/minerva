@@ -1,0 +1,25 @@
+# 1秒かかるCGIを返すKnative Service（オートスケール・noisy neighbor検証用）。busyboxのhttpd。
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata: {name: slow, namespace: env-s1}
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/target: "5"
+        autoscaling.knative.dev/window: "6s"
+        autoscaling.knative.dev/max-scale: "6"
+    spec:
+      runtimeClassName: gvisor
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - image: busybox:1.37
+        command: [sh, -c]
+        args:
+        - |
+          mkdir -p /tmp/www/cgi-bin
+          printf '#!/bin/sh\necho "Content-type: text/plain"\necho\nsleep 1\necho ok\n' > /tmp/www/cgi-bin/slow
+          chmod +x /tmp/www/cgi-bin/slow
+          exec httpd -f -p 8080 -h /tmp/www
+        ports: [{containerPort: 8080}]
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

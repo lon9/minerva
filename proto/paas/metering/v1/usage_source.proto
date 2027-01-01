@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+package paas.metering.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/metering/v1;meteringv1";
+
+import "google/protobuf/timestamp.proto";
+
+// ADR-0123. RPCs implemented by the "sources" of per-Project usage (registry-admin,
+// storage-controller, build-admin, database-admin, workloadobs-admin) and called by Metering.
+// Kept in one place so that there is no implicit contract such as metric names, and a field rename
+// becomes a compile error.
+//
+// Callers are limited to trusted system services (trusted_system_service claim). Tenants,
+// Operators and unauthenticated callers are rejected. The guard is decided by Caller alone, and
+// CheckPermission is not used. Served only on the internal listener, not on Traefik's external
+// router.
+//
+// Responses carry no internal information about a Project (only project_id and numbers). Usage
+// that belongs to no Project, such as system buckets, is not included.
+service UsageSourceService {
+  // Declares the meters this source can return and the kind of RPC that returns each. Metering calls
+  // only the declared meters, with RPCs of the declared kind.
+  rpc ListSupportedMeters(ListSupportedMetersRequest) returns (ListSupportedMetersResponse);
+  // Snapshot type. Returns per-Project values of the most recent measurement. Past values cannot be
+  // obtained. A heavy measurement is not performed on every call; the latest result held by the
+  // source is returned (measure_time).
+  rpc GetSnapshot(GetSnapshotRequest) returns (GetSnapshotResponse);
+  // Interval type. Computes usage for the period [start, end) from the source's system of record and
+  // returns it. Calling it any number of times for the same period gives the same result (an
+  // unfinished interval is cut off at the end of the period).
+  rpc GetIntervalUsage(GetIntervalUsageRequest) returns (GetIntervalUsageResponse);
+}
+
+// MeterKind is the kind of RPC used to fetch a meter.
+enum MeterKind {
+  METER_KIND_UNSPECIFIED = 0;
+  // Fetched with GetSnapshot (capacity meters).
+  METER_KIND_SNAPSHOT = 1;
+  // Fetched with GetIntervalUsage (build, compute_*).
+  METER_KIND_INTERVAL = 2;
+}
+
+message SupportedMeter {
+  // Meter name. For example "registry_storage", "build", "compute_cpu".
+  string meter = 1;
+  MeterKind kind = 2;
+}
+
+message ListSupportedMetersRequest {}
+
+message ListSupportedMetersResponse {
+  repeated SupportedMeter meters = 1;
+}
+
+message GetSnapshotRequest {
+  // Non-empty. Only meters declared as SNAPSHOT in ListSupportedMeters can be specified.
+  repeated string meters = 1;
+  // At least 1 and at most the source's limit. 0 means the source's default.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message SnapshotValue {
+  string project_id = 1;
+  string meter = 2;
+  // Value in base units (for example bytes).
+  double value = 3;
+  // For example "bytes".
+  string unit = 4;
+}
+
+message GetSnapshotResponse {
+  repeated SnapshotValue values = 1;
+  // Time this value was measured. For sources that do not measure on every call, it is earlier than
+  // the call time. Metering does not count the same measured_at twice.
+  google.protobuf.Timestamp measure_time = 2;
+  string next_page_token = 3;
+}
+
+message GetIntervalUsageRequest {
+  // Non-empty. Only meters declared as INTERVAL in ListSupportedMeters can be specified.
+  repeated string meters = 1;
+  // Period [start, end). start < end, and neither has to be aligned to the hour.
+  google.protobuf.Timestamp start_time = 2;
+  google.protobuf.Timestamp end_time = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message IntervalValue {
+  string project_id = 1;
+  // Set only by sources that span multiple clusters (workloadobs-admin). Empty otherwise.
+  string cluster_id = 2;
+  // Breakdown dimension. For compute, application, function, job or database; otherwise a fixed
+  // service name per meter (build).
+  string service = 3;
+  string meter = 4;
+  // Value in base units (for example seconds, core_seconds, byte_seconds).
+  double quantity = 5;
+  string unit = 6;
+}
+
+// PartialFailure expresses that, in a source spanning multiple clusters, only some clusters could
+// not be fetched. The whole call is not failed, and Metering records only the failed clusters'
+// periods as failed.
+message PartialFailure {
+  string cluster_id = 1;
+  string reason = 2;
+}
+
+// ClusterRetention is the per-cluster Prometheus retention reported by a source spanning multiple
+// clusters. Metering learns how far back it can refetch (the backfill limit) and warns if it is
+// too short.
+message ClusterRetention {
+  string cluster_id = 1;
+  // storage.tsdb.retention.time converted to seconds (the default of 15 days if unset). If there is
+  // only a size-based limit and no time limit, the period cannot be determined, so this message is
+  // not included at all.
+  int64 retention_seconds = 2;
+}
+
+message GetIntervalUsageResponse {
+  repeated IntervalValue values = 1;
+  repeated PartialFailure partial_failures = 2;
+  string next_page_token = 3;
+  // Retention of the clusters that could be obtained. Clusters that could not be obtained are not
+  // included (fetching usage does not fail because of it).
+  repeated ClusterRetention cluster_retentions = 4;
+}

@@ -1,0 +1,28 @@
+{{- /*
+UsageSourceService endpoints (ADR-0123). metering-admin dials
+"<name>-usage.traefik.svc.cluster.local:<internal port>"; the name resolves
+through cluster DNS to the Traefik pods' internal entryPoint, where
+deploy/helm/traefik/dynamic/usage-source-routers.yml tells the sources apart by
+Host. ClusterIP only and the internal port only, like operator-services.yaml.
+*/}}
+{{- if ne .Release.Namespace "traefik" }}
+{{- fail "the traefik chart must be installed in the \"traefik\" Namespace: usage-source-routers.yml's Host rules name <src>-usage.traefik.svc.cluster.local" }}
+{{- end }}
+{{- range .Values.usageSources }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ . }}-usage
+  namespace: {{ $.Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: {{ $.Release.Name }}-{{ $.Release.Namespace }}
+  ports:
+    - name: internal
+      port: {{ $.Values.traefik.ports.internal.port }}
+      targetPort: internal
+      protocol: TCP
+{{- end }}

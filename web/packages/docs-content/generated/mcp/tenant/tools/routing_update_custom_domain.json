@@ -1,0 +1,133 @@
+{
+  "name": "routing_update_custom_domain",
+  "description": "resource.etag is required: the etag from the latest read of the custom domain. An update without it is refused (INVALID_ARGUMENT); if the custom domain changed since that read it fails with ABORTED, so read it again and retry. Changes the labels of the custom domain named by custom_domain_id. Only the labels can be changed: the hostname and the target are fixed at creation. update_mask must be [\"labels\"]; labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "custom_domain_id": {
+        "type": "string",
+        "description": "Id of the custom domain to update."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the domain."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "application_id": {
+            "type": "string"
+          },
+          "certificate_expire_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "custom_domain_id": {
+            "type": "string"
+          },
+          "dns_records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "function_id": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this domain. `apply --prune` deletes only domains that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "last_check": {
+            "type": "object",
+            "properties": {
+              "caa_warning": {
+                "type": "boolean"
+              },
+              "check_time": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "target_ok": {
+                "type": "boolean"
+              },
+              "txt_ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "verify_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change. Only \"labels\" can be changed; it replaces the whole label set."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

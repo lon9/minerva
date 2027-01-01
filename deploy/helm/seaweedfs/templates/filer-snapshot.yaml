@@ -1,0 +1,102 @@
+{{- if .Values.filer.snapshot.enabled }}
+{{- $s := .Values.filer.snapshot -}}
+{{- $ns := .Release.Namespace -}}
+{{- if ne .Values.filer.metadataStore.type "" }}
+{{- fail "filer.snapshot is for the local leveldb store: with filer.metadataStore.type=postgres the metadata lives in that database, back it up there" }}
+{{- end }}
+{{- if lt (int $s.keep) 1 }}
+{{- fail "filer.snapshot.keep must be at least 1" }}
+{{- end }}
+{{- $image := required "filer.snapshot.image.repository and .tag are required (an image with sh, kubectl and awk)" (and $s.image.repository $s.image.tag) }}
+# The filer's PVC is the only copy of the bucket and object metadata (leveldb). This CronJob takes a
+# CSI VolumeSnapshot of it on a schedule and keeps the newest `keep` (storage cluster design 4.4, D3).
+# The snapshot is crash-consistent: leveldb replays its log when a restored filer starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: seaweedfs-filer-snapshot
+  namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: seaweedfs-filer-snapshot
+  namespace: {{ $ns }}
+rules:
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [create, get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: seaweedfs-filer-snapshot
+  namespace: {{ $ns }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: seaweedfs-filer-snapshot
+subjects:
+  - kind: ServiceAccount
+    name: seaweedfs-filer-snapshot
+    namespace: {{ $ns }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: seaweedfs-filer-snapshot
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $s.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: seaweedfs-filer-snapshot
+          restartPolicy: Never
+          securityContext:
+            {{- include "seaweedfs.podSecurityContext" . | nindent 12 }}
+          containers:
+            - name: snapshot
+              image: "{{ $s.image.repository }}:{{ $s.image.tag }}"
+              command: [sh, -c]
+              args:
+                - |
+                  set -eu
+                  export HOME=/tmp
+                  name=filer-$(date -u +%Y%m%d%H%M%S)
+                  kubectl apply -f - <<MANIFEST
+                  apiVersion: snapshot.storage.k8s.io/v1
+                  kind: VolumeSnapshot
+                  metadata:
+                    name: $name
+                    namespace: {{ $ns }}
+                    labels:
+                      app.kubernetes.io/name: seaweedfs-filer-snapshot
+                  spec:
+                    {{- with $s.volumeSnapshotClassName }}
+                    volumeSnapshotClassName: {{ . }}
+                    {{- end }}
+                    source:
+                      persistentVolumeClaimName: data-seaweedfs-filer-0
+                  MANIFEST
+                  kubectl -n {{ $ns }} get volumesnapshot -l app.kubernetes.io/name=seaweedfs-filer-snapshot \
+                    --sort-by=.metadata.creationTimestamp -o name \
+                    | awk -v k={{ int $s.keep }} '{a[NR]=$0} END{for(i=1;i<=NR-k;i++)print a[i]}' \
+                    | xargs -r kubectl -n {{ $ns }} delete
+              securityContext:
+                {{- include "seaweedfs.containerSecurityContext" . | nindent 16 }}
+                readOnlyRootFilesystem: true
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

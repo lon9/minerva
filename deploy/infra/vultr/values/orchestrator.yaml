@@ -1,0 +1,5 @@
+# zot is on the Platform: Build Pods reach it as a public address through the internet egress rule.
+config:
+  registryNamespace: ""
+  registryPodLabels: null
+  registryPort: null

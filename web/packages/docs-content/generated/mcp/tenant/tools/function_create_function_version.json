@@ -1,0 +1,76 @@
+{
+  "name": "function_create_function_version",
+  "description": "Creates an immutable FunctionVersion from a succeeded Build and returns it. It does not receive traffic until ActivateFunctionVersion. Fails with NOT_FOUND if the Build does not exist and FAILED_PRECONDITION if it has not succeeded.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "build_id": {
+        "type": "string",
+        "description": "Id of the succeeded Build whose image the version runs. Any source type is accepted."
+      },
+      "config_ref": {
+        "type": "string",
+        "description": "Optional name of a ConfigRevision in the same Environment, expanded into the environment like a Release's."
+      },
+      "container": {
+        "type": "object",
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Overrides the image entrypoint."
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Literal, non-secret environment variables. Secrets must not be placed here; use config_ref."
+          }
+        }
+      },
+      "entry_point": {
+        "type": "string",
+        "description": "Functions Framework function name; leave empty when the image is not built from a Functions Framework function."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function the version belongs to."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

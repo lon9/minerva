@@ -1,0 +1,8 @@
+# Values every release receives first (stack.sh install_release). Per-release and per-cluster files layer on top.
+global:
+  storage:
+    # Where the Platform's own S3 consumers (storage-controller, storage-admin STS, zot, postgres backup,
+    # build-admin/-controller log archive, Traefik's S3 upstream) reach SeaweedFS. Repoint this one value
+    # to put Storage in another cluster. Workload-cluster consumers (orchestrator, wl2 build-controller)
+    # keep their own endpoints under clusters/<id>/.
+    internalS3Endpoint: http://seaweedfs-s3.paas-storage.svc.cluster.local:8333

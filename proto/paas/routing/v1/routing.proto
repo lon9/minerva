@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package paas.routing.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/routing/v1;routingv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/limits.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// routing-service-design.md chapter 7, ADR-0103 to 0105. Postgres (custom_domains) is the source
+// of truth for custom domain claims and verification state, and only those that pass verification
+// are materialized as CustomDomain CRDs in the workload cluster. Authorization runs CheckPermission
+// on the request's project_id first in every RPC.
+
+service RoutingService {
+  rpc CreateCustomDomain(CreateCustomDomainRequest) returns (CustomDomain) {
+    option (paas.mcp.v1.tool) = { description: "Claims hostname for a kind=web Application or a Function (set exactly one of application_id and function_id) and returns the DNS records the owner must publish (an ownership TXT and a routing CNAME/A). The domain starts in PENDING_DNS and is only provisioned after both records verify. Fails with INVALID_ARGUMENT for reserved or malformed hostnames." };
+  }
+  rpc GetCustomDomain(GetCustomDomainRequest) returns (CustomDomain) {
+    option (paas.mcp.v1.tool) = { description: "Returns the custom domain identified by custom_domain_id, including its state, the last DNS check result and the certificate expiry once issued." };
+  }
+  rpc ListCustomDomains(ListCustomDomainsRequest) returns (ListCustomDomainsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Project's custom domains, optionally filtered by environment_id and by application_id or function_id, paginated via page_size/page_token." };
+  }
+  rpc VerifyCustomDomain(VerifyCustomDomainRequest) returns (CustomDomain) {
+    option (paas.mcp.v1.tool) = { description: "Re-checks the domain's DNS records immediately instead of waiting for the next scheduled check. Rate limited per Project; fails with RESOURCE_EXHAUSTED when the limit is hit." };
+  }
+  rpc UpdateCustomDomain(UpdateCustomDomainRequest) returns (CustomDomain) {
+    option (paas.mcp.v1.tool) = { description: "resource.etag is required: the etag from the latest read of the custom domain. An update without it is refused (INVALID_ARGUMENT); if the custom domain changed since that read it fails with ABORTED, so read it again and retry. Changes the labels of the custom domain named by custom_domain_id. Only the labels can be changed: the hostname and the target are fixed at creation. update_mask must be [\"labels\"]; labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by." };
+  }
+  rpc DeleteCustomDomain(DeleteCustomDomainRequest) returns (DeleteCustomDomainResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "custom_domain_id", description: "Deletes the custom domain and stops serving it immediately; there is no grace period. The default hostname of the Application or Function keeps working. The caller must re-confirm the custom_domain_id." };
+  }
+  rpc GetLimits(GetLimitsRequest) returns (GetLimitsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's custom domain count limit and how many it has." };
+  }
+}
+
+message GetLimitsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+}
+
+message GetLimitsResponse {
+  // "custom_domains".
+  repeated paas.common.v1.ResourceLimit limits = 1;
+}
+
+// One record that the user should set in their DNS.
+message DnsRecord {
+  // "TXT" / "CNAME" / "A"
+  string type = 1;
+  string name = 2;
+  string value = 3;
+}
+
+// Result of the most recent DNS check. Raw DNS response data is not included (to avoid leaking other people's zone information).
+message DomainCheck {
+  bool txt_ok = 1;
+  bool target_ok = 2;
+  // true only if CAA does not allow the platform's issuer (warning).
+  bool caa_warning = 3;
+  google.protobuf.Timestamp check_time = 4;
+}
+
+message CustomDomain {
+  string custom_domain_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  // Target (ADR-0112). Exactly one is set.
+  oneof target {
+    string application_id = 4;
+    string function_id = 13;
+  }
+  string hostname = 5;
+  // phase and reason (ADR-0136): PendingDNS (waiting for DNS verification; the
+  // hostname is not reserved) and Provisioning (verified; waiting for the
+  // certificate and route) are IN_PROGRESS; Active is AVAILABLE; DNSMisconfigured
+  // (still served, but the periodic re-check no longer matches) and Failed are
+  // FAILED, with the cause in message; Expired (not verified within 7 days) and
+  // Released are STOPPED; Deleting is DELETING.
+  paas.common.v1.ResourceStatus status = 6;
+  repeated DnsRecord dns_records = 7;
+  DomainCheck last_check = 8;
+  // Only after the certificate is issued.
+  google.protobuf.Timestamp certificate_expire_time = 10;
+  google.protobuf.Timestamp create_time = 11;
+  google.protobuf.Timestamp verify_time = 12;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 14 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this domain. `apply --prune` deletes only domains that carry its own manager value." }];
+  // Opaque string. Required in resource.etag of UpdateCustomDomain, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 15;
+  // task_id is the Task that deletes this when it closes (ADR-0157).
+  string task_id = 16;
+}
+
+message CreateCustomDomainRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Application or Function.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application or Function runs in.", required: true }];
+  // Target. Specify exactly one.
+  oneof target {
+    string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the kind=web Application to serve the domain. Set this or function_id, not both." }];
+    string function_id = 5 [(paas.mcp.v1.field) = { description: "Id of the Function to serve the domain. The Function's invocation auth and limits apply on the custom hostname too. Set this or application_id, not both." }];
+  }
+  string hostname = 4 [(paas.mcp.v1.field) = { description: "Fully qualified hostname to claim, e.g. www.example.com. Wildcards, IP literals and public suffixes are rejected." }];
+  map<string, string> labels = 6 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see CustomDomain.labels)." }];
+  string task_id = 7 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that will own the domain. The domain is removed when the Task expires or is closed. Needs the permission to delete it. Ownership cannot be changed later." }];
+}
+
+message UpdateCustomDomainRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the domain.", required: true }];
+  string custom_domain_id = 2 [(paas.mcp.v1.field) = { description: "Id of the custom domain to update." }];
+  CustomDomain resource = 3 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 4 [(paas.mcp.v1.field) = { description: "Paths of the fields to change. Only \"labels\" can be changed; it replaces the whole label set." }];
+}
+
+message GetCustomDomainRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the domain.", required: true }];
+  string custom_domain_id = 2 [(paas.mcp.v1.field) = { description: "Id of the custom domain." }];
+}
+
+message ListCustomDomainsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose domains to list.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Optional: only domains of this Environment." }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Optional: only domains of this Application. Not combinable with function_id." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of domains to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string function_id = 6 [(paas.mcp.v1.field) = { description: "Optional: only domains of this Function. Not combinable with application_id." }];
+  string hostname = 7 [(paas.mcp.v1.field) = { description: "Optional: only the domain with this hostname (case-insensitive, trailing dot ignored). At most one live domain holds a hostname." }];
+}
+
+message ListCustomDomainsResponse {
+  repeated CustomDomain custom_domains = 1;
+  string next_page_token = 2;
+}
+
+message VerifyCustomDomainRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the domain.", required: true }];
+  string custom_domain_id = 2 [(paas.mcp.v1.field) = { description: "Id of the custom domain to re-check." }];
+}
+
+message DeleteCustomDomainRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the domain.", required: true }];
+  string custom_domain_id = 2 [(paas.mcp.v1.field) = { description: "Id of the custom domain to delete." }];
+}
+
+message DeleteCustomDomainResponse {
+  CustomDomain custom_domain = 1;
+}

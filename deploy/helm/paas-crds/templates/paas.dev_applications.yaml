@@ -1,0 +1,373 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: applications.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: Application
+    listKind: ApplicationList
+    plural: applications
+    singular: application
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: Application is a deployable workload in one Environment Namespace.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ApplicationSpec defines the desired state of Application.
+            properties:
+              access:
+                description: |-
+                  Access configures who may call the public endpoint (ADR-0122). Unset
+                  means IAM. It is for kind=web only.
+                properties:
+                  auth:
+                    default: IAM
+                    description: ApplicationAuth is how an Application's public endpoint
+                      authenticates callers (ADR-0122).
+                    enum:
+                    - IAM
+                    - Public
+                    type: string
+                type: object
+              activeReleaseRef:
+                description: |-
+                  ActiveReleaseRef names the Release to run. Empty means not deployed yet.
+                  Promote and Rollback are both expressed as a rewrite of this field.
+                type: string
+              autoBuild:
+                description: AutoBuild configures Git-push triggered Builds (ADR-0084).
+                  Unset means off.
+                properties:
+                  branch:
+                    description: Branch is the branch whose pushes trigger a Build.
+                    maxLength: 255
+                    minLength: 1
+                    type: string
+                  builder:
+                    description: Builder is the build tool for the webhook Builds;
+                      empty means buildpacks.
+                    enum:
+                    - Buildpacks
+                    - BuildKit
+                    type: string
+                  contextDir:
+                    description: |-
+                      ContextDir is the directory inside the repository that webhook Builds
+                      build; empty means the repository root.
+                    maxLength: 255
+                    type: string
+                  credentialRef:
+                    description: CredentialRef names the GitCredential used to clone,
+                      if the repository is private.
+                    type: string
+                  dockerfilePath:
+                    description: |-
+                      DockerfilePath is the Dockerfile webhook Builds build, as a path from the
+                      repository root; empty means <ContextDir>/Dockerfile. It needs the
+                      buildkit builder.
+                    maxLength: 255
+                    type: string
+                  enabled:
+                    type: boolean
+                  url:
+                    description: |-
+                      URL is the Git repository to clone (https or ssh). A push payload's own
+                      repository URL is never trusted for this.
+                    minLength: 1
+                    type: string
+                required:
+                - branch
+                - enabled
+                - url
+                type: object
+              displayName:
+                maxLength: 128
+                minLength: 1
+                type: string
+              kind:
+                default: Web
+                description: Kind is web (the default) or worker. It cannot be changed
+                  after creation.
+                enum:
+                - Web
+                - Worker
+                type: string
+              name:
+                description: |-
+                  Name identifies the Application within its Environment and, for kind=web,
+                  is the base of the default hostname (ADR-0080, ADR-0130): a DNS-1035 label
+                  of at most 40 characters. It cannot be changed after creation.
+                maxLength: 40
+                minLength: 1
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                type: string
+              resources:
+                description: ResourceSpec are the per-replica CPU/memory requests
+                  and limits.
+                properties:
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: ResourceList is a set of (resource name, quantity)
+                      pairs.
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: ResourceList is a set of (resource name, quantity)
+                      pairs.
+                    type: object
+                type: object
+              scaling:
+                description: ScalingPolicy is the Application's autoscaling policy.
+                properties:
+                  maxReplicas:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  metric:
+                    description: ScalingMetric is the resource the HPA scales on.
+                      v1 supports these two only.
+                    enum:
+                    - CPU
+                    - Memory
+                    type: string
+                  minReplicas:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  targetUtilization:
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                required:
+                - maxReplicas
+                - minReplicas
+                type: object
+                x-kubernetes-validations:
+                - message: minReplicas must not exceed maxReplicas
+                  rule: self.minReplicas <= self.maxReplicas
+              suspended:
+                description: |-
+                  Suspended stops the Application: no Pod runs, but the Service,
+                  ServiceAccount and pod template (which still follows activeReleaseRef) are
+                  kept. Resuming redeploys activeReleaseRef in one step (ADR-0086).
+                type: boolean
+              volumes:
+                description: |-
+                  Volumes are mounted into the container. An Application with a Volume is replaced with
+                  Recreate and cannot be rolled out as a Canary (ADR-0176). A ReadWriteOnce Volume has one
+                  holder, so an Application with one runs exactly one replica (ADR-0191).
+                items:
+                  description: |-
+                    VolumeMount mounts a Volume of the same Environment into the Application's container
+                    (ADR-0176).
+                  properties:
+                    accessMode:
+                      description: |-
+                        AccessMode is the Volume's, copied by the application service: the rules of an Application
+                        cannot read the Volume. It never changes, as the Volume's does not. Empty counts as
+                        ReadWriteOnce (ADR-0191).
+                      enum:
+                      - ReadWriteOnce
+                      - ReadWriteMany
+                      type: string
+                    mountPath:
+                      description: MountPath is where the Volume appears in the container.
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    volumeRef:
+                      description: VolumeRef names the Volume in the same Namespace.
+                      minLength: 1
+                      type: string
+                  required:
+                  - mountPath
+                  - volumeRef
+                  type: object
+                  x-kubernetes-validations:
+                  - message: mountPath must be an absolute path without .. or //
+                    rule: self.mountPath.startsWith('/') && !self.mountPath.contains('..')
+                      && !self.mountPath.contains('//')
+                  - message: mountPath must not be /, /proc, /sys, /dev, /etc, /var/run
+                      or below them
+                    rule: '![''/'', ''/proc'', ''/sys'', ''/dev'', ''/etc'', ''/var/run''].exists(p,
+                      self.mountPath == p || self.mountPath.startsWith(p + ''/''))'
+                maxItems: 8
+                type: array
+                x-kubernetes-list-map-keys:
+                - volumeRef
+                x-kubernetes-list-type: map
+                x-kubernetes-validations:
+                - message: each mountPath is used once
+                  rule: self.all(a, self.exists_one(b, b.mountPath == a.mountPath))
+            required:
+            - displayName
+            - name
+            type: object
+            x-kubernetes-validations:
+            - message: name is immutable
+              rule: self.name == oldSelf.name
+            - message: kind is immutable
+              rule: self.kind == oldSelf.kind
+            - message: an Application with a ReadWriteOnce Volume runs exactly one
+                replica
+              rule: '!has(self.volumes) || self.volumes.all(v, has(v.accessMode) &&
+                v.accessMode == ''ReadWriteMany'') || !has(self.scaling) || (self.scaling.minReplicas
+                == 1 && self.scaling.maxReplicas == 1)'
+            - message: a worker is not exposed, so it must not have access settings
+              rule: self.kind != 'Worker' || !has(self.access)
+          status:
+            description: ApplicationStatus defines the observed state of Application.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              currentReleaseRef:
+                description: |-
+                  CurrentReleaseRef is the Release the Orchestrator has actually applied;
+                  it may briefly differ from spec.activeReleaseRef.
+                type: string
+              hostname:
+                description: |-
+                  Hostname is the full default hostname (ADR-0080): the paas.dev/hostname
+                  label plus "." plus PLATFORM_APPS_BASE_DOMAIN. Empty until the
+                  Orchestrator has claimed it, and while another Application holds it.
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              readyReplicas:
+                format: int32
+                type: integer
+              route:
+                description: |-
+                  Route is the backend the default-hostname IngressRoute targets. The
+                  Orchestrator publishes it (canary and non-canary alike) so that
+                  routing-controller can point custom-domain IngressRoutes at the same
+                  backend. Nil for kind=worker, which is not routable.
+                properties:
+                  kind:
+                    enum:
+                    - Service
+                    - TraefikService
+                    type: string
+                  middlewares:
+                    description: |-
+                      Middlewares are same-Namespace Traefik Middleware names, in the order they
+                      must apply. routing-controller lists them verbatim on the custom-domain
+                      IngressRoute without interpreting them (ADR-0112).
+                    items:
+                      type: string
+                    type: array
+                  name:
+                    minLength: 1
+                    type: string
+                  port:
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                required:
+                - kind
+                - name
+                - port
+                type: object
+              serviceAccountName:
+                description: |-
+                  ServiceAccountName is the Application's dedicated ServiceAccount, whose
+                  projected token is the Pod's Workload Identity credential (ADR-0063).
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

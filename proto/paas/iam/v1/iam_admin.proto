@@ -1,0 +1,447 @@
+syntax = "proto3";
+
+package paas.iam.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/iam/v1;iamv1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/field_mask.proto";
+import "paas/iam/v1/common.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// IamAdminService provides management of User/ServiceAccount/Group/Role/RoleBinding and
+// registration into the permission catalog. A low-frequency, write-centric management API.
+// High-frequency authorization checks are handled by IamAuthzService (iam_authz.proto), a
+// separate process and service definition.
+service IamAdminService {
+  // --- User ---
+  rpc GetCurrentUser(GetCurrentUserRequest) returns (User) {
+    option (paas.mcp.v1.tool) = { description: "Returns the profile (id, email, create_time) of the currently authenticated caller. Takes no parameters and always resolves to the caller identified by the request's own credentials - it cannot look up another user; use ListUsers for that." };
+  }
+  // Returns only Users who are members of the given Organization (the caller must also be a member).
+  // Users outside the organization cannot be retrieved. Searching all users is done by
+  // IamPlatformAdminService.ListAllUsers for Operators.
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the users who are members of organization_id, paginated via page_size/page_token. The caller must itself be a member of that Organization, otherwise the call is refused with PERMISSION_DENIED, so this never enumerates users in other Organizations. Returns each user's id, email and create_time. Read-only; platform-wide user lookup is Operator-only." };
+  };
+
+  // --- MCP client (ADR-0165) ---
+  // The MCP clients the caller has consented to. Neither RPC is an MCP tool, so
+  // an agent cannot list or remove the other clients of the user it acts for.
+  rpc ListMcpClients(ListMcpClientsRequest) returns (ListMcpClientsResponse);
+  // Stops one of the caller's agents (ADR-0169): removes the client with its
+  // grants and refresh tokens, refuses the access tokens already issued to it
+  // within seconds, and closes the Tasks it created, which deletes what they own.
+  rpc DeleteMcpClient(DeleteMcpClientRequest) returns (DeleteMcpClientResponse);
+
+  // --- ServiceAccount ---
+  rpc CreateServiceAccount(CreateServiceAccountRequest) returns (CreateServiceAccountResponse) {
+    option (paas.mcp.v1.tool) = { description: "Creates a new ServiceAccount owned by project_id. Without skip_client_credentials the response carries a client_id and client_secret, which outlive the MCP client that asked for them: set skip_client_credentials=true unless the secret is really needed. An account created with it authenticates only through a Workload Identity binding, which, like granting it roles, the user creates with the minerva CLI or Web Console." };
+  }
+  rpc GetServiceAccount(GetServiceAccountRequest) returns (ServiceAccount) {
+    option (paas.mcp.v1.tool) = { description: "Returns one ServiceAccount by service_account_id, with its project_id, name and create_time. Never returns the client_id or client_secret; a new secret is issued with the minerva CLI or Web Console, not through MCP. Requires the service account read permission on the ServiceAccount's owning Project. Read-only." };
+  };
+  rpc ListServiceAccounts(ListServiceAccountsRequest) returns (ListServiceAccountsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the ServiceAccounts owned by project_id, paginated via page_size/page_token. Does not return client_id or client_secret." };
+  }
+  rpc DeleteServiceAccount(DeleteServiceAccountRequest) returns (DeleteServiceAccountResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "service_account_id", description: "Permanently deletes the ServiceAccount identified by service_account_id and revokes its Hydra OAuth2 client. This cannot be undone; the caller must re-confirm the service_account_id. Any RoleBinding granted to this service account is left dangling, not automatically revoked." };
+  }
+  // Regenerates the client_secret on the Hydra side. The ServiceAccount itself is not recreated.
+  // Deliberately not an MCP tool: the new client_secret is a long-lived
+  // credential that keeps working after the agent's MCP client is removed.
+  rpc RotateServiceAccountKey(RotateServiceAccountKeyRequest) returns (RotateServiceAccountKeyResponse);
+
+  // --- WorkloadIdentityBinding (ADR-0063) ---
+  // A binding that lets the K8s ServiceAccount of a deployed Application act as a ServiceAccount of
+  // the Project. It has no role; permissions are given through ordinary RoleBindings to the bound
+  // ServiceAccount.
+  // Deliberately not an MCP tool: it lets a workload act as a ServiceAccount, and what is granted
+  // stays after the agent's MCP client is removed (ADR-0034).
+  rpc CreateWorkloadIdentityBinding(CreateWorkloadIdentityBindingRequest) returns (WorkloadIdentityBinding);
+  rpc ListWorkloadIdentityBindings(ListWorkloadIdentityBindingsRequest) returns (ListWorkloadIdentityBindingsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the WorkloadIdentityBindings of the ServiceAccount service_account_id in project_id, or every one in the Project when service_account_id is omitted." };
+  }
+  rpc DeleteWorkloadIdentityBinding(DeleteWorkloadIdentityBindingRequest) returns (DeleteWorkloadIdentityBindingResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "workload_identity_binding_id", description: "Permanently deletes the WorkloadIdentityBinding identified by workload_identity_binding_id, so the Application can no longer exchange its token for the ServiceAccount's access token. Tokens already issued stay valid until they expire. The caller must re-confirm the workload_identity_binding_id." };
+  }
+
+  // --- Group ---
+  rpc CreateGroup(CreateGroupRequest) returns (Group) {
+    option (paas.mcp.v1.tool) = { description: "Creates a new Group owned by project_id. A Group has no permissions by itself - granting it a role and adding members are not available through MCP, so ask the user to do them with the minerva CLI or Web Console." };
+  }
+  rpc GetGroup(GetGroupRequest) returns (Group) {
+    option (paas.mcp.v1.tool) = { description: "Returns one Group by group_id, with its project_id, name and create_time. Does not include the members; use ListGroupMembers for those. Requires the group read permission on the Group's owning Project. Read-only." };
+  };
+  rpc ListGroups(ListGroupsRequest) returns (ListGroupsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Groups owned by project_id, paginated via page_size/page_token." };
+  }
+  rpc DeleteGroup(DeleteGroupRequest) returns (DeleteGroupResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "group_id", description: "Permanently deletes the Group identified by group_id and its membership list. This cannot be undone; the caller must re-confirm the group_id. Any RoleBinding granted to this group is left dangling, not automatically revoked." };
+  }
+  // Deliberately not an MCP tool: a member gets every role of the group, and what is granted
+  // stays after the agent's MCP client is removed (ADR-0034).
+  rpc AddGroupMember(AddGroupMemberRequest) returns (AddGroupMemberResponse);
+  rpc RemoveGroupMember(RemoveGroupMemberRequest) returns (RemoveGroupMemberResponse) {
+    option (paas.mcp.v1.tool) = { description: "Removes a Principal from the Group identified by group_id. Does not delete the group itself, and does not touch any RoleBinding - a removed member loses access only insofar as it came from this group's own RoleBindings." };
+  }
+  rpc ListGroupMembers(ListGroupMembersRequest) returns (ListGroupMembersResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Principals that belong to the Group identified by group_id, paginated via page_size/page_token." };
+  }
+
+  // --- Role ---
+  // basic/predefined roles are read-only (Create/Update/Delete apply to custom roles only).
+  rpc CreateCustomRole(CreateCustomRoleRequest) returns (Role) {
+    option (paas.mcp.v1.tool) = { description: "Creates a new custom Role scoped to project_id with the given permission_keys. Only custom roles can be created this way; basic and predefined roles are read-only platform-managed roles (see ListRoles)." };
+  }
+  // Deliberately not an MCP tool: it changes what everyone bound to the role may do, and what is granted
+  // stays after the agent's MCP client is removed (ADR-0034).
+  rpc UpdateCustomRole(UpdateCustomRoleRequest) returns (Role);
+  rpc DeleteCustomRole(DeleteCustomRoleRequest) returns (DeleteCustomRoleResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "role_id", description: "Permanently deletes the custom Role identified by role_id. This cannot be undone; the caller must re-confirm the role_id. Any RoleBinding still referencing this role is left dangling, not automatically removed - delete those RoleBindings first if a clean state is required." };
+  }
+  rpc GetRole(GetRoleRequest) returns (Role) {
+    option (paas.mcp.v1.tool) = { description: "Returns one Role by role_id, including its permission_keys. Basic and predefined roles are global and are returned to any authenticated caller. A custom role belongs to one Project and requires the role read permission on that Project. Read-only." };
+  };
+  rpc ListRoles(ListRolesRequest) returns (ListRolesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists Roles visible to the caller. When project_id is set, returns that project's basic, predefined, and custom roles; when project_id is omitted, returns only the global basic/predefined roles. Paginated via page_size/page_token." };
+  }
+
+  // --- RoleBinding ---
+  // Deliberately not an MCP tool: it grants access, and what is granted
+  // stays after the agent's MCP client is removed (ADR-0034).
+  rpc CreateRoleBinding(CreateRoleBindingRequest) returns (RoleBinding);
+  rpc DeleteRoleBinding(DeleteRoleBindingRequest) returns (DeleteRoleBindingResponse) {
+    // An operation that changes IAM's authorization model itself (an item for which Phase 1 of
+    // mcp-adapter-implementation-todo.md listed considering exclude=true), but the same confirm_field
+    // pattern as other destructive deletions is judged sufficient, and it is uniformly treated as
+    // mechanically destructive (a stronger hand-written confirmation message can always be added later
+    // through a change to exclude=true).
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "role_binding_id", description: "Revokes access by permanently deleting the RoleBinding identified by role_binding_id. This changes the target principal's effective permissions immediately and cannot be undone; the caller must re-confirm the role_binding_id." };
+  }
+  rpc ListRoleBindings(ListRoleBindingsRequest) returns (ListRoleBindingsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the RoleBindings scoped to project_id, paginated via page_size/page_token." };
+  }
+
+  // What a ServiceAccount may do in a Project, through its own RoleBindings and
+  // its Groups' (ADR-0180). Service accounts only: a user cannot be asked about.
+  rpc ListServiceAccountPermissions(ListServiceAccountPermissionsRequest) returns (ListServiceAccountPermissionsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the permission keys a ServiceAccount holds in project_id, including those it gets through Groups. Keys of services not enabled in the Project are listed separately. What other Projects give it is not included." };
+  }
+
+  // --- Permission catalog (read-only) ---
+  // RegisterPermission/RegisterPredefinedRole (changes to the catalog itself) have been moved to
+  // IamPlatformAdminService (iam_platform_admin.proto, ADR-0022).
+  // Returns all registered permissions (used by the custom role create/edit screen of /iam/roles to
+  // build a searchable picker grouped by the registering service, web-console-design.md chapter 8).
+  // There is no paging (YAGNI: unlike bit_index, permissions rows are not a main DB access path; the
+  // whole catalog is simply read each time, so adding a stable paging cursor to the repo layer is not
+  // worth the cost. The assumption is that fetching a few hundred entries at once is sufficient).
+  rpc ListPermissions(ListPermissionsRequest) returns (ListPermissionsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists every permission registered in the platform catalog as service and permission_key pairs, in one unpaginated response. It is not scoped to a Project and needs only an authenticated caller. Use it to choose the permission_keys for CreateCustomRole. Read-only." };
+  };
+
+  // --- Access Request (requests and approvals for Platform Operators to access a Tenant Project,
+  // iam-service-design.md section 10.5) ---
+  // Unlike the principal of CreateRoleBinding, the requester is fixed to the calling Principal
+  // (derived from the ForwardAuth header). For the same reason as GetCurrentUser
+  // (web-console-design.md chapter 9), a request cannot be made on behalf of another Principal.
+  // CreateAccessRequest moved to IamPlatformAdminService (ADR-0023): its
+  // only real caller is Operator Console, which must never depend on this
+  // service's public "web" entryPoint.
+  rpc ListAccessRequests(ListAccessRequestsRequest) returns (ListAccessRequestsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the access requests submitted for project_id, paginated via page_size/page_token. Requires the role binding create permission on that Project, because the people who can grant roles are the ones who review requests. Use RejectAccessRequest to reject one; approving is not available through MCP, so ask the user to approve it with the minerva CLI or Web Console. Read-only." };
+  };
+  // Approval internally calls the processing equivalent to the existing CreateRoleBinding
+  // (including L2 cache invalidation). decided_by is also fixed to the calling Principal.
+  // Deliberately not an MCP tool: approving creates a RoleBinding, and what is granted
+  // stays after the agent's MCP client is removed (ADR-0034).
+  rpc ApproveAccessRequest(ApproveAccessRequestRequest) returns (AccessRequest);
+  rpc RejectAccessRequest(RejectAccessRequestRequest) returns (AccessRequest) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "access_request_id", description: "Rejects an access request. No RoleBinding is created, and the caller is recorded as the decider. Requires the role binding create permission on the request's Project. The caller must re-confirm the access_request_id." };
+  };
+}
+
+// --- User ---
+
+message GetCurrentUserRequest {}
+
+// McpClient is an OAuth client an MCP host registered and the user consented to.
+message McpClient {
+  string client_id = 1;
+  // The name the program gave itself; nobody has checked it.
+  string name = 2;
+  google.protobuf.Timestamp consent_time = 3;
+  // Unset until a token is issued after consent. Updated at most hourly.
+  google.protobuf.Timestamp last_use_time = 4;
+}
+
+message ListMcpClientsRequest {}
+
+message ListMcpClientsResponse {
+  repeated McpClient mcp_clients = 1;
+}
+
+message DeleteMcpClientRequest {
+  string client_id = 1;
+}
+
+message DeleteMcpClientResponse {}
+
+message ListUsersRequest {
+  // Required. ID of an Organization of which the caller is a member.
+  string organization_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Organization whose members to list. Required, and the caller must be a member of it." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of users to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListUsersResponse {
+  repeated User users = 1;
+  string next_page_token = 2;
+}
+
+// --- ServiceAccount ---
+
+message CreateServiceAccountRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that will own the new ServiceAccount.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Human-readable name for the ServiceAccount, unique within the project." }];
+  // If true, no Hydra client_credentials client (static client_id/secret) is issued, and only the
+  // ServiceAccount is created. For workloads that authenticate only with Workload Identity
+  // (WorkloadIdentityBinding) (ADR-0063 Decision 4). If omitted (false), one is issued as before.
+  bool skip_client_credentials = 3 [(paas.mcp.v1.field) = { description: "If true, do not issue static client credentials (client_id/client_secret); the ServiceAccount can then authenticate only through a WorkloadIdentityBinding. Defaults to false (credentials are issued)." }];
+  map<string, string> labels = 4 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted, and only with skip_client_credentials." }];
+}
+
+message CreateServiceAccountResponse {
+  ServiceAccount service_account = 1;
+  string client_id = 2;     // Hydra OAuth2 Client ID. Empty with skip_client_credentials
+  string client_secret = 3; // Returned only on creation and not kept afterwards. Empty with skip_client_credentials
+}
+
+message GetServiceAccountRequest {
+  string service_account_id = 1 [(paas.mcp.v1.field) = { description: "Id of the ServiceAccount to read." }];
+}
+
+message ListServiceAccountsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose ServiceAccounts to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of ServiceAccounts to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListServiceAccountsResponse {
+  repeated ServiceAccount service_accounts = 1;
+  string next_page_token = 2;
+}
+
+message DeleteServiceAccountRequest {
+  string service_account_id = 1 [(paas.mcp.v1.field) = { description: "Id of the ServiceAccount to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteServiceAccountResponse {}
+
+message RotateServiceAccountKeyRequest {
+  string service_account_id = 1 [(paas.mcp.v1.field) = { description: "Id of the ServiceAccount whose client_secret to regenerate. Must be re-supplied as the confirmation value." }];
+}
+
+message RotateServiceAccountKeyResponse {
+  string client_id = 1;
+  string client_secret = 2; // New secret. Returned only in this response
+}
+
+// --- WorkloadIdentityBinding ---
+
+message WorkloadIdentityBinding {
+  string workload_identity_binding_id = 1;
+  string service_account_id = 2;
+  // Subject of the bound K8s ServiceAccount. IAM assembles it from the environment_id and
+  // application_id specified by the caller.
+  string subject = 3;
+}
+
+message CreateWorkloadIdentityBindingRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns both the ServiceAccount and the Application.", required: true }];
+  string service_account_id = 2 [(paas.mcp.v1.field) = { description: "Id of the ServiceAccount the Application will act as." }];
+  string environment_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application runs in.", required: true }];
+  string application_id = 4 [(paas.mcp.v1.field) = { description: "Id of the Application to bind. Set exactly one of application_id, function_id and job_id." }];
+  string function_id = 5 [(paas.mcp.v1.field) = { description: "Id of the Function to bind. Set exactly one of application_id, function_id and job_id." }];
+  string job_id = 6 [(paas.mcp.v1.field) = { description: "Id of the Job to bind. Set exactly one of application_id, function_id and job_id." }];
+}
+
+message ListWorkloadIdentityBindingsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the ServiceAccount.", required: true }];
+  string service_account_id = 2 [(paas.mcp.v1.field) = { description: "Id of the ServiceAccount whose bindings to list; omit to list every binding in the Project." }];
+}
+
+message ListWorkloadIdentityBindingsResponse {
+  repeated WorkloadIdentityBinding bindings = 1;
+}
+
+message DeleteWorkloadIdentityBindingRequest {
+  string workload_identity_binding_id = 1 [(paas.mcp.v1.field) = { description: "Id of the WorkloadIdentityBinding to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteWorkloadIdentityBindingResponse {}
+
+// --- Group ---
+
+message CreateGroupRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that will own the new Group.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Human-readable name for the Group, unique within the project." }];
+}
+
+message GetGroupRequest {
+  string group_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Group to read." }];
+}
+
+message ListGroupsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose Groups to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Groups to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListGroupsResponse {
+  repeated Group groups = 1;
+  string next_page_token = 2;
+}
+
+message DeleteGroupRequest {
+  string group_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Group to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteGroupResponse {}
+
+message AddGroupMemberRequest {
+  string group_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Group to add the member to." }];
+  Principal member = 2 [(paas.mcp.v1.field) = { description: "The user, service account, or group to add as a member (member_type selects which)." }]; // member_type is one of user/service_account/group
+}
+
+message AddGroupMemberResponse {}
+
+message RemoveGroupMemberRequest {
+  string group_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Group to remove the member from." }];
+  Principal member = 2 [(paas.mcp.v1.field) = { description: "The user, service account, or group to remove from the group's membership." }];
+}
+
+message RemoveGroupMemberResponse {}
+
+message ListGroupMembersRequest {
+  string group_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Group whose members to list." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of members to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListGroupMembersResponse {
+  repeated Principal members = 1;
+  string next_page_token = 2;
+}
+
+// --- Role ---
+
+message CreateCustomRoleRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project the new custom Role is scoped to.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Human-readable name for the custom Role, unique within the project." }];
+  repeated string permission_keys = 3 [(paas.mcp.v1.field) = { description: "Permission keys (from ListPermissions) the role grants. Must be non-empty." }];
+  map<string, string> labels = 4 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted." }];
+}
+
+message UpdateCustomRoleRequest {
+  string role_id = 1 [(paas.mcp.v1.field) = { description: "Id of the custom Role to update. Fails if it refers to a basic or predefined role." }];
+  Role resource = 2 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. permission_keys is the new complete set, replacing (not merging with) the existing one. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 3 [(paas.mcp.v1.field) = { description: "Paths of the fields to change: \"name\" and/or \"permission_keys\". A field that is not named keeps its current value." }];
+}
+
+message DeleteCustomRoleRequest {
+  string role_id = 1 [(paas.mcp.v1.field) = { description: "Id of the custom Role to permanently delete. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteCustomRoleResponse {}
+
+message GetRoleRequest {
+  string role_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Role to read. Basic and predefined roles are global; a custom role needs read permission on its Project." }];
+}
+
+message ListRolesRequest {
+  // If project_id is given, returns all basic/predefined/custom roles of that Project.
+  // If not, returns only the global basic/predefined roles.
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose roles to list. If omitted, returns only the global basic/predefined roles (no project-scoped custom roles)." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Roles to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListRolesResponse {
+  repeated Role roles = 1;
+  string next_page_token = 2;
+}
+
+// --- RoleBinding ---
+
+message CreateRoleBindingRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project the granted access is scoped to.", required: true }];
+  Principal principal = 2 [(paas.mcp.v1.field) = { description: "The user, service account, or group receiving the role (principal_type selects which)." }];
+  string role_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Role to grant to principal within project_id." }];
+}
+
+message DeleteRoleBindingRequest {
+  string role_binding_id = 1 [(paas.mcp.v1.field) = { description: "Id of the RoleBinding to permanently delete, immediately revoking that grant. Must be re-supplied as the confirmation value." }];
+}
+
+message DeleteRoleBindingResponse {}
+
+message ListRoleBindingsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose RoleBindings to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of RoleBindings to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListRoleBindingsResponse {
+  repeated RoleBinding role_bindings = 1;
+  string next_page_token = 2;
+}
+
+message ListServiceAccountPermissionsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project in which the permissions apply.", required: true }];
+  string service_account_id = 2 [(paas.mcp.v1.field) = { description: "Id of the ServiceAccount to read.", required: true }];
+}
+
+message ListServiceAccountPermissionsResponse {
+  repeated string permission_keys = 1;
+  // Held, but unusable until their OPT_IN service is enabled in the Project.
+  repeated string service_disabled_permission_keys = 2;
+  // If non-empty, the caller can neither bind a workload to this ServiceAccount nor reissue its key
+  // (this is the reason). A value for checking in advance; it changes nothing.
+  string delegation_refusal = 3;
+}
+
+// --- Permission catalog ---
+
+message Permission {
+  string service = 1;
+  string permission_key = 2;
+}
+
+message ListPermissionsRequest {}
+
+message ListPermissionsResponse {
+  repeated Permission permissions = 1;
+}
+
+// --- Access Request ---
+
+message ListAccessRequestsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose access requests to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of access requests to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListAccessRequestsResponse {
+  repeated AccessRequest access_requests = 1;
+  string next_page_token = 2;
+}
+
+message ApproveAccessRequestRequest {
+  string access_request_id = 1 [(paas.mcp.v1.field) = { description: "Id of the pending access request to approve. Must be re-supplied as the confirmation value." }];
+}
+
+message RejectAccessRequestRequest {
+  string access_request_id = 1 [(paas.mcp.v1.field) = { description: "Id of the pending access request to reject. Must be re-supplied as the confirmation value." }];
+}

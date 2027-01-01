@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.name }}-config
+  labels:
+    app: {{ .Values.name }}
+data:
+  fluent-bit.yaml: |
+    service:
+      flush: 1
+      http_server: on
+      http_listen: 0.0.0.0
+      http_port: 2020
+      health_check: on
+      parsers_file: /fluent-bit/etc/parsers.yaml
+    pipeline:
+      inputs:
+        - name: tail
+          path: /var/log/containers/*_{{ .Values.namespaceGlob }}_*.log
+          {{- with .Values.excludeNamespaceGlobs }}
+          exclude_path: {{ range $i, $g := . }}{{ if $i }},{{ end }}/var/log/containers/*_{{ $g }}_*.log{{ end }}
+          {{- end }}
+          tag: kube.*
+          parser: cri
+          db: /tmp/flb_kube.db
+          # skip_long_lines would drop whole lines; guard.lua truncates
+          # instead, so the buffer only has to exceed the truncation limit.
+          buffer_max_size: {{ mul .Values.maxLineBytes 4 }}
+          mem_buf_limit: 5MB
+          # New Pods' log files are only discovered on this scan (inotify
+          # watches known files), so it bounds the first-line latency.
+          refresh_interval: {{ .Values.refreshIntervalSeconds }}
+      filters:
+        - name: kubernetes
+          match: kube.*
+          labels: on
+          annotations: off
+          # Upper bound for one Pod's API object. The 32 KB default is too small
+          # for a Database Pod, whose lines then lose their namespace and
+          # workload. etcd refuses objects over 1.5 MiB, so 2M always fits.
+          buffer_size: 2M
+          merge_log: off
+        - name: lua
+          match: kube.*
+          script: /fluent-bit/etc/guard.lua
+          call: guard
+      outputs:
+        - name: http
+          match: kube.*
+          host: {{ .Values.victorialogs.host }}
+          port: {{ .Values.victorialogs.port }}
+          uri: /insert/jsonline?_stream_fields=namespace,pod,container&_msg_field=log&_time_field=date
+          format: json_lines
+          json_date_key: date
+          json_date_format: iso8601
+  parsers.yaml: |
+    parsers:
+      - name: cri
+        format: regex
+        regex: '^(?<time>[^ ]+) (?<stream>stdout|stderr) (?<logtag>[^ ]*) (?<log>.*)$'
+        time_key: time
+        time_format: '%Y-%m-%dT%H:%M:%S.%L%z'
+  guard.lua: |
+    -- Truncates over-long lines and rate limits each workload with a token
+    -- bucket. Dropped lines are counted and reported on the next line that
+    -- passes (dropped_before), since Fluent Bit cannot export a per-workload
+    -- drop metric (spike 15).
+    local MAX_LINE = {{ .Values.maxLineBytes }}
+    local RATE = {{ .Values.rateLimit.linesPerSecond }}
+    local BURST = {{ .Values.rateLimit.burst }}
+    local WORKLOAD_LABEL = "paas.dev/workload-id"
+    local KIND_LABEL = "paas.dev/workload-kind"
+
+    local buckets = {}
+
+    -- workloadobs queries these flat fields (services/workloadobs logFilter).
+    -- The kubernetes filter nests them, so they are lifted here and the nested
+    -- copy is dropped to keep the stored line small. A Pod without the workload
+    -- labels keeps no workload_* field and so matches no workload query.
+    local function flatten(record)
+      local k = record["kubernetes"]
+      if not k then return end
+      local labels = k["labels"] or {}
+      record["namespace"] = k["namespace_name"]
+      record["pod"] = k["pod_name"]
+      record["container"] = k["container_name"]
+      record["workload_kind"] = labels[KIND_LABEL]
+      record["workload_id"] = labels[WORKLOAD_LABEL]
+      record["kubernetes"] = nil
+    end
+
+    function guard(tag, timestamp, record)
+      local k = record["kubernetes"]
+      local labels = k and k["labels"]
+      local id = (labels and labels[WORKLOAD_LABEL]) or (k and k["pod_name"]) or tag
+
+      local now = timestamp
+      if type(now) == "table" then now = now["sec"] + now["nsec"] / 1e9 end
+      local b = buckets[id]
+      if not b then
+        b = { tokens = BURST, last = now, dropped = 0 }
+        buckets[id] = b
+      end
+      b.tokens = math.min(BURST, b.tokens + (now - b.last) * RATE)
+      b.last = now
+
+      if b.tokens < 1 then
+        b.dropped = b.dropped + 1
+        return -1, 0, 0
+      end
+      b.tokens = b.tokens - 1
+
+      flatten(record)
+      local line = record["log"]
+      if type(line) == "string" and #line > MAX_LINE then
+        record["log"] = string.sub(line, 1, MAX_LINE)
+        record["truncated"] = true
+      end
+      if b.dropped > 0 then
+        record["dropped_before"] = b.dropped
+        b.dropped = 0
+      end
+      return 1, timestamp, record
+    end

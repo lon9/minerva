@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package paas.release.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/release/v1;releasev1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// application-execution-design.md section 3.4 and chapter 6. Release has no database of its own;
+// the Release CRD in each Environment's Namespace is the source of truth (ADR-0082). A Release's
+// spec is immutable once created, and Promote/Rollback are expressed as rewriting
+// Application.spec.activeReleaseRef. The rollout itself (Deployment/Flagger Canary) is handled by
+// the ApplicationReconciler of orchestrator; this service only creates and reads the CRD and
+// switches activeReleaseRef. Every RPC takes project_id and environment_id, and authorization is
+// decided by project_id.
+
+service ReleaseService {
+  rpc CreateRelease(CreateReleaseRequest) returns (Release) {
+    option (paas.mcp.v1.tool) = { description: "Creates an immutable Release for an Application from a succeeded Build, in the Environment identified by environment_id under project_id, and returns it with its newly assigned release_id. Creating a Release does not deploy it; call PromoteRelease to make it the Application's active Release. For a web Application the container port is required; for a worker Application it is optional (a worker with a port is reachable inside the cluster only, never exposed) and only the RollingUpdate strategy is allowed. Fails with NOT_FOUND if the Application or Build does not exist, and with FAILED_PRECONDITION if the Build has not succeeded." };
+  }
+  rpc GetRelease(GetReleaseRequest) returns (Release) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Release identified by release_id in the given Environment, including its rollout phase and traffic percentage. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc ListReleases(ListReleasesRequest) returns (ListReleasesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Releases of one Application in the given Environment, paginated via page_size/page_token." };
+  }
+  rpc PromoteRelease(PromoteReleaseRequest) returns (Release) {
+    option (paas.mcp.v1.tool) = { description: "Makes a never-activated Release the Application's active Release, starting its rollout according to the Release's rollout strategy. Fails with FAILED_PRECONDITION if the Release has already been active or has failed; use RollbackRelease to return to a previous Release." };
+  }
+  rpc RollbackRelease(RollbackReleaseRequest) returns (Release) {
+    option (paas.mcp.v1.tool) = { description: "Makes a previously active (superseded) Release the Application's active Release again. Rollback skips canary analysis and restores the Release's pod template. Fails with FAILED_PRECONDITION if the Release was never active or another rollout is still in progress." };
+  }
+}
+
+enum RolloutType {
+  ROLLOUT_TYPE_UNSPECIFIED = 0;
+  ROLLOUT_TYPE_ROLLING_UPDATE = 1;
+  ROLLOUT_TYPE_CANARY = 2;
+}
+
+enum ProbeType {
+  PROBE_TYPE_UNSPECIFIED = 0;
+  PROBE_TYPE_HTTP = 1;
+  PROBE_TYPE_TCP = 2;
+  PROBE_TYPE_EXEC = 3;
+}
+
+message Probe {
+  ProbeType type = 1 [(paas.mcp.v1.field) = { description: "HTTP, TCP or EXEC." }];
+  string path = 2 [(paas.mcp.v1.field) = { description: "HTTP path on the container port; required for HTTP probes." }];
+  repeated string command = 3 [(paas.mcp.v1.field) = { description: "Command run in the container; required for EXEC probes." }];
+  int32 initial_delay_seconds = 4;
+  int32 period_seconds = 5;
+  int32 failure_threshold = 6;
+}
+
+message EnvVar {
+  string name = 1;
+  string value = 2;
+}
+
+message Container {
+  int32 port = 1 [(paas.mcp.v1.field) = { description: "Container port traffic is routed to (1-65535); required for a web Application; optional for a worker, which then gets a cluster-internal Service only." }];
+  repeated string command = 2;
+  repeated string args = 3;
+  repeated EnvVar env = 4 [(paas.mcp.v1.field) = { description: "Literal, non-secret environment variables. Secrets must not be placed here." }];
+  Probe readiness_probe = 5 [(paas.mcp.v1.field) = { description: "Optional; defaults to a TCP check on the port for a web Application. For a worker it is a TCP check if a port is set, otherwise the Pod is considered ready once running; a worker cannot use HTTP probes." }];
+  Probe liveness_probe = 6;
+}
+
+message CanaryStep {
+  int32 weight = 1 [(paas.mcp.v1.field) = { description: "Percentage of traffic (1-100) sent to the new Release at this step." }];
+}
+
+message RolloutAnalysis {
+  bool enabled = 1;
+  string profile = 2 [(paas.mcp.v1.field) = { description: "Name of a platform-defined analysis profile." }];
+}
+
+message RolloutStrategy {
+  RolloutType type = 1 [(paas.mcp.v1.field) = { description: "ROLLING_UPDATE (default) or CANARY." }];
+  repeated CanaryStep canary_steps = 2 [(paas.mcp.v1.field) = { description: "Traffic steps; required for CANARY and not allowed for ROLLING_UPDATE." }];
+  RolloutAnalysis analysis = 3;
+}
+
+message ReleaseCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+message Release {
+  string release_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  string application_id = 4;
+  string build_id = 5;
+  string config_ref = 6;
+  Container container = 7;
+  RolloutStrategy rollout_strategy = 8;
+  // PENDING reports IN_PROGRESS/AwaitingPromotion, ROLLING_OUT IN_PROGRESS/RollingOut,
+  // ACTIVE AVAILABLE, SUPERSEDED STOPPED/Superseded (ADR-0136).
+  paas.common.v1.ResourceStatus status = 9;
+  int32 traffic_percentage = 10;
+  repeated ReleaseCondition conditions = 11;
+  google.protobuf.Timestamp create_time = 12;
+}
+
+message CreateReleaseRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application this Release belongs to." }];
+  string build_id = 4 [(paas.mcp.v1.field) = { description: "Id of a succeeded Build whose image the Release runs." }];
+  string config_ref = 5 [(paas.mcp.v1.field) = { description: "Optional name of a ConfigRevision in the same Environment." }];
+  Container container = 6;
+  RolloutStrategy rollout_strategy = 7 [(paas.mcp.v1.field) = { description: "Optional; defaults to ROLLING_UPDATE." }];
+  string request_id = 8 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation." }];
+}
+
+message GetReleaseRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Release lives in.", required: true }];
+  string release_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Release to fetch." }];
+}
+
+message ListReleasesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose Releases to list.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Application whose Releases to list." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of Releases to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListReleasesResponse {
+  repeated Release releases = 1;
+  string next_page_token = 2;
+}
+
+message PromoteReleaseRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string release_id = 3 [(paas.mcp.v1.field) = { description: "Id of the never-activated Release to make active." }];
+}
+
+message RollbackReleaseRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Application lives in.", required: true }];
+  string release_id = 3 [(paas.mcp.v1.field) = { description: "Id of the previously active (superseded) Release to return to." }];
+}

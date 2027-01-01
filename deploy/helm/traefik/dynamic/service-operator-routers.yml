@@ -1,0 +1,452 @@
+# Traefik dynamic configuration (file provider) for ServiceOperatorService
+# (ADR-0029): a deliberately *separate* file from routers.yml, on the same
+# internal-only entryPoint as platform-admin-routers.yml, so this
+# service-to-service catalog surface never shares routers.yml's public "web"
+# entryPoint even by accident (service_operator_routers_test.go's
+# TestRouters_PublicFileNeverReferencesServiceOperatorService guards this).
+#
+# ADR-0029's "must never be placed on a public Traefik route" means exactly
+# that - the public entryPoint - not "never behind Traefik at all". Without
+# ForwardAuth in front of it, DescribeCatalog/OnProjectServiceEnabled's
+# pkg/caller guard can never see the X-Minerva-Principal-* headers
+# it requires (only ForwardAuth ever sets them), so every call fails closed
+# with "caller: missing X-Minerva-Principal-Id header" regardless of who's
+# calling - this file is what makes those RPCs callable at all.
+#
+# Callers (cmd/iam-admin's dialServiceOperator, cmd/project-admin's
+# serviceOperatorDialer) authenticate the same way cmd/project-admin's
+# dialIAMPlatformAdmin already does against platform-admin-routers.yml: a
+# Hydra Client Credentials Grant token (audience=minerva-gateway) for their
+# own registered trusted ServiceAccount, attached as "Authorization: Bearer".
+#
+# Project Service, Audit Log Service and Notification Service implement
+# ServiceOperatorService. Their procedure paths are identical, and IAM's
+# InitializeServiceCatalog / Project Service's CreateProject each reach a
+# given implementer by dialing its registered operator_endpoint, so only the
+# request's Host (the gRPC :authority) tells the backends apart:
+#   - Audit Log Service registers operator_endpoint host "audit-operator.traefik.svc.cluster.local"
+#     (a ClusterIP Service in the traefik Namespace onto this internal entryPoint,
+#     deploy/helm/traefik/templates/operator-services.yaml; see docs/guides/RUNBOOK.md),
+#     matched by the Host(...) router below at an explicit priority.
+#   - Notification Service registers operator_endpoint host
+#     "notification-operator.traefik.svc.cluster.local", matched the same way (only
+#     OnProjectServiceEnabled - self-granting the "iam.security.reviewer"
+#     RoleBinding, GrantRoleToServiceGroup - notification-worker never
+#     serves DescribeCatalog).
+#   - Project Service keeps the path-only router: it is the fallback for any
+#     other Host. A further implementer must add its own Host(...) &&
+#     PathPrefix(...) router with an explicit priority above the fallback's
+#     (service_operator_routers_test.go guards this for audit and notification).
+
+http:
+  routers:
+    service-operator-project-api:
+      rule: "PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      entryPoints:
+        - internal
+      service: service-operator-project
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # An explicit priority is required: Traefik's default is the rule's length,
+    # which would be a fragile way to keep this above the path-only router.
+    service-operator-audit-api:
+      rule: "Host(`audit-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-audit
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Same reasoning as service-operator-audit-api above.
+    service-operator-notification-api:
+      rule: "Host(`notification-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-notification
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # IAM's own ServiceOperatorService (ADR-0075: lifecycle declaration and
+    # OnProjectDeleted, the last stage of the Project deletion cascade), served
+    # by iam-admin's internal platform listener beside IamPlatformAdminService.
+    # Same reasoning as service-operator-audit-api above.
+    service-operator-iam-api:
+      rule: "Host(`iam-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-iam
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Application Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # self-granting project.environments.reader; DescribeCatalog). Same
+    # reasoning as service-operator-audit-api above.
+    service-operator-application-api:
+      rule: "Host(`application-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-application
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Routing Service's ServiceOperatorService (OnProjectDeleted purge,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-routing-api:
+      rule: "Host(`routing-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-routing
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Function Service's ServiceOperatorService (OnProjectServiceEnabled, DescribeCatalog).
+    service-operator-function-api:
+      rule: "Host(`function-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-function
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # PubSub Service's ServiceOperatorService (OnProjectDeleted purge,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-pubsub-api:
+      rule: "Host(`pubsub-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-pubsub
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # AI Service's ServiceOperatorService (DescribeCatalog, OnProjectDeleted). Same reasoning as the
+    # application router above.
+    service-operator-ai-api:
+      rule: "Host(`ai-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-ai
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Database Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog, OnProjectDeleted). Same reasoning as the application router above.
+    service-operator-database-api:
+      rule: "Host(`database-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-database
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # KV Service's ServiceOperatorService (OnProjectServiceEnabled, DescribeCatalog,
+    # OnProjectDeleted). Same reasoning as the application router above.
+    service-operator-kv-api:
+      rule: "Host(`kv-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-kv
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Workspace Service's ServiceOperatorService. Same reasoning as the application router above.
+    service-operator-workspace-api:
+      rule: "Host(`workspace-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-workspace
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Secret Service's ServiceOperatorService (OnProjectServiceEnabled, DescribeCatalog,
+    # OnProjectDeleted). Same reasoning as the application router above.
+    service-operator-secret-api:
+      rule: "Host(`secret-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-secret
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # manifest-admin's ServiceOperatorService (DescribeCatalog, OnProjectServiceEnabled). Same
+    # reasoning as the application router above.
+    service-operator-manifest-api:
+      rule: "Host(`manifest-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-manifest
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Metering Service's ServiceOperatorService (DescribeCatalog). Same reasoning as the
+    # application router above.
+    service-operator-metering-api:
+      rule: "Host(`metering-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-metering
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Build Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-build-api:
+      rule: "Host(`build-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-build
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Release Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-release-api:
+      rule: "Host(`release-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-release
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Workload Observability's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-workloadobs-api:
+      rule: "Host(`workloadobs-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-workloadobs
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Config Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-config-api:
+      rule: "Host(`config-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-config
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Storage Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # OnProjectDeleted, DescribeCatalog). Same reasoning as the application router above.
+    service-operator-storage-api:
+      rule: "Host(`storage-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-storage
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Container Registry's ServiceOperatorService (OnProjectDeleted,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-registry-api:
+      rule: "Host(`registry-operator.traefik.svc.cluster.local`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-registry
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://" - same reasoning as platform-admin-routers.yml's backend:
+    # this router carries real HTTP/2 gRPC traffic (cmd/iam-admin's/
+    # cmd/project-admin's plain grpc.NewClient callers), not Connect-JSON.
+    service-operator-project:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://project-admin.project.svc.cluster.local:8084"
+
+    # audit-admin's internal-only listener (AUDIT_ADMIN_PLATFORM_HTTP_ADDR),
+    # which serves ServiceOperatorService beside AuditPlatformAdminService - never its
+    # main :8086 listener.
+    service-operator-audit:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://audit-admin.audit.svc.cluster.local:8088"
+
+    # notification-worker's own dedicated ServiceOperatorService listener
+    # (NOTIFICATION_WORKER_SERVICE_OPERATOR_HTTP_ADDR), separate from its
+    # ingest gRPC port and notification-admin's ports entirely.
+    service-operator-notification:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://notification-worker.notification.svc.cluster.local:8092"
+
+    # iam-admin's internal-only listener (IAM_ADMIN_PLATFORM_HTTP_ADDR), which
+    # serves ServiceOperatorService beside IamPlatformAdminService - never its
+    # main public listener.
+    service-operator-iam:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://iam-admin.iam.svc.cluster.local:8083"
+
+    # application-admin's dedicated ServiceOperatorService listener
+    # (APPLICATION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR), separate from its public
+    # ApplicationService listener.
+    service-operator-application:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://application-admin.application.svc.cluster.local:8096"
+
+    # build-admin's dedicated ServiceOperatorService listener
+    # (BUILD_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8098), separate from its public
+    # BuildService listener.
+    service-operator-build:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://build-admin.build.svc.cluster.local:8098"
+
+    # release-admin's dedicated ServiceOperatorService listener
+    # (RELEASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8100), separate from its public
+    # ReleaseService listener.
+    service-operator-release:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://release-admin.release.svc.cluster.local:8100"
+
+    # workloadobs-admin's dedicated ServiceOperatorService listener
+    # (WORKLOADOBS_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8110), separate from its
+    # public WorkloadObservabilityService listener.
+    service-operator-workloadobs:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://workloadobs-admin.workloadobs.svc.cluster.local:8110"
+
+    # config-admin's dedicated ServiceOperatorService listener
+    # (CONFIG_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8107), separate from its public
+    # ConfigService listener.
+    service-operator-config:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://config-admin.config.svc.cluster.local:8107"
+
+    # storage-admin's dedicated internal listener
+    # (STORAGE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8102), separate from its public
+    # StorageService listener. It serves ServiceOperatorService beside
+    # StoragePlatformAdminService (storage-platform-routers.yml).
+    service-operator-storage:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://storage-admin.storage.svc.cluster.local:8102"
+
+    # registry-admin's internal-only listener
+    # (REGISTRY_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8104). Never the token
+    # endpoint's :8103 or the tenant RegistryService's :8105.
+    service-operator-registry:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://registry-admin.registry.svc.cluster.local:8104"
+
+    # routing-admin's internal-only listener
+    # (ROUTING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8112), separate from its
+    # public RoutingService listener (:8111).
+    service-operator-routing:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://routing-admin.routing.svc.cluster.local:8112"
+
+    # function-admin's internal-only listener
+    # (FUNCTION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8116), separate from its
+    # public FunctionService listener (:8115).
+    service-operator-function:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://function-admin.function.svc.cluster.local:8116"
+
+    # pubsub-admin's internal-only listener
+    # (PUBSUB_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8114), separate from its
+    # public PubSubService listener (:8113).
+    service-operator-pubsub:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://pubsub-admin.pubsub.svc.cluster.local:8114"
+
+    # ai-admin's internal-only listener (AI_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8126), separate from
+    # its public AiService listener (:8125).
+    service-operator-ai:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://ai-admin.ai.svc.cluster.local:8126"
+
+    # database-admin's internal-only listener
+    # (DATABASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8120), separate from its
+    # public DatabaseService listener (:8119).
+    service-operator-database:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://database-admin.database.svc.cluster.local:8120"
+
+    # kv-admin's internal-only listener (KV_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8129), separate from
+    # its public KVService listener (:8128).
+    service-operator-kv:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://kv-admin.kv.svc.cluster.local:8129"
+
+    # workspace-admin's internal-only listener (:8133), separate from WorkspaceService (:8132).
+    service-operator-workspace:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://workspace-admin.workspace.svc.cluster.local:8133"
+
+    # secret-admin's internal-only listener (SECRET_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8131),
+    # separate from its public SecretService listener (:8130).
+    service-operator-secret:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://secret-admin.secret.svc.cluster.local:8131"
+
+    # manifest-admin's internal-only listener (:8135), separate from ManifestService (:8134).
+    service-operator-manifest:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://manifest-admin.manifest.svc.cluster.local:8135"
+
+    # metering-admin's internal-only listener (:8124), separate from its public
+    # MeteringService listener (:8123).
+    service-operator-metering:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://metering-admin.metering.svc.cluster.local:8124"

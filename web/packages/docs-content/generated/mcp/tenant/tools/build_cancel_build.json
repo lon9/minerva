@@ -1,0 +1,28 @@
+{
+  "name": "build_cancel_build",
+  "description": "Cancels the Build identified by build_id while it is still PENDING or RUNNING. The build Pod is stopped and the Build ends with status.phase STOPPED and reason Cancelled; this is not a failure and sends no failure notification. Cancelling is asynchronous: the returned Build may still show its earlier phase for a moment, so read it again with GetBuild. Asking again for a Build already cancelled succeeds. Fails with FAILED_PRECONDITION if the Build already succeeded or failed, and with NOT_FOUND if it does not exist in the Environment.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "build_id": {
+        "type": "string",
+        "description": "Id of the Build to cancel."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Build lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "build_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,6 @@
+# Explicit so the URLs visibly match the prometheus release (monitoring namespace).
+flagger:
+  meshProvider: traefik
+  metricsServer: http://prometheus.monitoring.svc.cluster.local:9090
+prometheusAddress: http://prometheus.monitoring.svc.cluster.local:9090
+metricTemplatesNamespace: flagger-system

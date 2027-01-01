@@ -1,0 +1,715 @@
+syntax = "proto3";
+
+package paas.iam.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/iam/v1;iamv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/api/v1/options.proto";
+import "paas/iam/v1/common.proto";
+import "paas/iam/v1/iam_admin.proto";
+import "paas/mcp/v1/annotations.proto";
+import "paas/serviceoperator/v1/service_operator.proto";
+
+// IamPlatformAdminService turns changes to the permission catalog itself
+// (RegisterPermission/RegisterPredefinedRole), and bootstrap operations that existed only as CLI
+// flags of cmd/iam-admin, into RPCs (ADR-0022).
+// Unlike IamAdminService it has no application-layer authorization through CheckPermission at all.
+// Reachability is designed to be protected only by the externally unexposed Ingress/routing
+// boundary, and it must never be put on a public Traefik route (see ADR-0022 Risks).
+//
+// Under ADR-0023, access requests (creation, withdrawal, cross-project viewing by Operators) and
+// the Operator management RPCs also live here. These are guarded not by CheckPermission but by the
+// Operator claim (`is_operator` of the access token; ADR-0049), and require individual
+// accountability through ForwardAuth (AuthN only) (ADR-0023 Decision 1).
+service IamPlatformAdminService {
+  // --- Permission catalog (called by each service at startup / migration) ---
+  // Idempotent. bit_index is numbered automatically inside and not returned to the caller (callers
+  // deal only with permission_key). tier is used to derive the permission sets of the basic roles
+  // (admin/writer/reader) (ADR-0029).
+  rpc RegisterPermission(RegisterPermissionRequest) returns (RegisterPermissionResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Registers one permission_key under a service in IAM's permission catalog, with the PermissionTier (reader, writer or admin) that decides which basic roles receive it. The call is idempotent, and IAM recalculates the basic roles' permission sets as a side effect. Services normally register their own keys at startup or during migration through InitializeServiceCatalog; an Operator uses this only to seed or repair a single entry by hand. Also callable by a trusted system service. Writes the permission catalog, so it is not read-only." };
+  };
+  // Registers a predefined role (a per-service set of permissions). Idempotently overwrites one with the same name.
+  rpc RegisterPredefinedRole(RegisterPredefinedRoleRequest) returns (Role) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "name", description: "Registers a predefined role (a named set of permission keys, such as roles/application.viewer), or overwrites the permission set of an existing role with the same name. Overwriting replaces the old set without keeping a copy, so every binding of that role changes its effective permissions at once. Services normally register their roles through InitializeServiceCatalog; use this only for a manual correction. The caller must re-confirm the role name. Also callable by a trusted system service." };
+  };
+  // An Operator calls ServiceOperatorService.DescribeCatalog of the service named by service_name
+  // to obtain its list of permissions and predefined roles, which are then registered as they are
+  // with RegisterPermission/RegisterPredefinedRole (ADR-0029). The destination is looked up in
+  // trusted_system_services.operator_endpoint. The CLI imports no Go package of other services; it
+  // only calls this RPC.
+  rpc InitializeServiceCatalog(InitializeServiceCatalogRequest) returns (InitializeServiceCatalogResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "service_name", description: "Calls the named service's own ServiceOperatorService.DescribeCatalog and registers every permission key and predefined role it declares in IAM, the same data RegisterPermission and RegisterPredefinedRole take one at a time. A predefined role that already exists is overwritten with the declared permission set, which changes the effective permissions of every binding of that role at once. The target is the operator_endpoint registered for service_name, so the service must be a registered trusted system service. Idempotent. Also callable by a trusted system service. The caller must re-confirm the service_name." };
+  }
+
+  // --- Bootstrap operations (protection that applies the Hydra Admin API network boundary pattern of design doc chapter 7 to IAM Admin itself) ---
+
+  // Registers IAM's own permission_keys (formerly cmd/iam-admin -seed-iam-permissions).
+  // The reflection into the admin/writer/reader basic roles is a side effect of the tier-based
+  // recalculation of RegisterPermission (ADR-0029); this RPC does not handle other services'
+  // permission_keys at all (each service registers its own through InitializeServiceCatalog).
+  rpc SeedIAMPermissions(SeedIAMPermissionsRequest) returns (SeedIAMPermissionsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, name_override: "iam_platform_admin_seed_iam_permissions", description: "Registers IAM's own permission keys and returns the admin basic role. Idempotent; the basic roles' permission sets are recalculated as a side effect. Takes no parameters, and other services' keys are registered through InitializeServiceCatalog instead. Writes the permission catalog. Also callable by a trusted system service." };
+  }
+
+  // --- Generic creation / listing / secret rotation of ServiceAccounts for internal system services
+  // (ADR-0026, ADR-0042, ADR-0043) ---
+  // The BootstrapProjectServiceAccount dedicated to "project-service" that once existed was removed
+  // in ADR-0042. CreateInternalServiceAccount generalizes its "search by name, create if absent"
+  // logic with a name argument, and Project Service itself also calls it with name="project-service".
+  // These RPCs operate under the fixed internal Project (ADR-0025 Decision 1), but open up name and
+  // listing to the caller.
+
+  // Idempotently creates or detects a ServiceAccount with the caller-specified name under the
+  // internal Project. It generalizes the "search by name, create if absent" logic with a name argument.
+  rpc CreateInternalServiceAccount(CreateInternalServiceAccountRequest) returns (CreateInternalServiceAccountResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "name", description: "Finds or creates the ServiceAccount named name under the fixed internal Project, and returns its hydra_client_id. client_secret is returned only when the account is newly created (it is empty when the account already existed), and it then lands in this conversation's transcript, so use it only when the task needs a credential. Idempotent by name; an empty name is refused. Also callable by a trusted system service. The caller must re-confirm the name." };
+  }
+  // Lists the ServiceAccounts under the internal Project. Whether one is trusted is determined by
+  // comparing with ListTrustedSystemServices (joined by the caller; this RPC itself does not refer
+  // to trusted_system_services).
+  rpc ListInternalServiceAccounts(ListInternalServiceAccountsRequest) returns (ListInternalServiceAccountsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the ServiceAccounts under the fixed internal Project, paginated via page_size/page_token. Whether one is a trusted system service is not part of this response; join it with ListTrustedSystemServices. Returns no client_secret. Read-only. Also callable by a trusted system service." };
+  }
+  // Lists the ServiceAccounts under any project_id. Unlike ListInternalServiceAccounts (fixed to the
+  // internal Project), the caller specifies project_id. This RPC lets Operator Console choose a
+  // tenant Project's ServiceAccount as a notification destination (Notification Service; the same
+  // pattern as ADR-0023, "requireOperator alone can read across projects regardless of tenant
+  // RoleBindings", applied to ServiceAccounts too).
+  rpc ListProjectServiceAccounts(ListProjectServiceAccountsRequest) returns (ListProjectServiceAccountsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the ServiceAccounts owned by any Project, selected by project_id and paginated via page_size/page_token. Unlike ListInternalServiceAccounts it is not limited to the internal Project, so it is the way to find a tenant Project's automation account, for example to choose an OPERATOR-scope notification recipient. Returns no client_id or client_secret. Read-only. Also callable by a trusted system service." };
+  };
+  // Reissues the Hydra client_secret of the given ServiceAccount
+  // (formerly cmd/iam-admin -rotate-project-service-account-secret).
+  // It is a generic RPC usable for any ServiceAccount that takes service_account_id, not dedicated to
+  // Project Service (renamed in ADR-0042 to the current name without "Project", ADR-0043).
+  rpc RotateServiceAccountSecret(RotateServiceAccountSecretRequest) returns (RotateServiceAccountSecretResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "service_account_id", description: "Issues a new Hydra client_secret for any ServiceAccount by service_account_id and returns it. The previous secret stops working immediately, so every workload holding it loses access until it is given the new one. The new secret is returned in the response and therefore lands in this conversation's transcript. Operator only. The caller must re-confirm the service_account_id." };
+  }
+
+  // --- Access requests (ADR-0023): dedicated to Operator Console. As in IamAdminService, the
+  // requester/decider is always fixed to the caller resolved from the ForwardAuth header and is not
+  // accepted in request fields ---
+
+  // Anyone can make a request (design doc 10.5). project_id is not subject to CheckPermission, but
+  // approval/rejection is still decided by IamAdminService.ApproveAccessRequest /
+  // RejectAccessRequest with the target Project's permissions.
+  rpc CreateAccessRequest(CreateAccessRequestRequest) returns (AccessRequest) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Submits an access request for requested_role_id on project_id, on behalf of the calling Operator. The requester is always the caller, taken from the authenticated session and never from the request. The request stays pending until a Project administrator approves or rejects it with the tenant IAM tools, and only that approval creates a RoleBinding, so calling this grants nothing by itself. Withdraw it with WithdrawAccessRequest while it is pending." };
+  };
+  // Only the requester can withdraw their own request while it is still pending.
+  rpc WithdrawAccessRequest(WithdrawAccessRequestRequest) returns (AccessRequest) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "access_request_id", description: "Withdraws one access request that the calling Operator submitted and that is still pending. The request leaves the pending queue and is never approved, and no RoleBinding is created. Requests submitted by someone else, or requests already approved or rejected, are refused. A withdrawn request cannot be reopened, so a new one must be submitted with CreateAccessRequest. The caller must re-confirm the access_request_id." };
+  };
+  // Takes no project_id: returns all requests by requesters registered in platform_operators, across
+  // projects, as a queue shared by all Operators (different from the project_id-scoped version,
+  // IamAdminService.ListAccessRequests).
+  rpc ListAccessRequests(ListPlatformAccessRequestsRequest) returns (ListAccessRequestsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists access requests across every Project in one queue shared by all registered Operators, paginated via page_size/page_token. This is the platform-wide view, not the per-Project list that the tenant IAM tools return. Use it to see what is waiting for a decision; approving or rejecting a request is done with the tenant IAM tools, not here. Read-only. Also callable by a trusted system service." };
+  };
+
+  // --- Operator management (ADR-0023): GrantOperator/RevokeOperator require requireOperator
+  // (caller). ListOperators is the only exception and uses the same
+  // requireOperatorOrTrustedSystemService as GetTrustedSystemServiceByName (Notification Service
+  // Phase 4: the OPERATOR-scope fan-out needs the user_ids of all Operators from this RPC, as
+  // Operator Console does. Design doc section 4.3) ---
+
+  // Returns only information about the caller (the same "no arguments" pattern as GetCurrentUser).
+  // Used for the login gate and UI display control of Operator Console.
+  // Returns which of the given clients their User removed (ADR-0169), so that
+  // Project Service closes the Tasks they created. Trusted system service only.
+  rpc CheckRevokedMcpClients(CheckRevokedMcpClientsRequest) returns (CheckRevokedMcpClientsResponse);
+
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {
+    // RPCs under IamPlatformAdminService are exposed only on the Operator-facing MCP listener
+    // (ADR-0036).
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Returns whether the currently authenticated caller is a registered platform Operator, and their identity. Takes no parameters; unlike GetCurrentUser this also reports Operator status, which is what gates access to every other IamPlatformAdminService tool." };
+  }
+  // Only an existing Operator can appoint another as an Operator.
+  rpc GrantOperator(GrantOperatorRequest) returns (GrantOperatorResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "user_id", description: "Makes the user identified by user_id a platform Operator, who then passes every Operator guard and can reach every tool on this listener. Only an existing Operator can do this. Look up the id with ListAllUsers first. Operator only. The caller must re-confirm the user_id." };
+  }
+  // Refused if it would leave zero registered Operators.
+  rpc RevokeOperator(RevokeOperatorRequest) returns (RevokeOperatorResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "user_id", description: "Removes the platform Operator role from the user identified by user_id. Refused when it would leave no registered Operator. Operator only. The caller must re-confirm the user_id." };
+  }
+  rpc ListOperators(ListOperatorsRequest) returns (ListOperatorsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the registered platform Operators, paginated via page_size/page_token. Read-only. Also callable by a trusted system service." };
+  }
+  // Returns the id/email of all Users (regardless of organization). Dedicated to Operator Console,
+  // for example to search for the target of GrantOperator, and guarded by requireOperator. The
+  // tenant-facing IamAdminService.ListUsers returns only members of the caller's organization.
+  rpc ListAllUsers(ListAllUsersRequest) returns (ListUsersResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists every User in the platform regardless of Organization, with id and email, paginated via page_size/page_token. Use it to look up a user id, for example before GrantOperator. The tenant IAM tool ListUsers only returns members of the caller's own Organization. Returns personal data (email addresses), so call it only when the task needs them. Read-only. Also callable by a trusted system service." };
+  };
+
+  // Deactivates a user (ADR-0139). A deactivated user cannot obtain new tokens (login, refresh,
+  // device) and is denied by every IAM Authz check. Hydra consent/login sessions (including refresh
+  // tokens) are also revoked. Already issued access tokens can still pass, until their lifetime
+  // (10 minutes) ends, on paths that do not go through IAM Authz.
+  // You cannot deactivate yourself. Idempotent.
+  rpc DeactivateUser(DeactivateUserRequest) returns (DeactivateUserResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "user_id", description: "Deactivates the user identified by user_id: they cannot log in or refresh, every IAM authorization check denies them, and their Hydra sessions and refresh tokens are revoked. Access tokens already issued keep working on paths that do not ask IAM Authz for at most 10 minutes. You cannot deactivate yourself. Idempotent. Look up the id with ListAllUsers first. Operator only. The caller must re-confirm the user_id." };
+  }
+  // Reactivates a deactivated user (ADR-0139). Revoked sessions are not restored, and the user must
+  // log in again. Idempotent.
+  rpc ReactivateUser(ReactivateUserRequest) returns (ReactivateUserResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Reactivates a deactivated user so they can log in again. Sessions revoked at deactivation do not come back; the user logs in again. Idempotent. Operator only." };
+  }
+
+  // Removes the access of a user who was removed from an Organization from all Projects under that
+  // Organization (ADR-0139). The ids of its Projects are obtained from Project Service, and in each
+  // Project the user's RoleBindings and group memberships are deleted. Idempotent; if it fails
+  // partway, rerunning converges. The only caller is Organization Service (trusted system service).
+  rpc RemovePrincipalFromOrganization(RemovePrincipalFromOrganizationRequest) returns (RemovePrincipalFromOrganizationResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "principal_id", description: "Removes the given user's role bindings and group memberships from every Project the Organization owns. Called by Organization Service when a member is excluded; idempotent. Trusted system services only." };
+  }
+
+  // Returns whether principal_id belongs to an IAM user (User). Organization Service checks it before
+  // adding an owner (a ServiceAccount cannot be an owner).
+  // The only caller is Organization Service (trusted system service).
+  rpc CheckUser(CheckUserRequest) returns (CheckUserResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Reports whether a principal id belongs to a user. Organization Service calls it before adding an owner. Trusted system services only." };
+  }
+
+  // Returns the version of service enablement that IAM has applied to the Project (ADR-0100).
+  // Project Service uses it to determine whether the enablement has reached authorization
+  // (IN_PROGRESS or AVAILABLE).
+  // The only caller is Project Service (trusted system service).
+  rpc GetAppliedProjectServices(GetAppliedProjectServicesRequest) returns (GetAppliedProjectServicesResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Returns the version of a Project's enabled services that authorization has applied. Project Service reads it to report whether an enablement is active. Trusted system services only." };
+  }
+
+  // --- Trusted system service registry (ADR-0025): the 3 registry management RPCs are guarded by
+  // requireOperator (the same shape as the Operator management RPCs above).
+  // Only CreateTrustedRoleBinding uses a different guard (requireTrustedSystemService: the calling
+  // principal itself must be a ServiceAccount already registered in this registry) ---
+
+  // An existing Operator registers the ServiceAccount of an internal system as trusted.
+  // granted_by/granted_at are always fixed to the caller and the server time, and are not accepted
+  // in request fields (the same policy as CreateAccessRequest and others: "identify the caller from
+  // the ForwardAuth header and do not trust request fields").
+  rpc RegisterTrustedSystemService(RegisterTrustedSystemServiceRequest) returns (RegisterTrustedSystemServiceResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "service_account_id", description: "Registers a ServiceAccount as a trusted system service, which makes every trusted-system-service guard accept it and lets other services reach it at operator_endpoint. service_group names the group that GrantRoleToServiceGroup grants roles to. The registering Operator and the time are recorded by the server, not taken from the request. Operator only. The caller must re-confirm the service_account_id." };
+  }
+  // Idempotent. A call for a service_account_id that is not registered also succeeds as a no-op
+  // (unlike PlatformOperatorService.Revoke, there is no "last one" floor).
+  rpc RevokeTrustedSystemService(RevokeTrustedSystemServiceRequest) returns (RevokeTrustedSystemServiceResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "service_account_id", description: "Removes a ServiceAccount from the trusted system service registry, so the trusted-system-service guards stop accepting it. Idempotent: an id that is not registered succeeds without effect. Operator only. The caller must re-confirm the service_account_id." };
+  }
+  // Makes an ordinary ServiceAccount a member of a service's group (<service>-controllers, internal
+  // Project) (ADR-0151). It is not registered as a trusted system service. It gets only the
+  // permissions of the RoleBindings attached to the group (for example, a workload cluster's cache
+  // pulls from Projects that have Registry enabled). The group is created if absent. Idempotent.
+  // Operator only.
+  rpc JoinServiceGroup(JoinServiceGroupRequest) returns (JoinServiceGroupResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "service_account_id", description: "Adds an ordinary ServiceAccount to the service's group (<service>-controllers in the internal Project), creating the group if absent. It does not register the account as a trusted system service; it gains only the roles bound to the group. Idempotent. Operator only. The caller must re-confirm the service_account_id." };
+  }
+  // Idempotent. A service_account_id that is not a member also succeeds.
+  rpc LeaveServiceGroup(LeaveServiceGroupRequest) returns (LeaveServiceGroupResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "service_account_id", description: "Removes a ServiceAccount from the service's group, so it loses the roles bound to the group at once. Idempotent: a ServiceAccount that is not a member succeeds. Operator only. The caller must re-confirm the service_account_id." };
+  }
+  rpc ListTrustedSystemServices(ListTrustedSystemServicesRequest) returns (ListTrustedSystemServicesResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the registered trusted system services with their ServiceAccount id, service_name, operator_endpoint and service_group, paginated via page_size/page_token. Read-only. Also callable by a trusted system service." };
+  }
+  // Sets whether a trusted system service receives OPERATOR-scope notifications (ADR-0126). It is not
+  // put in the ledger of individual Operators (platform_operators) but held as a flag in the registry.
+  // Dedicated to human Operators (same as RegisterTrustedSystemService), so that an automation SA
+  // cannot make itself a recipient. An unregistered service_account_id is NOT_FOUND. Idempotent.
+  rpc SetOperatorNotificationRecipient(SetOperatorNotificationRecipientRequest) returns (SetOperatorNotificationRecipientResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Sets whether one trusted system service receives OPERATOR-scope notifications (receives=true or false). It is kept as a flag on the registry entry, not in the human Operator ledger. NOT_FOUND when service_account_id is not registered; idempotent. Operator only, so an automation account cannot make itself a recipient." };
+  }
+  // Resolves operator_endpoint from service_name (a lookup in the "service name -> destination"
+  // registry of ADR-0029/0030). Used both by the internal implementation of InitializeServiceCatalog
+  // and by EnableService of Project Service. It can be called with either requireOperator or
+  // requireTrustedSystemService (because trusted services themselves need to look up the destination
+  // of other services).
+  rpc GetTrustedSystemServiceByName(GetTrustedSystemServiceByNameRequest) returns (TrustedSystemService) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Returns the trusted system service registered under service_name, including its ServiceAccount id, operator_endpoint, service_group and OPERATOR-notification flag. Returns NOT_FOUND when no service with that name is registered. Read-only. Also callable by a trusted system service, which uses it to find another service's endpoint." };
+  };
+  // Returns registered services with their lifecycle declarations (enablement / depends_on /
+  // handles_project_deletion; ADR-0075). Project Service uses it for dependency checks on
+  // enabling/disabling and to derive the order of the deletion cascade. It can be called with either
+  // requireOperator or requireTrustedSystemService. Rows with no service_name set are not included.
+  // The registry is small, so there is no paging.
+  rpc ListRegisteredServices(ListRegisteredServicesRequest) returns (ListRegisteredServicesResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists every registered service that has a service_name, with its operator_endpoint and lifecycle declaration (enablement, depends_on, handles_project_deletion). It takes no parameters and is not paginated because the registry is small. Read-only. Also callable by a trusted system service, which uses it to check dependencies before enabling or disabling a service." };
+  };
+  // Dedicated to Project Service (ADR-0031): grants IAM's "admin" basic role to the principal who
+  // created project_id. Unlike CreateTrustedRoleBinding, it does not take role_id from the caller but
+  // resolves it on the server with catalog.GetRoleByName("admin") (it always exists uniquely through
+  // the migration seed of ADR-0028). The caller (cmd/project-admin) does not need to know the id of
+  // the admin role at all, and environment variables such as PROJECT_ADMIN_ADMIN_ROLE_ID become
+  // unnecessary. The guard is the same requireTrustedSystemService as CreateTrustedRoleBinding.
+  rpc GrantProjectAdminRole(GrantProjectAdminRoleRequest) returns (RoleBinding) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "project_id", description: "Grants the built-in admin role on project_id to principal; the role id is resolved by name on the server. Meant for Project Service, which calls it when a Project is created. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the project_id." };
+  }
+  // A trusted system service grants a predefined role in the target project to its own "service
+  // group" (ADR-0098). The grantee is not a request field but is fixed to the group of the service
+  // that the authenticated calling SA belongs to (RegisterTrustedSystemService.service_group) (the
+  // self-declaration principle of ADR-0030). role_name is limited to predefined roles included in the
+  // grantable_roles that the calling service declared in DescribeCatalog. The guard is the same
+  // requireTrustedSystemService as GrantProjectAdminRole.
+  // The caller treats AlreadyExists as success. An unregistered role is FailedPrecondition.
+  rpc GrantRoleToServiceGroup(GrantRoleToServiceGroupRequest) returns (RoleBinding) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "project_id", description: "Grants the predefined role role_name on project_id to the calling service's own service group (the group of the authenticated trusted system service, never a request field). role_name must be one the service declared as grantable in its catalog. ALREADY_EXISTS means the group already holds it; an unregistered role is FAILED_PRECONDITION. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the project_id." };
+  }
+
+  // A trusted system service grants a predefined role from its own declared grantable_roles to the
+  // Project agent of the target Project (project-agent:<project_id>, ADR-0132). The grantee and the
+  // target Project are derived from the same project_id, so it cannot be used to grant to another
+  // Project. The check of role_name is the same as GrantRoleToServiceGroup (limited to predefined
+  // roles declared by the calling service). The caller treats AlreadyExists as success. An
+  // unregistered role is FailedPrecondition.
+  rpc GrantRoleToProjectAgent(GrantRoleToProjectAgentRequest) returns (RoleBinding) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "project_id", description: "Grants the predefined role role_name on project_id to that Project's own Project agent (project-agent:<project_id>, never a request field). role_name must be one the calling service declared as grantable in its catalog. ALREADY_EXISTS means it is already granted; an unregistered role is FAILED_PRECONDITION. Requires a trusted system service credential: the server refuses a human Operator's credential. The caller must re-confirm the project_id." };
+  }
+
+  // A trusted system service (registry-admin) passes the Pod ServiceAccount token (pull-only
+  // audience) presented on a kubelet pull, and IAM verifies it, derives the Project agent
+  // (project-agent:<project_id>, ADR-0132) and returns it. The principal has no credentials and does
+  // not exist outside this response. Token verification, the Namespace->Project lookup and the
+  // cluster match check are all done inside IAM. Failures are Unauthenticated (caused by the caller);
+  // upstream failures are Unavailable.
+  rpc ResolveProjectAgent(ResolveProjectAgentRequest) returns (ResolveProjectAgentResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Verifies a Pod's ServiceAccount token presented for an image pull and returns the Project agent principal derived from it (project-agent:<project_id>), with the cluster, Namespace and Kubernetes ServiceAccount it was derived from. Requires a trusted system service credential: the server refuses a human Operator's credential. Read-only." };
+  }
+
+  // Checks whether IAM accepts the signature and issuer of a ServiceAccount token issued by a
+  // workload cluster (cluster acceptance check, ADR-0147). Only tokens with the check-only audience
+  // (pkg/clustertrust.Audience) are accepted, so a token sent here cannot be used for exchange or
+  // image pull. It creates and issues nothing. The caller is an operator, so a rejection returns the
+  // reason as FailedPrecondition.
+  rpc CheckClusterTokenTrust(CheckClusterTokenTrustRequest) returns (CheckClusterTokenTrustResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Verifies that IAM accepts the signature and issuer of a ServiceAccount token issued by a registered workload cluster for the audience of this check, and returns that cluster_id and the token's subject. A refusal is FAILED_PRECONDITION with the reason. Creates and issues nothing." };
+  }
+
+  // --- Login IdP management (ADR-0120): all guarded by requireOperator.
+  // client_secret is write-only and is not included in any response ---
+
+  // Registers an IdP with source=api. client_secret is stored with envelope encryption on the server side.
+  rpc CreateIdentityProvider(CreateIdentityProviderRequest) returns (IdentityProvider) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "identity_provider_id", description: "Registers a login identity provider (type oidc or github) with source=api; it is registered disabled unless enabled is set to true. client_secret has to be supplied in this request, so it passes through this conversation and lands in its transcript - when that matters, register it with `minerva-operator identity-providers create --client-secret-file` instead. The server encrypts the secret and never returns it. Also callable by a trusted system service. The caller must re-confirm the id." };
+  }
+  // Updates an IdP with source=api (type cannot be changed). If client_secret is empty, the existing
+  // secret is kept. Rows with source=config cannot be edited (FailedPrecondition).
+  rpc UpdateIdentityProvider(UpdateIdentityProviderRequest) returns (IdentityProvider) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "identity_provider_id", description: "Updates a source=api login identity provider; the type cannot change. Only the fields named in update_mask change. resource.etag is required: read the provider with ListIdentityProviders and send its etag; if it changed since, the call fails with ABORTED. An empty client_secret keeps the stored one; a new client_secret passes through this conversation and lands in its transcript, so rotate it with `minerva-operator identity-providers update --client-secret-file` when that matters. A wrong issuer, client_id or secret stops users who sign in only through this provider from logging in. Refused with FAILED_PRECONDITION for a provider seeded from server configuration (source=config). The secret is never returned. Also callable by a trusted system service. The caller must re-confirm the id." };
+  }
+  // Enables / disables. Rows with source=config are allowed too. Disabling the last enabled IdP is FailedPrecondition.
+  rpc SetIdentityProviderEnabled(SetIdentityProviderEnabledRequest) returns (IdentityProvider) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "identity_provider_id", description: "Enables or disables one login identity provider by id. Disabling removes it from the login screen immediately, so users who sign in only through it are locked out until it is enabled again; the last enabled provider cannot be disabled (FAILED_PRECONDITION). Returns the updated provider without its client secret. The caller must re-confirm the id." };
+  }
+  // Rows with source=config cannot be deleted. Deleting the last enabled IdP is FailedPrecondition.
+  rpc DeleteIdentityProvider(DeleteIdentityProviderRequest) returns (DeleteIdentityProviderResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "identity_provider_id", description: "Permanently deletes one login identity provider and its stored client secret; users who sign in only through it can no longer log in. Refused with FAILED_PRECONDITION for a provider seeded from server configuration (source=config) and for the last enabled provider. This cannot be undone; the caller must re-confirm the id." };
+  }
+  rpc ListIdentityProviders(ListIdentityProvidersRequest) returns (ListIdentityProvidersResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists every login identity provider (generic OIDC or GitHub) with its id, type, display name, issuer or base URL, client id, scopes, enabled flag and source (config = seeded at startup and not editable, api = managed here). Takes no parameters. The client secret is write-only and is never returned. Read-only." };
+  }
+}
+
+// --- Permission catalog ---
+
+// PermissionTier classification (ADR-0029): the permission sets of the basic roles are derived
+// cumulatively, reader<=writer<=admin. The values match paas.serviceoperator.v1.PermissionTier,
+// but it is redefined in this file to avoid adding a dependency.
+enum PermissionTier {
+  PERMISSION_TIER_UNSPECIFIED = 0;
+  PERMISSION_TIER_READER = 1;
+  PERMISSION_TIER_WRITER = 2;
+  PERMISSION_TIER_ADMIN = 3;
+}
+
+message RegisterPermissionRequest {
+  string service = 1;        // Name of the providing service, such as 'application' or 'build'
+  string permission_key = 2; // Such as 'application.deploy'. The "service.action" naming rule is recommended
+  PermissionTier tier = 3;
+}
+
+message RegisterPermissionResponse {}
+
+message RegisterPredefinedRoleRequest {
+  string name = 1; // Such as 'roles/application.viewer'
+  repeated string permission_keys = 2;
+}
+
+message InitializeServiceCatalogRequest {
+  string service_name = 1;
+}
+
+message InitializeServiceCatalogResponse {}
+
+message ListRegisteredServicesRequest {}
+
+message RegisteredService {
+  string service_name = 1;
+  string operator_endpoint = 2;
+  paas.serviceoperator.v1.ServiceLifecycleSpec lifecycle = 3;
+}
+
+message ListRegisteredServicesResponse {
+  repeated RegisteredService services = 1;
+}
+
+// --- Bootstrap operations ---
+
+message SeedIAMPermissionsRequest {}
+
+message SeedIAMPermissionsResponse {
+  // Value returned for operational visibility (corresponds to the standard output of the former CLI
+  // flag; renamed from owner to admin in ADR-0028). Since ADR-0031, cmd/project-admin does not need
+  // this id as an environment variable (GrantProjectAdminRole resolves it on the server side).
+  Role admin_role = 1;
+}
+
+// --- Generic creation / listing / secret rotation of ServiceAccounts for internal system services
+// (ADR-0026, ADR-0043) ---
+
+message CreateInternalServiceAccountRequest {
+  string name = 1; // An empty string is rejected
+}
+
+message CreateInternalServiceAccountResponse {
+  ServiceAccount service_account = 1;
+  // Non-empty only on new creation. Hydra/IAM return client_secret only once at issue time, so it is
+  // empty when an existing ServiceAccount is detected again (already_existed=true).
+  string client_secret = 2;
+  bool already_existed = 3;
+  // Value the caller should set in PROJECT_ADMIN_HYDRA_CLIENT_ID (when called with
+  // name="project-service"). It is different from ServiceAccount.id (id is the row ID on the IAM
+  // side; this is Hydra's client_id), and mixing them up makes Hydra return invalid_client. Unlike
+  // client_secret it is not a one-time value, so it is returned on reruns with already_existed=true
+  // as well. Registering this value as trusted in trusted_system_services requires a separate call to
+  // RegisterTrustedSystemService (ADR-0025).
+  string hydra_client_id = 4;
+}
+
+message ListInternalServiceAccountsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListInternalServiceAccountsResponse {
+  repeated ServiceAccount service_accounts = 1;
+  string next_page_token = 2;
+}
+
+message ListProjectServiceAccountsRequest {
+  string project_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListProjectServiceAccountsResponse {
+  repeated ServiceAccount service_accounts = 1;
+  string next_page_token = 2;
+}
+
+message RotateServiceAccountSecretRequest {
+  string service_account_id = 1;
+}
+
+message RotateServiceAccountSecretResponse {
+  string hydra_client_id = 1;
+  string client_secret = 2; // New secret. Returned only in this response
+}
+
+// --- Access requests ---
+// AccessRequest/ListAccessRequestsResponse are already defined in iam_admin.proto (not redefined).
+
+message CreateAccessRequestRequest {
+  string project_id = 1;
+  string requested_role_id = 2;
+  string reason = 3;
+}
+
+message WithdrawAccessRequestRequest {
+  string access_request_id = 1;
+}
+
+message ListPlatformAccessRequestsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+// --- Operator management ---
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  string user_id = 1;
+  bool is_operator = 2;
+}
+
+message GrantOperatorRequest {
+  string user_id = 1;
+}
+
+message GrantOperatorResponse {}
+
+message RevokeOperatorRequest {
+  string user_id = 1;
+}
+
+message RevokeOperatorResponse {}
+
+message DeactivateUserRequest {
+  string user_id = 1;
+}
+
+message DeactivateUserResponse {}
+
+message ReactivateUserRequest {
+  string user_id = 1;
+}
+
+message ReactivateUserResponse {}
+
+message RemovePrincipalFromOrganizationRequest {
+  string organization_id = 1;
+  string principal_id = 2;
+}
+
+message RemovePrincipalFromOrganizationResponse {
+  // Number of Projects from which access was removed.
+  int32 affected_project_count = 1;
+}
+
+message ListAllUsersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListOperatorsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListOperatorsResponse {
+  repeated string user_ids = 1;
+  string next_page_token = 2;
+}
+
+// --- Trusted system service registry ---
+
+message RegisterTrustedSystemServiceRequest {
+  string service_account_id = 1;
+  // service_name/operator_endpoint are optional (ADR-0029/0030): setting them lets this
+  // ServiceAccount be treated as a "service that has a catalog / receives enablement notifications",
+  // and it also serves as the only "service name -> endpoint" registry that InitializeServiceCatalog
+  // and EnableService of Project Service use to resolve destinations.
+  string service_name = 2;
+  string operator_endpoint = 3;
+  // service_group is optional (ADR-0098): the name of the service this ServiceAccount belongs to.
+  // IAM adds the SA as a member of that service's group (under the internal project) and makes it the
+  // grantee of GrantRoleToServiceGroup. It is a separate attribute from service_name (one per SA and
+  // UNIQUE), so that per-cluster SAs (orchestrator-<cluster-id> and so on) can also be gathered into
+  // the group of the same service.
+  string service_group = 4;
+}
+
+message RegisterTrustedSystemServiceResponse {}
+
+message RevokeTrustedSystemServiceRequest {
+  string service_account_id = 1;
+}
+
+message RevokeTrustedSystemServiceResponse {}
+
+message JoinServiceGroupRequest {
+  string service_account_id = 1;
+  // Service name (for example "registry"). The group name is <service>-controllers.
+  string service = 2;
+}
+
+message JoinServiceGroupResponse {}
+
+message LeaveServiceGroupRequest {
+  string service_account_id = 1;
+  string service = 2;
+}
+
+message LeaveServiceGroupResponse {}
+
+message ListTrustedSystemServicesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message TrustedSystemService {
+  string service_account_id = 1;
+  string granted_by = 2;
+  google.protobuf.Timestamp grant_time = 3;
+  string service_name = 4;
+  string operator_endpoint = 5;
+  string service_group = 6;
+  // If true, OPERATOR-scope notifications are also delivered to this SA (ADR-0126).
+  bool receives_operator_notifications = 7;
+}
+
+message SetOperatorNotificationRecipientRequest {
+  string service_account_id = 1;
+  bool receives = 2;
+}
+
+message SetOperatorNotificationRecipientResponse {}
+
+// GetTrustedSystemServiceByName is the message equivalent of a lookup RPC for EnableService of
+// Project Service and others to resolve operator_endpoint from service_name.
+// The registry itself is added to IamPlatformAdminService as RPCs
+// (see the rpc declarations below).
+message GetTrustedSystemServiceByNameRequest {
+  string service_name = 1;
+}
+
+message ListTrustedSystemServicesResponse {
+  repeated TrustedSystemService trusted_system_services = 1;
+  string next_page_token = 2;
+}
+
+// GrantProjectAdminRole (ADR-0031) has no role_id: the id of the "admin" basic role is resolved by
+// the handler with catalog.GetRoleByName, so this request type is defined separately from
+// CreateRoleBindingRequest (which includes role_id, for CreateTrustedRoleBinding).
+message GrantProjectAdminRoleRequest {
+  string project_id = 1;
+  Principal principal = 2;
+}
+
+// GrantRoleToProjectAgentRequest carries no principal: the grantee is always the
+// Project's own agent, derived from project_id (ADR-0132).
+message GrantRoleToProjectAgentRequest {
+  string project_id = 1;
+  string role_name = 2;
+}
+
+// GrantRoleToServiceGroupRequest carries no principal: the grantee is always the
+// service group of the authenticated caller (ADR-0098).
+message GrantRoleToServiceGroupRequest {
+  string project_id = 1;
+  string role_name = 2;
+}
+
+// ResolveProjectAgentRequest carries the Pod's ServiceAccount token that the
+// kubelet credential provider presented (ADR-0132). Never log it.
+message CheckClusterTokenTrustRequest {
+  // A cluster's ServiceAccount token issued with the check-only audience.
+  string token = 1;
+}
+
+message CheckClusterTokenTrustResponse {
+  string cluster_id = 1;
+  string subject = 2;
+}
+
+message ResolveProjectAgentRequest {
+  string token = 1;
+}
+
+message ResolveProjectAgentResponse {
+  // project-agent:<project_id>. Pass it as the CheckPermission principal.
+  string principal = 1;
+  string project_id = 2;
+  string cluster_id = 3;
+  // Where the principal was derived from, for the audit log.
+  string namespace = 4;
+  string service_account = 5;
+}
+
+// --- Login IdP (ADR-0120) ---
+
+message IdentityProvider {
+  string identity_provider_id = 1;
+  // "oidc" or "github".
+  string type = 2;
+  string display_name = 3;
+  // oidc only.
+  string issuer = 4;
+  // github only (GitHub Enterprise Server).
+  string base_url = 5;
+  string client_id = 6;
+  repeated string scopes = 7;
+  bool enabled = 8;
+  // "config" (seeded at startup, cannot be edited or deleted) or "api".
+  string source = 9;
+  google.protobuf.Timestamp create_time = 10;
+  google.protobuf.Timestamp update_time = 11;
+  // Used only as input to the update request. Not included in responses.
+  string client_secret = 12 [(paas.api.v1.input_only) = true];
+  // Version at the time of reading. Return it in resource.etag for UpdateIdentityProvider (required, ADR-0130).
+  string etag = 13;
+}
+
+message CreateIdentityProviderRequest {
+  string identity_provider_id = 1;
+  string type = 2;
+  string display_name = 3;
+  string issuer = 4;
+  string base_url = 5;
+  string client_id = 6;
+  // Write-only.
+  string client_secret = 7;
+  repeated string scopes = 8;
+  bool enabled = 9;
+}
+
+message UpdateIdentityProviderRequest {
+  string identity_provider_id = 1;
+  // New values for the fields listed in update_mask. The changeable fields are display_name,
+  // issuer, base_url, client_id, client_secret and scopes. Fields not listed keep their current
+  // values. type cannot be changed.
+  IdentityProvider resource = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+message SetIdentityProviderEnabledRequest {
+  string identity_provider_id = 1;
+  bool enabled = 2;
+}
+
+message DeleteIdentityProviderRequest {
+  string identity_provider_id = 1;
+}
+
+message DeleteIdentityProviderResponse {}
+
+message ListIdentityProvidersRequest {}
+
+message ListIdentityProvidersResponse {
+  repeated IdentityProvider providers = 1;
+}
+
+// UserMcpClient is one User's MCP client.
+message UserMcpClient {
+  string user_id = 1;
+  string client_id = 2;
+}
+
+message CheckRevokedMcpClientsRequest {
+  // At most 500.
+  repeated UserMcpClient clients = 1;
+}
+
+message CheckRevokedMcpClientsResponse {
+  repeated UserMcpClient revoked = 1;
+}
+
+message CheckUserRequest {
+  string principal_id = 1;
+}
+
+message CheckUserResponse {
+  bool is_user = 1;
+}
+
+message GetAppliedProjectServicesRequest {
+  string project_id = 1;
+}
+
+message GetAppliedProjectServicesResponse {
+  // If false, nothing has been received yet for that Project.
+  bool found = 1;
+  int64 services_version = 2;
+}

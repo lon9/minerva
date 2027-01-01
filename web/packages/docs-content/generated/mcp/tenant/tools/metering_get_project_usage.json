@@ -1,0 +1,51 @@
+{
+  "name": "metering_get_project_usage",
+  "description": "Returns the Project's metered usage between start and end as time series, one point per hour, UTC day or UTC month (granularity). Each meter is a base-unit quantity that integrates what was allocated (CPU/memory requests, provisioned storage), not what was actually used; a point with complete=false is missing data for part of its period and its quantity covers only the complete part (quantity is absent when none was complete). group_by=SERVICE splits each meter by the service that produced it; services[] and meters[] narrow what is returned. HOUR spans at most 7 days, DAY at most 400 days and MONTH at most 732 days, otherwise INVALID_ARGUMENT. No monetary amount is returned.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "end_time": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "granularity": {
+        "type": "string",
+        "enum": [
+          "GRANULARITY_UNSPECIFIED",
+          "GRANULARITY_HOUR",
+          "GRANULARITY_DAY",
+          "GRANULARITY_MONTH"
+        ]
+      },
+      "group_by": {
+        "type": "string",
+        "enum": [
+          "GROUP_BY_UNSPECIFIED",
+          "GROUP_BY_NONE",
+          "GROUP_BY_SERVICE"
+        ]
+      },
+      "meters": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "start_time": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

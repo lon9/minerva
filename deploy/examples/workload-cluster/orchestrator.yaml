@@ -1,0 +1,16 @@
+# Leader-elected with one standby (chart default: 1 replica); the budget renders from 2.
+replicas: 2
+config:
+  # <cluster-id>.apps.<base domain>: the Platform's routing-admin reserves everything below the base domain.
+  appsBaseDomain: CLUSTER_ID.apps.minerva.example
+  gatewayURL: https://minerva.example
+  # Every cluster that accepts new Projects runs Flagger and Knative Serving: a Project is placed
+  # before it is known whether it will use Canary Releases or Functions (ADR-0108).
+  flaggerEnabled: true
+  knativeEnabled: true
+notification:
+  workerAddr: workload.minerva.example:8002
+  hydraTokenURL: https://hydra.minerva.example:8002/oauth2/token
+database:
+  backup:
+    endpointURL: https://s3.minerva.example:8002

@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+package paas.iam.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/iam/v1;iamv1";
+
+import "google/protobuf/timestamp.proto";
+
+// Message definitions shared by IamAdminService and IamAuthzService.
+
+enum PrincipalType {
+  PRINCIPAL_TYPE_UNSPECIFIED = 0;
+  PRINCIPAL_TYPE_USER = 1;
+  PRINCIPAL_TYPE_SERVICE_ACCOUNT = 2;
+  PRINCIPAL_TYPE_GROUP = 3;
+  // Principal without credentials, derived by IAM from a verified Pod SA token (ADR-0132).
+  // principal_id is `project-agent:<project_id>`.
+  PRINCIPAL_TYPE_PROJECT_AGENT = 4;
+}
+
+message Principal {
+  PrincipalType principal_type = 1;
+  string principal_id = 2;
+}
+
+message User {
+  string user_id = 1;
+  string email = 2;
+  google.protobuf.Timestamp create_time = 3;
+  // Time of deactivation (ADR-0139). Unset for an active user.
+  google.protobuf.Timestamp deactivate_time = 4;
+}
+
+message ServiceAccount {
+  string service_account_id = 1;
+  string project_id = 2; // Owner project
+  string name = 3;
+  google.protobuf.Timestamp create_time = 4;
+  // Only the reserved key "paas.dev/managed-by" (ADR-0130 decision 16, ADR-0180).
+  map<string, string> labels = 5;
+}
+
+message Group {
+  string group_id = 1;
+  string project_id = 2; // Owner project
+  string name = 3;
+  google.protobuf.Timestamp create_time = 4;
+}
+
+enum RoleType {
+  ROLE_TYPE_UNSPECIFIED = 0;
+  ROLE_TYPE_BASIC = 1;
+  ROLE_TYPE_PREDEFINED = 2;
+  ROLE_TYPE_CUSTOM = 3;
+}
+
+// permission_bitmask/bit_index are IAM's internal representation and are not exposed outside.
+// Permissions are always expressed as permission_key (string).
+message Role {
+  string role_id = 1;
+  RoleType type = 2;
+  string project_id = 3; // Non-empty only for custom
+  string name = 4;
+  repeated string permission_keys = 5;
+  google.protobuf.Timestamp create_time = 6;
+  // Opaque string. Required in resource.etag of UpdateCustomRole, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 7;
+  // Set on custom roles only: the reserved key "paas.dev/managed-by" (ADR-0180).
+  map<string, string> labels = 8;
+}
+
+message RoleBinding {
+  string role_binding_id = 1;
+  string project_id = 2; // Scope of the binding
+  Principal principal = 3;
+  string role_id = 4;
+  google.protobuf.Timestamp create_time = 5;
+  // A binding for a trusted system service's ServiceAccount, or for a service group (ADR-0098).
+  // It is granted by the system, and tenants cannot delete it
+  // (DeleteRoleBinding rejects it).
+  bool system_managed = 6;
+}
+
+enum AccessRequestStatus {
+  ACCESS_REQUEST_STATUS_UNSPECIFIED = 0;
+  ACCESS_REQUEST_STATUS_PENDING = 1;
+  ACCESS_REQUEST_STATUS_APPROVED = 2;
+  ACCESS_REQUEST_STATUS_REJECTED = 3;
+  // Withdrawal by the requester (ADR-0023). A state distinct from REJECTED by an approver.
+  ACCESS_REQUEST_STATUS_WITHDRAWN = 4;
+}
+
+// iam-service-design.md section 10.5. The requester is always a User in Phase 1, but the same
+// representation as the Principal of role_bindings is reused (for the same reason that
+// project_access_requests.requester_principal_type is generalized for future extension).
+message AccessRequest {
+  string access_request_id = 1;
+  string project_id = 2;
+  Principal requester = 3;
+  string requested_role_id = 4;
+  AccessRequestStatus status = 5;
+  string reason = 6;
+  string decided_by = 7;                   // Empty if undecided
+  google.protobuf.Timestamp decide_time = 8; // Unset if undecided
+  google.protobuf.Timestamp create_time = 9;
+}

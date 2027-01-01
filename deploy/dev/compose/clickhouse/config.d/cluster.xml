@@ -1,0 +1,66 @@
+<!--
+  Local / small-scale ClickHouse topology for the Audit Log Service
+  (audit-log-design.md 7章「小規模・ローカル環境の最小構成」).
+
+  ClickHouse requires Keeper (or ZooKeeper) for any Replicated table, even on
+  a single node, so this enables the server's built-in Keeper (1 node) and
+  defines the {cluster}/{shard}/{replica} macros and a 1-shard, 1-replica
+  cluster. That lets the exact production DDL (`ReplicatedReplacingMergeTree`,
+  `ON CLUSTER '{cluster}'`) run unchanged here.
+
+  A single node has no redundancy: losing it loses the hot tier. Production
+  (1 shard x 2 replicas + 3 Keepers, ADR-0044) is deployed via Helm, not this
+  file.
+-->
+<clickhouse>
+    <listen_host>0.0.0.0</listen_host>
+
+    <macros>
+        <cluster>audit</cluster>
+        <shard>01</shard>
+        <replica>01</replica>
+    </macros>
+
+    <keeper_server>
+        <tcp_port>9181</tcp_port>
+        <server_id>1</server_id>
+        <log_storage_path>/var/lib/clickhouse/coordination/log</log_storage_path>
+        <snapshot_storage_path>/var/lib/clickhouse/coordination/snapshots</snapshot_storage_path>
+        <coordination_settings>
+            <operation_timeout_ms>10000</operation_timeout_ms>
+            <session_timeout_ms>30000</session_timeout_ms>
+        </coordination_settings>
+        <raft_configuration>
+            <server>
+                <id>1</id>
+                <hostname>localhost</hostname>
+                <port>9234</port>
+            </server>
+        </raft_configuration>
+    </keeper_server>
+
+    <zookeeper>
+        <node>
+            <host>localhost</host>
+            <port>9181</port>
+        </node>
+    </zookeeper>
+
+    <remote_servers>
+        <audit>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica>
+                    <host>localhost</host>
+                    <port>9000</port>
+                    <user>audit_migrate</user>
+                    <password>audit_migrate</password>
+                </replica>
+            </shard>
+        </audit>
+    </remote_servers>
+
+    <distributed_ddl>
+        <path>/clickhouse/task_queue/ddl</path>
+    </distributed_ddl>
+</clickhouse>

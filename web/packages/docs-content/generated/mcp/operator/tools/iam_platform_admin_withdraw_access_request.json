@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_withdraw_access_request",
+  "description": "Withdraws one access request that the calling Operator submitted and that is still pending. The request leaves the pending queue and is never approved, and no RoleBinding is created. Requests submitted by someone else, or requests already approved or rejected, are refused. A withdrawn request cannot be reopened, so a new one must be submitted with CreateAccessRequest. The caller must re-confirm the access_request_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "access_request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "access_request_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

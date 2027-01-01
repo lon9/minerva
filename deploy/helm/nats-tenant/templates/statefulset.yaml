@@ -1,0 +1,174 @@
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "authSecretName" .Values.authSecretName "storage.size" .Values.storage.size "storage.storageClassName" .Values.storage.storageClassName -}}
+{{- include "nats-tenant.require" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if .Values.tls.secretName -}}
+{{- range $name, $value := dict "reloader.image.repository" .Values.reloader.image.repository "reloader.image.tag" .Values.reloader.image.tag -}}
+{{- include "nats-tenant.require" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.metrics.enabled -}}
+{{- range $name, $value := dict "metrics.image.repository" .Values.metrics.image.repository "metrics.image.tag" .Values.metrics.image.tag -}}
+{{- include "nats-tenant.require" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats-tenant
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: nats-tenant
+spec:
+  replicas: {{ .Values.replicas }}
+  serviceName: nats-tenant-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: nats-tenant
+  template:
+    metadata:
+      labels:
+        app: nats-tenant
+      {{- if .Values.metrics.enabled }}
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: {{ .Values.metrics.port | quote }}
+      {{- end }}
+    spec:
+      affinity:
+        {{- include "nats-tenant.podAntiAffinity" (dict "mode" .Values.podAntiAffinity "labels" (dict "app" "nats-tenant")) | nindent 8 }}
+      terminationGracePeriodSeconds: 60
+      {{- if .Values.tls.secretName }}
+      # The reloader signals nats-server, a process of the other container.
+      shareProcessNamespace: true
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: nats
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          args: ["--config", "/etc/nats-config/nats.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: SERVER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: client
+              containerPort: 4222
+              {{- with .Values.hostPort }}
+              hostPort: {{ . }}
+              {{- end }}
+            - name: cluster
+              containerPort: 6222
+            - name: monitor
+              containerPort: 8222
+          readinessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: monitor
+          livenessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: monitor
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nats-config
+              readOnly: true
+            - name: auth
+              mountPath: /etc/nats-auth
+              readOnly: true
+            {{- if .Values.tls.secretName }}
+            - name: tls
+              mountPath: /etc/nats-tls
+              readOnly: true
+            {{- end }}
+            - name: data
+              mountPath: /data
+            {{- if .Values.tls.secretName }}
+            - name: pid
+              mountPath: /var/run/nats
+            {{- end }}
+        {{- if .Values.tls.secretName }}
+        # nats-server reads its certificate once: this sends it a reload signal
+        # when the kubelet updates the mounted Secret (a cert-manager renewal).
+        # Client connections stay open.
+        - name: reloader
+          image: "{{ .Values.reloader.image.repository }}:{{ .Values.reloader.image.tag }}"
+          command: ["nats-server-config-reloader"]
+          args:
+            - "-P"
+            - /var/run/nats/nats.pid
+            - "-config"
+            - /etc/nats-tls/tls.crt
+            - "-config"
+            - /etc/nats-tls/tls.key
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.reloader.resources | nindent 12 }}
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/nats-tls
+              readOnly: true
+            - name: pid
+              mountPath: /var/run/nats
+        {{- end }}
+        {{- if .Values.metrics.enabled }}
+        # Turns nats-server's monitor port (/varz, /jsz) into Prometheus series. It reads the
+        # same pod's 8222 over localhost, so only the scraper needs a NetworkPolicy rule.
+        - name: metrics
+          image: "{{ .Values.metrics.image.repository }}:{{ .Values.metrics.image.tag }}"
+          args:
+            - "-varz"
+            - "-jsz=all"
+            - "-port"
+            - {{ .Values.metrics.port | quote }}
+            - "http://localhost:8222"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          resources:
+            {{- toYaml .Values.metrics.resources | nindent 12 }}
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: nats-tenant
+        - name: auth
+          secret:
+            secretName: {{ .Values.authSecretName | quote }}
+        {{- if .Values.tls.secretName }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName | quote }}
+        - name: pid
+          emptyDir: {}
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ .Values.storage.storageClassName | quote }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.size | quote }}

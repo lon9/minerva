@@ -1,0 +1,9 @@
+apiVersion: v2
+name: valkey
+description: >-
+  Valkey, the L2 cache of IAM authorization (ADR-0032). A cache only: one
+  replica, no persistence, evicts by LRU. IAM Authz falls back to Postgres on a
+  miss, so losing it costs latency, not data.
+type: application
+version: 0.1.0
+appVersion: "9"

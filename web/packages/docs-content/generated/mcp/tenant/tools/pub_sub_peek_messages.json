@@ -1,0 +1,34 @@
+{
+  "name": "pub_sub_peek_messages",
+  "description": "Reads retained messages of a Topic without consuming them: delivery state of every Subscription is untouched. With subscription_id (and no start_sequence) it shows the messages the Subscription has not acknowledged yet.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "integer",
+        "description": "Maximum messages to return. 0 uses the default (20); the maximum is 100."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Topic."
+      },
+      "start_sequence": {
+        "type": "string",
+        "description": "First sequence to read; 0 means the oldest retained message (or the Subscription's pending position)."
+      },
+      "subscription_id": {
+        "type": "string",
+        "description": "Optional Subscription of the Topic. Without start_sequence the peek begins after its acknowledged position."
+      },
+      "topic_id": {
+        "type": "string",
+        "description": "Id of the ACTIVE Topic to read."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,114 @@
+# Local-dev counterpart of ../workload-platform-routers.yml (ADR-0097): the
+# same two surfaces on the dedicated "workload" entryPoint, with localhost
+# backends. Guarded by workload_platform_routers_test.go.
+
+http:
+  routers:
+    workload-storage-platform-api:
+      rule: "PathPrefix(`/paas.storage.v1.StoragePlatformAdminService/`)"
+      entryPoints:
+        - workload
+      service: workload-storage-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+    workload-notification-ingest-api:
+      rule: "PathPrefix(`/paas.notification.v1.NotificationIngestService/`)"
+      entryPoints:
+        - workload
+      service: workload-notification-ingest
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-notification-ingest-ratelimit
+
+    # build-controller mints one-repository GitHub installation tokens for
+    # github-app GitCredentials (trusted system services only). Behind
+    # ForwardAuth like the storage RPC. Only ApplicationPlatformService is
+    # routed: ApplicationPlatformAdminService (Operator-only) shares the backend
+    # listener and stays on the internal entryPoint.
+    workload-application-platform-api:
+      rule: "PathPrefix(`/paas.application.v1.ApplicationPlatformService/`)"
+      entryPoints:
+        - workload
+      service: workload-application-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Database WAL, log archives and build artifacts go straight to SeaweedFS.
+    # SigV4 at SeaweedFS is the authentication, so no ForwardAuth and no
+    # buffering. Host must match the endpoint the controllers are given.
+    workload-storage-s3:
+      rule: "Host(`s3.localtest.me`)"
+      entryPoints:
+        - workload
+      service: workload-storage-s3
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-storage-s3-ratelimit
+
+    # workload-auth in a workload cluster verifies Application tokens against
+    # this key set. Exact path only: Hydra's token, introspection and admin
+    # endpoints stay unreachable from other clusters. The keys are public, so no
+    # ForwardAuth.
+    workload-hydra-jwks:
+      rule: "Path(`/.well-known/jwks.json`)"
+      entryPoints:
+        - workload
+      service: workload-hydra-jwks
+      middlewares:
+        - minerva-strip-forwarded-principal-headers
+        - workload-hydra-jwks-ratelimit
+
+  middlewares:
+    # Per source IP, deliberately above the public route (100 req/s): a workload
+    # cluster egresses from few NAT addresses. The Authorization header cannot
+    # be the key (the SigV4 signature differs per request). The cap stays below
+    # the ~5,000 req/s measured backend saturation (scalability-implementation-todo.md 5).
+    # Counted per Traefik replica; starting point, tune against real load.
+    workload-storage-s3-ratelimit:
+      rateLimit:
+        average: 2000
+        period: 1s
+        burst: 4000
+
+    # Keyed on the bearer token: every workload cluster has its own Hydra
+    # client, so this is a per-cluster bucket (counted per Traefik replica).
+    # The ForwardAuth chain's principal limit does not apply here because the
+    # worker verifies the token itself. Starting point, tune against real load.
+    workload-notification-ingest-ratelimit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+        sourceCriterion:
+          requestHeaderName: Authorization
+
+    # Per source IP; workload-auth caches the key set, so this is a ceiling only.
+    workload-hydra-jwks-ratelimit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+
+  services:
+    workload-hydra-jwks:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:4444"
+    workload-storage-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8102"
+    workload-notification-ingest:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:9097"
+    # application-admin's internal-only listener (:8096).
+    workload-application-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8096"
+    workload-storage-s3:
+      loadBalancer:
+        servers:
+          - url: "http://localhost:8333"

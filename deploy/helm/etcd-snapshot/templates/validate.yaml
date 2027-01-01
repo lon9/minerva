@@ -1,0 +1,3 @@
+{{- range $name, $value := dict "clusterName" .Values.clusterName "destination.endpointURL" .Values.destination.endpointURL "destination.bucket" .Values.destination.bucket "destination.credentialsSecret" .Values.destination.credentialsSecret -}}
+{{- if not $value }}{{ fail (printf "%s is required" $name) }}{{ end -}}
+{{- end -}}

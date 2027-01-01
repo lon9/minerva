@@ -1,0 +1,10 @@
+admin:
+  config:
+    # The dev stack's own CA; the wildcard certificate here is publicly trusted.
+    invokeCASecret: {name: ""}
+    registryHost: registry.__PLATFORM_DOMAIN__
+# The trigger dispatcher belongs to the workload clusters (ADR-0110): the dev stack's values turn it
+# on for its single cluster, which the Platform here is not. wire.sh's per-cluster layer
+# (lib.sh mc_workload_values) turns it on again, without function-admin.
+dispatcher:
+  enabled: false

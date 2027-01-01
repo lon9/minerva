@@ -1,0 +1,111 @@
+{{- $d := .Values.destination -}}
+# Saves a snapshot with etcdctl (init container, root because the etcd client key is 0600 on the
+# node), then encrypts it and uploads it (rclone crypt over S3) and prunes snapshots older than
+# `retention`. The namespace must allow a privileged-ish Pod (hostNetwork + hostPath): kube-system.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: etcd-snapshot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: etcd-snapshot
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: etcd-snapshot
+        spec:
+          restartPolicy: Never
+          hostNetwork: true
+          nodeSelector:
+            {{- toYaml .Values.nodeSelector | nindent 12 }}
+          tolerations:
+            {{- toYaml .Values.tolerations | nindent 12 }}
+          volumes:
+            - name: etcd-pki
+              hostPath:
+                path: {{ .Values.etcd.pki.hostPath | quote }}
+                type: Directory
+            - name: snapshot
+              emptyDir: {}
+          initContainers:
+            - name: save
+              image: "{{ .Values.etcd.image.repository }}:{{ .Values.etcd.image.tag }}"
+              command: [etcdctl]
+              args:
+                - --endpoints={{ .Values.etcd.endpoint }}
+                - --cacert=/pki/{{ .Values.etcd.pki.ca }}
+                - --cert=/pki/{{ .Values.etcd.pki.cert }}
+                - --key=/pki/{{ .Values.etcd.pki.key }}
+                - snapshot
+                - save
+                - /snapshot/snapshot.db
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                - {name: etcd-pki, mountPath: /pki, readOnly: true}
+                - {name: snapshot, mountPath: /snapshot}
+          containers:
+            - name: upload
+              image: "{{ .Values.uploader.image.repository }}:{{ .Values.uploader.image.tag }}"
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  test -s /snapshot/snapshot.db
+                  export RCLONE_CONFIG_CRYPT_PASSWORD="$(rclone obscure "$ENCRYPTION_KEY")"
+                  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+                  dest="crypt:{{ .Values.clusterName }}"
+                  rclone copyto /snapshot/snapshot.db "$dest/etcd-$stamp.db"
+                  rclone delete "$dest" --min-age {{ .Values.retention | quote }}
+                  echo "uploaded etcd-$stamp.db"
+              env:
+                - name: RCLONE_CONFIG_REMOTE_TYPE
+                  value: s3
+                - name: RCLONE_CONFIG_REMOTE_PROVIDER
+                  value: Other
+                # The bucket exists; without this rclone asks to create it, which a key limited to it may not.
+                - name: RCLONE_CONFIG_REMOTE_NO_CHECK_BUCKET
+                  value: "true"
+                {{- with $d.region }}
+                - name: RCLONE_CONFIG_REMOTE_REGION
+                  value: {{ . | quote }}
+                {{- end }}
+                - name: RCLONE_CONFIG_REMOTE_ENDPOINT
+                  value: {{ $d.endpointURL | quote }}
+                - name: RCLONE_CONFIG_REMOTE_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: {{ $d.credentialsSecret | quote }}, key: ACCESS_KEY_ID}}
+                - name: RCLONE_CONFIG_REMOTE_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: {{ $d.credentialsSecret | quote }}, key: ACCESS_SECRET_KEY}}
+                - name: ENCRYPTION_KEY
+                  valueFrom: {secretKeyRef: {name: {{ $d.credentialsSecret | quote }}, key: ENCRYPTION_KEY}}
+                - name: RCLONE_CONFIG_CRYPT_TYPE
+                  value: crypt
+                - name: RCLONE_CONFIG_CRYPT_REMOTE
+                  value: {{ printf "remote:%s" $d.bucket | quote }}
+                # Keep names readable so the retention prune and a restore can list by name.
+                - name: RCLONE_CONFIG_CRYPT_FILENAME_ENCRYPTION
+                  value: "off"
+              # Root only to read the 0600 snapshot the init container wrote as root; no capabilities.
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                - {name: snapshot, mountPath: /snapshot, readOnly: true}

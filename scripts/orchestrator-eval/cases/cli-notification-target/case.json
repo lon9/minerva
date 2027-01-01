@@ -1,0 +1,8 @@
+{
+  "fix": "8bb15e68f",
+  "test": [
+    "./cli/pkg/notification",
+    "-run",
+    "TestNotificationsList"
+  ]
+}

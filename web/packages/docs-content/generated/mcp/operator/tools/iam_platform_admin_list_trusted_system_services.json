@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_list_trusted_system_services",
+  "description": "Lists the registered trusted system services with their ServiceAccount id, service_name, operator_endpoint and service_group, paginated via page_size/page_token. Read-only. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

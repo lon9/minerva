@@ -1,0 +1,28 @@
+{
+  "name": "volume_delete_volume",
+  "description": "Permanently deletes the Volume identified by volume_id and ALL data on it. This cannot be undone and there is no backup; the caller must re-confirm the volume_id. Fails with FAILED_PRECONDITION while deletion_protection is true (turn it off with UpdateVolume first) or while an Application or Job still mounts the Volume (remove the mount first).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Volume lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "volume_id": {
+        "type": "string",
+        "description": "Id of the Volume to permanently delete. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "volume_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

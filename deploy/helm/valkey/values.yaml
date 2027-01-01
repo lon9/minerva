@@ -1,0 +1,40 @@
+image:
+  repository: ""
+  tag: ""
+
+# Memory the cache may hold before it evicts (allkeys-lru). Keep it below
+# resources.limits.memory, or the kernel kills the Pod instead of Valkey
+# evicting.
+maxmemory: 256mb
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 384Mi
+
+# The cache has no credential (clients use a plain address), so the client port
+# is protected by the NetworkPolicy only. Empty clientFrom means no client can
+# connect. Entries are NetworkPolicy "from" peers. Both iam-authz and
+# iam-admin (IAM_ADMIN_VALKEY_ADDR) connect, so list both, e.g.
+#   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+#     podSelector: {matchLabels: {app: iam-authz}}
+#   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+#     podSelector: {matchLabels: {app: iam-admin}}
+# Services sharing this instance, one ACL user each (ADR-0158). Empty leaves the
+# instance without authentication, which is only safe with a single client.
+# Name each user after its service and give it "<name>:*" (pkg/valkeykey).
+# keys are the patterns the user may touch and commands its ACL rules; do not give
+# SCAN or KEYS to a user that must not see other services' key names, which can
+# carry secrets. Each password comes from the key "password" of an existing Secret.
+auth:
+  users: []
+  # - name: iam
+  #   passwordSecretName: valkey-user-iam
+  #   keys: ["iam:*"]
+  #   commands: "+@all -@admin -@dangerous"
+
+networkPolicy:
+  enabled: true
+  clientFrom: []

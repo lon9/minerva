@@ -1,0 +1,22 @@
+{
+  "name": "git_hub_app_list_git_hub_repositories",
+  "description": "Lists the repositories the linked installation can reach, to choose one for a GITHUB_APP Git credential. Fails with FAILED_PRECONDITION when the installation is suspended or was uninstalled.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "github_installation_id": {
+        "type": "string",
+        "description": "A linked installation."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

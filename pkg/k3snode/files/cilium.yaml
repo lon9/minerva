@@ -1,0 +1,19 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  repo: https://helm.cilium.io
+  chart: cilium
+  version: "@@CILIUM_VERSION@@"
+  targetNamespace: kube-system
+  bootstrap: true
+  valuesContent: |-
+    kubeProxyReplacement: true
+    socketLB:
+      hostNamespaceOnly: true
+    operator:
+      replicas: 1
+    ipam:
+      mode: kubernetes

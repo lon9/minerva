@@ -1,0 +1,63 @@
+{
+  "name": "audit_update_retention_policy",
+  "description": "resource.etag is required: the etag from the latest read of the retention policy. An update without it is refused (INVALID_ARGUMENT); if the retention policy changed since that read it fails with ABORTED, so read it again and retry. Updates the audit log retention policy for project_id. Changing retention_class only affects newly written events, not existing data. Switching archive_enabled from true to false requires confirm_archive_disable to be set to project_id, because any not-yet-exported events will then expire and be deleted once their retention window passes.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "confirm_archive_disable": {
+        "type": "string",
+        "description": "Required only when flipping archive_enabled from true to false: must equal project_id, confirming acceptance that not-yet-exported events will be deleted on expiry instead of archived."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose retention policy to update."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "archive_bucket": {
+            "type": "string"
+          },
+          "archive_enabled": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "retention_class": {
+            "type": "string",
+            "enum": [
+              "RETENTION_CLASS_UNSPECIFIED",
+              "RETENTION_CLASS_30D",
+              "RETENTION_CLASS_90D",
+              "RETENTION_CLASS_365D"
+            ]
+          },
+          "update_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. retention_class applies to newly ingested events only and does not affect events already stored under the previous class. archive_enabled says whether to keep exporting expiring events to long-term archive storage before they are deleted. archive_bucket is the name of an existing Storage Bucket in the same Project that receives the archive: required when archive_enabled is true, and cannot be changed while archive is enabled (disable archive first). resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change: \"retention_class\", \"archive_enabled\" and/or \"archive_bucket\". A field that is not named keeps its current value."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

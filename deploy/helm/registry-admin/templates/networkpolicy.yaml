@@ -1,0 +1,49 @@
+{{- $traefikNamespace := required "networkPolicy.traefikNamespace is required: without it the service is reachable from every Pod in the cluster, and the service trusts the X-Minerva-Principal-* headers it receives" .Values.networkPolicy.traefikNamespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: registry-admin
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: registry-admin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $traefikNamespace | quote }}
+      ports:
+        - port: token
+        - port: api
+        - port: operator
+    {{- range .Values.networkPolicy.tokenClientNamespaces }}
+    # In-cluster callers of the token endpoint (build-controller issues push tokens
+    # straight to the Service, not through Traefik). Token listener only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+      ports:
+        - port: token
+    {{- end }}
+    {{- with .Values.networkPolicy.tokenClientCIDRs }}
+    # Kubelets of other clusters follow the zot realm to the token endpoint (ADR-0097); their
+    # source address is a node address, not a Pod. Token listener only.
+    - from:
+        {{- range . }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        - port: token
+    {{- end }}
+    {{- if .Values.networkPolicy.prometheusNamespace }}
+    # /metrics is on the operator listener only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.prometheusNamespace | quote }}
+      ports:
+        - port: operator
+    {{- end }}

@@ -1,0 +1,95 @@
+# Nothing image-related has a default so a release can never silently run an
+# unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Single replica by default: zot's GC assumes a single writer, and the BoltDB
+# cache is a per-Pod emptyDir. State rebuilds from S3, so there is no PVC.
+# More than one replica switches to a StatefulSet in zot's scale-out mode
+# (cluster.members + shared hashKey, dedupe off, no shared cache, so no Valkey).
+# It is not HA: a stopped member's repositories are unavailable until it
+# returns. Enable it only when a single zot is measured to be the limit
+# (docs/architecture/scalability-design.md 4.5).
+replicas: 1
+cluster:
+  # Exactly 16 bytes (SipHash key), identical on every member; not a secret.
+  # Required when replicas > 1.
+  hashKey: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# zot's default read timeout (about 60s) drops concurrent pushes of large
+# layers: 8 concurrent 64MiB uploads all failed by default and all succeeded
+# with 600s (docs/todo/scalability-implementation-todo.md section 5). Size it as the largest
+# layer divided by the expected push bandwidth.
+# The default write timeout (about 60s) is the same trap on the response side:
+# an upload running past it is stored (201 in zot's log) but the client never
+# receives the response and sees a dropped connection. Keep it equal to
+# readTimeout.
+http:
+  readTimeout: 600s
+  writeTimeout: 600s
+
+# Must equal registry-admin's token.service / token.realm: `service` is the
+# value zot checks in the bearer token, `realm` the public /token URL docker is
+# sent to.
+token:
+  service: ""
+  realm: ""
+
+# Existing Secret holding the certificate that matches registry-admin's token
+# signing key. It is mounted read-only; `key` is the file name inside the mount.
+tokenCertSecretRef:
+  name: zot-token-cert
+  key: tls.crt
+
+# Blobs live in the Storage Service's system bucket (ADR-0092). zot holds no S3
+# key: the S3 driver falls back to the AWS default chain, which reads the
+# sidecar below.
+s3:
+  # Empty falls back to global.storage.internalS3Endpoint; a value set here wins over it.
+  regionEndpoint: ""
+  region: us-east-1
+  bucket: sys-registry-blobs
+  secure: false
+
+# Native sidecar (initContainers + restartPolicy Always, Kubernetes 1.29+) that
+# serves short-lived STS credentials for the bucket on loopback. It dials
+# StoragePlatformAdminService as registry-admin's trusted system service
+# (service_name `registry`), so the Secret below is a copy of registry-admin's
+# Hydra client in this namespace (keys client-id / client-secret).
+credentialsSidecar:
+  image:
+    repository: ""
+    tag: ""
+  storagePlatformAdminAddr: ""
+  hydra:
+    tokenURL: ""
+    clientSecretRef:
+      name: registry-hydra-client
+      clientIDKey: client-id
+      clientSecretKey: client-secret
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+
+# Opt-in. Namespaces admitted to zot's listener (Traefik, plus registry-admin's
+# namespace for its Registry v2 calls). Empty renders no policy.
+networkPolicy:
+  allowedNamespaces: []
+  # Also admit the tenants' Build Pods (paas.dev/build-id) in Environment
+  # namespaces (paas.dev/project-id), which push the images they build. Only
+  # takes effect with allowedNamespaces.
+  admitTenantBuildPods: false
+  # Address ranges that pull from outside the cluster (the nodes of other workload clusters,
+  # ADR-0097). Only takes effect with allowedNamespaces.
+  pullClientCIDRs: []

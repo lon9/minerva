@@ -1,0 +1,23 @@
+{
+  "name": "application_get_auto_activate",
+  "description": "Returns whether automatic activation is on for an Environment (see SetAutoActivate). Off is the default, also for an Environment that has nothing deployed yet. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to read."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,2 @@
+# One replica on a single-node kind (the chart's default of 2 is ADR-0039's production floor).
+replicaCount: 1

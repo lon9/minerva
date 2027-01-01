@@ -1,0 +1,295 @@
+syntax = "proto3";
+
+package paas.pubsub.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/pubsub/v1;pubsubv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/api/v1/options.proto";
+import "paas/common/v1/limits.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// pubsub-service-design.md chapter 6, ADR-0106. Postgres is the source of truth for Topics and
+// Subscriptions, and a convergence loop reflects them into NATS (Streams and durable Consumers) of
+// the Tenant cluster. The data plane (publish/consume) connects directly to NATS, authenticating
+// with a short-lived user JWT issued by IssueCredentials.
+// Authorization runs CheckPermission on the request's project_id first in every RPC.
+
+service PubSubService {
+  rpc CreateTopic(CreateTopicRequest) returns (Topic) {
+    option (paas.mcp.v1.tool) = { description: "Creates a Topic (a JetStream stream) in the Project. The Topic starts in PENDING and becomes ACTIVE once provisioned. Fails with INVALID_ARGUMENT for a malformed name and RESOURCE_EXHAUSTED when the Project's Topic quota is used up." };
+  }
+  rpc GetTopic(GetTopicRequest) returns (Topic) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Topic identified by topic_id, including its state and retention settings." };
+  }
+  rpc ListTopics(ListTopicsRequest) returns (ListTopicsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Project's Topics, paginated via page_size/page_token. Set name to return only the Topic with that name." };
+  }
+  rpc UpdateTopic(UpdateTopicRequest) returns (Topic) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: retentionSeconds, maxBytes or maxMsgBytes (paths are lowerCamelCase). A value of 0 selects the platform default. name cannot be changed (FAILED_PRECONDITION). Retained messages are kept and the new limits apply once the Stream is reconciled, but lowering retentionSeconds or maxBytes discards the messages beyond the new limit. resource.etag is required: the etag from the latest read of the Topic. An update without it is refused (INVALID_ARGUMENT); if the Topic changed since that read it fails with ABORTED, so read it again and retry." };
+  }
+  rpc DeleteTopic(DeleteTopicRequest) returns (DeleteTopicResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "topic_id", description: "Deletes the Topic, all its Subscriptions and every retained message; there is no recovery. The caller must re-confirm the topic_id." };
+  }
+  rpc CreateSubscription(CreateSubscriptionRequest) returns (Subscription) {
+    option (paas.mcp.v1.tool) = { description: "Creates a durable pull Subscription on a Topic. Messages are redelivered until acknowledged, up to max_deliver attempts." };
+  }
+  rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Subscription identified by subscription_id." };
+  }
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Project's Subscriptions, optionally only those of one Topic, paginated via page_size/page_token. Set name (with topic_id) to return only the Subscription with that name." };
+  }
+  rpc UpdateSubscription(UpdateSubscriptionRequest) returns (Subscription) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: ackWaitSeconds or maxDeliver (paths are lowerCamelCase). A value of 0 selects the platform default. name, topicId and startFrom cannot be changed (FAILED_PRECONDITION). Delivery progress and unacknowledged messages are kept. resource.etag is required: the etag from the latest read of the Subscription. An update without it is refused (INVALID_ARGUMENT); if the Subscription changed since that read it fails with ABORTED, so read it again and retry." };
+  }
+  rpc DeleteSubscription(DeleteSubscriptionRequest) returns (DeleteSubscriptionResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "subscription_id", description: "Deletes the Subscription and its delivery progress. The Topic and its messages are kept. The caller must re-confirm the subscription_id." };
+  }
+  rpc IssueCredentials(IssueCredentialsRequest) returns (IssueCredentialsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Issues a short-lived NATS user JWT bound to the caller's NKey public key (the private key never leaves the caller). A PUBLISHER credential can only publish to one Topic; a SUBSCRIBER credential can only consume one Subscription." };
+  }
+  rpc RevokeCredentials(RevokeCredentialsRequest) returns (RevokeCredentialsResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "user_public_key", description: "Revokes every credential issued for user_public_key in the Project. Connections using it are dropped once the Account update propagates. The caller must re-confirm the user_public_key." };
+  }
+  rpc GetUsage(GetUsageRequest) returns (GetUsageResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's current usage: retained bytes and messages, and open connections." };
+  }
+  rpc GetLimits(GetLimitsRequest) returns (GetLimitsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's Topic and Subscription count limits and how many of each it has." };
+  }
+  // For the data plane, direct NATS connection (ADR-0046) is the proper way. The following two are
+  // alternatives through the management API for checking connectivity from the Console or CLI: send
+  // one message to a Topic, or peek at the retained messages, without issuing credentials.
+  rpc PublishMessage(PublishMessageRequest) returns (PublishMessageResponse) {
+    option (paas.mcp.v1.tool) = { description: "Publishes one test message to an ACTIVE Topic without issuing a credential, and returns its sequence. Intended for checking a Topic; production publishers connect to NATS with a PUBLISHER credential." };
+  }
+  rpc PeekMessages(PeekMessagesRequest) returns (PeekMessagesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Reads retained messages of a Topic without consuming them: delivery state of every Subscription is untouched. With subscription_id (and no start_sequence) it shows the messages the Subscription has not acknowledged yet." };
+  }
+}
+
+enum CredentialRole {
+  CREDENTIAL_ROLE_UNSPECIFIED = 0;
+  // Can only publish to one Topic.
+  CREDENTIAL_ROLE_PUBLISHER = 1;
+  // Can only consume (fetch and ack) from one Subscription.
+  CREDENTIAL_ROLE_SUBSCRIBER = 2;
+}
+
+enum StartFrom {
+  START_FROM_UNSPECIFIED = 0;
+  // Delivers from the first message retained in the Topic (deliver_policy: all).
+  START_FROM_ALL = 1;
+  // Delivers only messages published after the Subscription was created (deliver_policy: new).
+  START_FROM_NEW = 2;
+}
+
+message Topic {
+  string topic_id = 1;
+  string project_id = 2;
+  // Lowercase alphanumerics and hyphens. Validated strictly because it is embedded in the subject.
+  string name = 3 [(paas.api.v1.immutable) = true];
+  int64 retention_seconds = 4;
+  int64 max_bytes = 5;
+  int64 max_msg_bytes = 6;
+  // PENDING reports IN_PROGRESS (reason Pending, or Retrying once the convergence loop has failed), ACTIVE AVAILABLE, DELETING and DELETED the same (ADR-0136).
+  paas.common.v1.ResourceStatus status = 7;
+  google.protobuf.Timestamp create_time = 8;
+  // Opaque string. Required in resource.etag of UpdateTopic, which fails with ABORTED if the resource changed since it was read.
+  string etag = 9;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 10 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this resource. `apply --prune` deletes only resources that carry its own manager value." }];
+  // task_id is the Task that deletes this when it closes (ADR-0157).
+  string task_id = 11;
+}
+
+message Subscription {
+  string subscription_id = 1;
+  string project_id = 2;
+  string topic_id = 3 [(paas.api.v1.immutable) = true];
+  string name = 4 [(paas.api.v1.immutable) = true];
+  int64 ack_wait_seconds = 5;
+  int32 max_deliver = 6;
+  StartFrom start_from = 7 [(paas.api.v1.immutable) = true];
+  // Same mapping as Topic.status (ADR-0136).
+  paas.common.v1.ResourceStatus status = 8;
+  google.protobuf.Timestamp create_time = 9;
+  // Opaque string. Required in resource.etag of UpdateSubscription, which fails with ABORTED if the resource changed since it was read.
+  string etag = 10;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 11 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this resource. `apply --prune` deletes only resources that carry its own manager value." }];
+  // task_id is the Task that deletes this when it closes (ADR-0157).
+  string task_id = 12;
+}
+
+message CreateTopicRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Topic name: 1-63 lowercase letters, digits or hyphens, starting with a letter. Unique within the Project." }];
+  int64 retention_seconds = 3 [(paas.mcp.v1.field) = { description: "How long messages are kept. 0 uses the platform default; values above the platform maximum are rejected." }];
+  int64 max_bytes = 4 [(paas.mcp.v1.field) = { description: "Total bytes the Topic may retain; the oldest messages are discarded beyond it. 0 uses the platform default." }];
+  int64 max_msg_bytes = 5 [(paas.mcp.v1.field) = { description: "Largest accepted message in bytes. 0 uses the platform default." }];
+  map<string, string> labels = 6 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Topic.labels)." }];
+  string task_id = 7 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that will own the Topic. It is deleted, with the messages it holds, when the Task expires or is closed. Needs the permission to delete it. Ownership cannot be changed later." }];
+}
+
+message GetTopicRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Topic." }];
+}
+
+message ListTopicsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose Topics to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Topics to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 4 [(paas.mcp.v1.field) = { description: "Optional: only the Topic with exactly this name (names are unique within the Project)." }];
+}
+
+message UpdateTopicRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Topic to update." }];
+  Topic resource = 3 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 4 [(paas.mcp.v1.field) = { description: "Paths of the fields to change, e.g. \"retentionSeconds,maxBytes,labels\" (lowerCamelCase). labels replaces the whole label set. Fields not listed are kept." }];
+}
+
+message ListTopicsResponse {
+  repeated Topic topics = 1;
+  string next_page_token = 2;
+}
+
+message DeleteTopicRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Topic to delete." }];
+}
+
+message DeleteTopicResponse {
+  Topic topic = 1;
+}
+
+message CreateSubscriptionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Id of the ACTIVE Topic to subscribe to." }];
+  string name = 3 [(paas.mcp.v1.field) = { description: "Subscription name: 1-63 lowercase letters, digits or hyphens, starting with a letter. Unique within the Topic." }];
+  int64 ack_wait_seconds = 4 [(paas.mcp.v1.field) = { description: "Seconds before an unacknowledged message is redelivered. 0 uses the platform default." }];
+  int32 max_deliver = 5 [(paas.mcp.v1.field) = { description: "Maximum delivery attempts per message. 0 uses the platform default." }];
+  StartFrom start_from = 6 [(paas.mcp.v1.field) = { description: "Where delivery starts. Unspecified means START_FROM_ALL." }];
+  map<string, string> labels = 7 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Subscription.labels)." }];
+  string task_id = 8 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that will own the Subscription. It is deleted, with the messages it holds, when the Task expires or is closed. Needs the permission to delete it. Ownership cannot be changed later." }];
+}
+
+message GetSubscriptionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Subscription.", required: true }];
+  string subscription_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Subscription." }];
+}
+
+message ListSubscriptionsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose Subscriptions to list.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Optional: only Subscriptions of this Topic." }];
+  int32 page_size = 3 [(paas.mcp.v1.field) = { description: "Maximum number of Subscriptions to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 4 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 5 [(paas.mcp.v1.field) = { description: "Optional: only the Subscription with exactly this name (names are unique within a Topic, so combine with topic_id)." }];
+}
+
+message UpdateSubscriptionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Subscription.", required: true }];
+  string subscription_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Subscription to update." }];
+  Subscription resource = 3 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 4 [(paas.mcp.v1.field) = { description: "Paths of the fields to change, e.g. \"ackWaitSeconds,maxDeliver,labels\" (lowerCamelCase). labels replaces the whole label set. Fields not listed are kept." }];
+}
+
+message ListSubscriptionsResponse {
+  repeated Subscription subscriptions = 1;
+  string next_page_token = 2;
+}
+
+message DeleteSubscriptionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Subscription.", required: true }];
+  string subscription_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Subscription to delete." }];
+}
+
+message DeleteSubscriptionResponse {
+  Subscription subscription = 1;
+}
+
+message IssueCredentialsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the target.", required: true }];
+  CredentialRole role = 2 [(paas.mcp.v1.field) = { description: "PUBLISHER needs a topic_id target; SUBSCRIBER needs a subscription_id target." }];
+  oneof target {
+    string topic_id = 3 [(paas.mcp.v1.field) = { description: "ACTIVE Topic the PUBLISHER credential is limited to." }];
+    string subscription_id = 4 [(paas.mcp.v1.field) = { description: "ACTIVE Subscription the SUBSCRIBER credential is limited to." }];
+  }
+  string user_public_key = 5 [(paas.mcp.v1.field) = { description: "NKey user public key (starts with U). The matching private key stays with the caller." }];
+  int64 ttl_seconds = 6 [(paas.mcp.v1.field) = { description: "Credential lifetime in seconds. 0 uses the default (1 hour); the maximum is 24 hours." }];
+}
+
+message IssueCredentialsResponse {
+  // Signed NATS user JWT. Use it by signing the nonce with the private key of user_public_key at connect time.
+  string user_jwt = 1;
+  // NATS endpoint (public route; TLS-first).
+  string server_url = 2;
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+message RevokeCredentialsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+  string user_public_key = 2 [(paas.mcp.v1.field) = { description: "NKey user public key whose credentials to revoke." }];
+}
+
+message RevokeCredentialsResponse {}
+
+message GetUsageRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+}
+
+message GetUsageResponse {
+  int64 retained_bytes = 1;
+  int64 retained_messages = 2;
+  int32 connections = 3;
+  google.protobuf.Timestamp sample_time = 4;
+}
+
+message GetLimitsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+}
+
+message GetLimitsResponse {
+  // "topics" and "subscriptions".
+  repeated paas.common.v1.ResourceLimit limits = 1;
+}
+
+message PublishMessageRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Id of the ACTIVE Topic to publish to." }];
+  bytes data = 3 [(paas.mcp.v1.field) = { description: "Message payload; non-empty and at most the Topic's max_msg_bytes." }];
+  // Names starting with "Nats-" are reserved. Up to 16.
+  map<string, string> headers = 4 [(paas.mcp.v1.field) = { description: "Message headers (at most 16). Names starting with Nats- are reserved." }];
+  string request_id = 5 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id on the same Topic within 2 minutes stores no second message and returns the sequence of the first one; after that the message is published again. The data and headers of a retry are ignored. Use a fresh value (for example a UUID) per intended message." }];
+}
+
+message PublishMessageResponse {
+  // Sequence number on the Topic's stream.
+  uint64 sequence = 1;
+}
+
+message PeekMessagesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Topic.", required: true }];
+  string topic_id = 2 [(paas.mcp.v1.field) = { description: "Id of the ACTIVE Topic to read." }];
+  string subscription_id = 3 [(paas.mcp.v1.field) = { description: "Optional Subscription of the Topic. Without start_sequence the peek begins after its acknowledged position." }];
+  uint64 start_sequence = 4 [(paas.mcp.v1.field) = { description: "First sequence to read; 0 means the oldest retained message (or the Subscription's pending position)." }];
+  int32 limit = 5 [(paas.mcp.v1.field) = { description: "Maximum messages to return. 0 uses the default (20); the maximum is 100." }];
+}
+
+message PeekMessagesResponse {
+  repeated TopicMessage messages = 1;
+  // When subscription_id is given, the stream sequence up to which that Subscription has completed acks (0 if unspecified or nothing acked).
+  uint64 ack_floor_sequence = 2;
+}
+
+message TopicMessage {
+  uint64 sequence = 1;
+  bytes data = 2;
+  map<string, string> headers = 3;
+  google.protobuf.Timestamp publish_time = 4;
+}

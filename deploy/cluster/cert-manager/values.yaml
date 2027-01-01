@@ -1,0 +1,13 @@
+# Helm values for the jetstack/cert-manager chart.
+crds:
+  enabled: true
+extraArgs:
+  # Environment Namespaces admit only gVisor Pods (ADR-0081
+  # require-gvisor-runtimeclass), and an Issuer's podTemplate cannot set
+  # runtimeClassName, so the controller adds it to every HTTP-01 solver Pod
+  # (ADR-0105, spike S1).
+  - --acme-http01-solver-runtime-class-name=gvisor
+# The TLS Secret of a Certificate becomes an owned child of it, so deleting a
+# custom domain's Certificate (via its CustomDomain) removes the key pair without
+# routing-controller holding any Secret permission (ADR-0105).
+enableCertificateOwnerRef: true

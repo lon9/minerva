@@ -1,0 +1,47 @@
+{{- /*
+Horizontal scaling objects shared by every stateless Go service chart
+(docs/architecture/scalability-design.md 4.1). Kept byte-identical across charts apart from
+the name; chart_scaling_test.go in deploy/helm enforces that.
+*/ -}}
+{{- $as := .Values.autoscaling -}}
+{{- if $as.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: pubsub-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: pubsub-admin
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: pubsub-admin
+  minReplicas: {{ $as.minReplicas }}
+  maxReplicas: {{ $as.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $as.targetCPUUtilizationPercentage }}
+    {{- with $as.extraMetrics }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if and .Values.podDisruptionBudget.enabled (or $as.enabled (gt (int .Values.replicas) 1)) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pubsub-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: pubsub-admin
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: pubsub-admin
+{{- end }}

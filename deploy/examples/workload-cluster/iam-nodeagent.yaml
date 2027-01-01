@@ -1,0 +1,4 @@
+backendAddr: iam-authz.minerva.example:8002
+backendTLS:
+  secretName: iam-nodeagent-backend-tls
+  serverName: iam-authz.minerva.example

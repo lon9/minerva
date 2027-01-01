@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package paas.notification.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/notification/v1;notificationv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+import "paas/notification/v1/notification_common.proto";
+import "paas/notification/v1/notification_destination.proto";
+
+// notification-service-design.md chapters 2 and 7. Defines NotificationService for tenants / CLI and
+// the Notification message shared by ingest and query.
+//
+// The recipient is always the calling principal taken from Traefik's ForwardAuth headers and is not
+// included in request fields (the same policy as GetCurrentUser, "no querying on behalf of another
+// principal", web-console-design.md chapter 9).
+//
+// Ingest (internal only) is provided by NotificationIngestService (notification_ingest.proto).
+// Queries for Operators and trusted system services are NotificationPlatformAdminService
+// (notification_platform.proto, reusing the same message types).
+service NotificationService {
+  rpc ListNotifications(ListNotificationsRequest) returns (ListNotificationsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the notifications addressed to the calling user, newest first, with their id, event type, source service, scope, severity, payload and read state. Use unread_only to list only the unread ones and min_severity to drop lower severities. Returns one page; pass next_page_token back to get the next. Read-only: it never marks anything as read." };
+  };
+  // Streams the notifications stored after the call. The server ends the
+  // stream without an error when the caller's token expires: open it again and
+  // use ListNotifications for what arrived in between.
+  rpc WatchNotifications(WatchNotificationsRequest) returns (stream Notification);
+  rpc MarkAsRead(MarkAsReadRequest) returns (MarkAsReadResponse) {
+    option (paas.mcp.v1.tool) = { description: "Marks one of the calling user's notifications as read, by notification_id. Only your own notifications can be marked; another user's notification is reported as not found. Marking an already read notification again succeeds without change. Use ListNotifications to find ids." };
+  };
+  rpc MarkAllAsRead(MarkAllAsReadRequest) returns (MarkAllAsReadResponse) {
+    option (paas.mcp.v1.tool) = { description: "Marks every unread notification addressed to the calling user as read, and returns how many changed. It affects only your own notifications and takes no parameters. There is no unread-again operation, so use MarkAsRead when you only mean to clear specific items." };
+  };
+  rpc GetUnreadCount(GetUnreadCountRequest) returns (GetUnreadCountResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns how many unread notifications are addressed to the calling user. It takes no parameters and only counts your own notifications. Read-only; use it to check for new items without listing them." };
+  };
+
+  rpc CreateDestination(CreateDestinationRequest) returns (CreateDestinationResponse);
+  rpc ListDestinations(ListDestinationsRequest) returns (ListDestinationsResponse);
+  rpc GetDestination(GetDestinationRequest) returns (GetDestinationResponse);
+  // resource.etag is required: INVALID_ARGUMENT if missing, ABORTED if stale.
+  rpc UpdateDestination(UpdateDestinationRequest) returns (UpdateDestinationResponse);
+  rpc DeleteDestination(DeleteDestinationRequest) returns (DeleteDestinationResponse);
+  rpc TestDestination(TestDestinationRequest) returns (TestDestinationResponse);
+}
+
+// One row of notification_events in design doc chapter 5 plus the read state for the caller.
+message Notification {
+  // ULID. Key for deduplication and idempotency.
+  string notification_id = 1;
+  // Free-form string for display. The worker does not validate the value (design doc section 3.3).
+  string event_type = 2;
+  string source_service = 3;
+  Scope scope = 4;
+  // Set only for scope=PROJECT.
+  string project_id = 5;
+  // Set only for scope=PRINCIPAL.
+  string principal_id = 6;
+  google.protobuf.Timestamp occur_time = 7;
+  // Data specific to the event. A JSON string (used for display in the Web Console).
+  string payload = 8;
+  // null (the default) if unread by the calling principal. Corresponds to notification_reads.read_at
+  // in design doc chapter 5.
+  google.protobuf.Timestamp read_time = 9;
+  Severity severity = 10;
+}
+
+message ListNotificationsRequest {
+  // If true, returns only unread ones.
+  bool unread_only = 1 [(paas.mcp.v1.field) = { description: "If true, return only unread notifications. Defaults to false (read and unread)." }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of notifications to return in this page; the server may apply its own smaller cap." }];
+  // Opaque encoding of the (occur_time, id) keyset cursor.
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  // No filter if SEVERITY_UNSPECIFIED (the default). If specified, returns only notifications with
+  // severity >= this value (in the order SEVERITY_INFO < SEVERITY_WARNING < SEVERITY_ERROR).
+  Severity min_severity = 4 [(paas.mcp.v1.field) = { description: "Lowest severity to return: SEVERITY_INFO, SEVERITY_WARNING or SEVERITY_ERROR. Unspecified applies no filter." }];
+}
+
+message ListNotificationsResponse {
+  repeated Notification notifications = 1;
+  string next_page_token = 2;
+}
+
+message WatchNotificationsRequest {}
+
+message MarkAsReadRequest {
+  string notification_id = 1 [(paas.mcp.v1.field) = { description: "Id of one of the caller's notifications to mark as read (from ListNotifications)." }];
+}
+
+message MarkAsReadResponse {}
+
+message MarkAllAsReadRequest {}
+
+message MarkAllAsReadResponse {
+  // Number marked as read (for updating the Web Console badge).
+  int64 marked_count = 1;
+}
+
+message GetUnreadCountRequest {}
+
+message GetUnreadCountResponse {
+  int64 unread_count = 1;
+}

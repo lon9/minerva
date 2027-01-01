@@ -1,0 +1,123 @@
+# promtool test rules deploy/helm/prometheus/rules/routing-alerts.test.yml
+rule_files:
+  - routing-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: domains that never leave PROVISIONING fire after an hour
+    interval: 1m
+    input_series:
+      - series: 'minerva_routing_domains{state="PROVISIONING"}'
+        values: '2x120'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: RoutingDomainsStuckProvisioning
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: RoutingDomainsStuckProvisioning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              state: PROVISIONING
+            exp_annotations:
+              summary: "Custom domains are stuck in PROVISIONING"
+              description: "2 custom domains have been PROVISIONING without the count reaching zero for an hour. Check cert-manager Challenges and the routing-controller."
+  - name: domains passing through PROVISIONING do not fire
+    interval: 1m
+    input_series:
+      - series: 'minerva_routing_domains{state="PROVISIONING"}'
+        values: '1x10 0x5 1x10 0x5 1x10 0x5 1x10 0x5 1x10 0x5 1x10 0x5 1x10 0x5'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: RoutingDomainsStuckProvisioning
+        exp_alerts: []
+  - name: FAILED domains fire after half an hour
+    interval: 1m
+    input_series:
+      - series: 'minerva_routing_domains{state="FAILED"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RoutingDomainsFailed
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RoutingDomainsFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              state: FAILED
+            exp_annotations:
+              summary: "Custom domains are in FAILED"
+              description: "1 custom domains are FAILED (certificate issuance or routing gave up). Look at the CustomDomain status conditions."
+  - name: a resolver outage fires when most verifications error
+    interval: 1m
+    input_series:
+      - series: 'minerva_routing_verifications_total{result="dns_error"}'
+        values: '0+9x60'
+      - series: 'minerva_routing_verifications_total{result="pending"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RoutingDNSResolutionFailing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RoutingDNSResolutionFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Routing Service cannot resolve DNS"
+              description: "90% of custom domain verifications fail with a resolver error (ROUTING_DNS_RESOLVERS)."
+  - name: a few DNS errors among healthy checks do not fire
+    interval: 1m
+    input_series:
+      - series: 'minerva_routing_verifications_total{result="dns_error"}'
+        values: '0+1x60'
+      - series: 'minerva_routing_verifications_total{result="active"}'
+        values: '0+9x60'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: RoutingDNSResolutionFailing
+        exp_alerts: []
+  - name: only cd-* certificates under 14 days fire
+    interval: 1m
+    input_series:
+      # expiry at t = 13 days (in seconds): about 13 days left at eval time
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="env-a",name="cd-123"}'
+        values: '1123200x120'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="env-a",name="cd-456"}'
+        values: '2592000x120'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="traefik",name="apps-wildcard"}'
+        values: '1123200x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoutingCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: env-a
+              name: cd-123
+            exp_annotations:
+              summary: "Custom domain certificate env-a/cd-123 expires in under 14 days"
+              description: "Renewal is not succeeding. Look at the Certificate's CertificateRequest and Order."
+  - name: sustained ACME client errors fire
+    interval: 1m
+    input_series:
+      - series: 'certmanager_http_acme_client_request_count{status="429"}'
+        values: '0+1x60'
+      - series: 'certmanager_http_acme_client_request_count{status="200"}'
+        values: '0+5x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RoutingACMEErrors
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: RoutingACMEErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              status: "429"
+            exp_annotations:
+              summary: "ACME server is returning 429"
+              description: "cert-manager has been getting 429 responses from the ACME server for 30 minutes. Check the Let's Encrypt rate limits (300 new orders per 3 hours per account)."

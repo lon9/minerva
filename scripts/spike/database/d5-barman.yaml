@@ -1,0 +1,28 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: d5-store, namespace: spike-db}
+spec:
+  retentionPolicy: "7d"
+  configuration:
+    destinationPath: s3://sys-database-spike/d5/
+    endpointURL: http://seaweedfs-s3.paas-storage.svc:8333
+    s3Credentials:
+      accessKeyId: {name: d5-s3, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: d5-s3, key: ACCESS_SECRET_KEY}
+    wal: {compression: gzip}
+    data: {compression: gzip}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: d5-src, namespace: spike-db}
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage: {size: 1Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 256Mi}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: d5-store}

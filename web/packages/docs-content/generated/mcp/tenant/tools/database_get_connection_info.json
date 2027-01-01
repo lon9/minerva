@@ -1,0 +1,20 @@
+{
+  "name": "database_get_connection_info",
+  "description": "Returns how to reach the Database (host, port, database name, user, CA certificate and a connection URI) without the password. The endpoint is reachable only from inside the Environment. Use ReadDatabaseCredentials for the password.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "database_id": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: zot
+description: >-
+  zot, the OCI registry behind the Container Registry service, with the
+  registry-s3-credentials native sidecar that supplies its S3 credentials
+  (ADR-0073, ADR-0093). Release into the `registry` namespace, which Traefik's
+  registry routes target.
+type: application
+version: 0.1.0
+appVersion: "2.1.21"

@@ -1,0 +1,70 @@
+{
+  "name": "iam_platform_admin_update_identity_provider",
+  "description": "Updates a source=api login identity provider; the type cannot change. Only the fields named in update_mask change. resource.etag is required: read the provider with ListIdentityProviders and send its etag; if it changed since, the call fails with ABORTED. An empty client_secret keeps the stored one; a new client_secret passes through this conversation and lands in its transcript, so rotate it with `minerva-operator identity-providers update --client-secret-file` when that matters. A wrong issuer, client_id or secret stops users who sign in only through this provider from logging in. Refused with FAILED_PRECONDITION for a provider seeded from server configuration (source=config). The secret is never returned. Also callable by a trusted system service. The caller must re-confirm the id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "identity_provider_id": {
+        "type": "string"
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": "string"
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "identity_provider_id": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "update_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Comma-separated lowerCamelCase field paths, e.g. \"scaling.minReplicas,displayName\"."
+      }
+    },
+    "required": [
+      "identity_provider_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

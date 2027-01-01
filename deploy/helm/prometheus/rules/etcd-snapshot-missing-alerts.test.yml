@@ -1,0 +1,42 @@
+rule_files:
+  - etcd-snapshot-missing-alerts.yml
+  - backup-replicator-missing-alerts.yml
+evaluation_interval: 1m
+tests:
+  # Neither CronJob exists.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: EtcdSnapshotMissing
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: EtcdSnapshotMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, cronjob: etcd-snapshot}
+            exp_annotations:
+              summary: "etcd is not being snapshotted"
+              description: "The etcd-snapshot CronJob is not installed, or has never succeeded (ADR-0137). Install deploy/helm/etcd-snapshot and check its jobs. If this cluster is meant to have none, set the Prometheus chart's backupJobAlerts accordingly."
+  # Installed and succeeding: quiet. Installed but never successful: fires once old enough.
+  - interval: 1m
+    input_series:
+      - series: 'kube_cronjob_created{namespace="kube-system",cronjob="etcd-snapshot"}'
+        values: '0x400'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="kube-system",cronjob="etcd-snapshot"}'
+        values: '0+60x400'
+      - series: 'kube_cronjob_created{namespace="paas-storage",cronjob="backup-replicator"}'
+        values: '0x1800'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: EtcdSnapshotMissing
+        exp_alerts: []
+      - eval_time: 5h
+        alertname: BackupReplicationMissing
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: BackupReplicationMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: paas-storage, cronjob: backup-replicator}
+            exp_annotations:
+              summary: "Backups are not being replicated off-cluster"
+              description: "The backup-replicator CronJob is not installed, or has never succeeded (ADR-0137). Install deploy/helm/backup-replicator and check its jobs. If this cluster is meant to have none, set the Prometheus chart's backupJobAlerts accordingly."

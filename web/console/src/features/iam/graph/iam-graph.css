@@ -1,0 +1,125 @@
+/* @xyflow/react's Controls panel (bottom-left zoom/fit/lock buttons) ships
+   hardcoded light-mode colors by default. Overriding its CSS custom
+   properties with this app's design tokens keeps it legible in dark mode
+   without forking the library's styles. The bottom-right "React Flow"
+   attribution link ships a fixed #999 link color and a semi-transparent
+   white/gray panel background, so it also needs an explicit override rather
+   than relying on the library's own prefers-color-scheme handling. */
+.iam-graph-canvas {
+  --xy-controls-button-background-color: var(--color-background);
+  --xy-controls-button-background-color-hover: var(--color-muted);
+  --xy-controls-button-color: var(--color-foreground);
+  --xy-controls-button-color-hover: var(--color-foreground);
+  --xy-controls-button-border-color: var(--color-border);
+  --xy-background-color: var(--color-background);
+  --xy-minimap-background-color: var(--color-background);
+  --xy-edge-label-background-color: var(--color-background);
+  --xy-edge-label-color: var(--color-foreground);
+  --xy-attribution-background-color: var(--color-background);
+
+  /* Per-kind accent colors for iam-entity-node, so a node's kind is legible
+     from its color alone (in both themes) and not just its text label. */
+  --iam-kind-user: 217 91% 52%;
+  --iam-kind-service-account: 262 83% 58%;
+  --iam-kind-group: 142 71% 30%;
+}
+
+/* Dark mode is class-based (`.dark` on <html>, see ThemeProvider), not the OS
+   media query: a user can pick dark while the OS is light. The light values
+   above are at least 4.5:1 on the light background, these on the dark one. */
+.dark .iam-graph-canvas {
+  --iam-kind-user: 217 91% 72%;
+  --iam-kind-service-account: 262 83% 75%;
+  --iam-kind-group: 142 60% 58%;
+}
+
+.iam-graph-canvas .react-flow__attribution a {
+  color: var(--color-muted-foreground);
+}
+
+.iam-entity-node {
+  background: var(--color-background);
+  border-color: var(--color-border);
+  border-left-width: 3px;
+}
+
+.iam-entity-node--user {
+  border-left-color: hsl(var(--iam-kind-user));
+}
+
+.iam-entity-node--service-account {
+  border-left-color: hsl(var(--iam-kind-service-account));
+}
+
+.iam-entity-node--group {
+  border-left-color: hsl(var(--iam-kind-group));
+}
+
+.iam-entity-node--user .iam-entity-node__kind-badge {
+  color: hsl(var(--iam-kind-user));
+  border-color: hsl(var(--iam-kind-user));
+}
+
+.iam-entity-node--service-account .iam-entity-node__kind-badge {
+  color: hsl(var(--iam-kind-service-account));
+  border-color: hsl(var(--iam-kind-service-account));
+}
+
+.iam-entity-node--group .iam-entity-node__kind-badge {
+  color: hsl(var(--iam-kind-group));
+  border-color: hsl(var(--iam-kind-group));
+}
+
+/* Inherited roles read as visually distinct (dashed, dimmer) from roles
+   assigned directly to the entity, since they cannot be removed from this
+   node — they follow from group membership instead. */
+.iam-role-badge--inherited {
+  opacity: 0.75;
+  border: 1px dashed var(--color-border);
+  background: transparent;
+}
+
+.iam-relation-edge-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+}
+
+.iam-relation-edge-label button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  line-height: 1;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--color-foreground);
+  cursor: pointer;
+}
+
+.iam-relation-edge-label button:hover {
+  background: var(--color-muted);
+}
+
+.iam-node-inspector {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  width: 280px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}

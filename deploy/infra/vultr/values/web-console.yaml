@@ -1,0 +1,6 @@
+config:
+  hydraPublicUrl: https://hydra.__PLATFORM_DOMAIN__
+  redirectUri: https://console.__PLATFORM_DOMAIN__/auth/callback
+  appsPublicPort: ""
+  cspConnectSrcExtra:
+    - https://s3.__PLATFORM_DOMAIN__

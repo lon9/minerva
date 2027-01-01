@@ -1,0 +1,1084 @@
+# promtool test rules deploy/helm/prometheus/rules/cluster-capacity-alerts.test.yml
+rule_files:
+  - cluster-capacity-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: plenty of room, a spare and no growth is quiet
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: fewer spares than the target asks for the next one
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClusterStandbyNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: below_target
+            exp_annotations:
+              summary: 'Prepare the next standby cluster: 0 verified spare(s)'
+              description: 'Fewer verified STANDBY clusters (0) than the target. Prepare the next one. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 20m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: a target of zero keeps no spare
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: ten days of room raise both forecasts
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: ClusterStandbyNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: growth
+            exp_annotations:
+              summary: 'Prepare the next standby cluster: placeable room lasts 10 days'
+              description: 'At the last 7 days of growth, the room new Projects can be placed on lasts 10 days, less than the standby lead time plus the margin. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 100h
+        alertname: ClusterHardwareNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'Procure machines: placeable room lasts 10 days'
+              description: 'At the last 7 days of growth, the room new Projects can be placed on lasts 10 days, less than the hardware lead time plus the margin. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 100h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: thirty days of room only call for machines
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '43200x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '43200x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterHardwareNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'Procure machines: placeable room lasts 30 days'
+              description: 'At the last 7 days of growth, the room new Projects can be placed on lasts 30 days, less than the hardware lead time plus the margin. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 100h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: verified spares count as room
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '200000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '200000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: the shorter of units and Functions is the forecast
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '288000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '288000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: ClusterStandbyNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: growth
+            exp_annotations:
+              summary: 'Prepare the next standby cluster: placeable room lasts 10 days'
+              description: 'At the last 7 days of growth, the room new Projects can be placed on lasts 10 days, less than the standby lead time plus the margin. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 100h
+        alertname: ClusterHardwareNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'Procure machines: placeable room lasts 10 days'
+              description: 'At the last 7 days of growth, the room new Projects can be placed on lasts 10 days, less than the hardware lead time plus the margin. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 100h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: two days of data are too few to forecast
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 48h
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 48h
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 48h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 48h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: shrinking usage forecasts nothing
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '100000-1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '100000-1x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '14400x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 100h
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: little room left fires whatever the growth
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '7000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '7000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterCapacityLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dimension: units
+            exp_annotations:
+              summary: 'Only 7k units can still be placed'
+              description: 'Only 7k units can still be placed, below the fixed threshold. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 10m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: little Function room left fires too
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '100x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '300000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '100x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterCapacityLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dimension: functions
+            exp_annotations:
+              summary: 'Only 100 functions can still be placed'
+              description: 'Only 100 functions can still be placed, below the fixed threshold. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 10m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: a spare adds to the room the threshold looks at
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '7000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '40000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '7000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '40000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '8000x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: a threshold of zero is off
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="a"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="a"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="a"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="a"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="a"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="a"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="a"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="a"}'
+        values: '480x6000'
+      - series: 'minerva_project_cluster_reserved_units{cluster="w1",pod="b"}'
+        values: '1000+0x6000'
+      - series: 'minerva_project_cluster_reserved_functions{cluster="w1",pod="b"}'
+        values: '10+0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="b"}'
+        values: '20000x6000'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="standby",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="true",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_clusters{state="STANDBY",verified="false",pod="b"}'
+        values: '3x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_target",pod="b"}'
+        values: '1x6000'
+      - series: 'minerva_project_capacity_setting{setting="standby_lead_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="hardware_lead_days",pod="b"}'
+        values: '60x6000'
+      - series: 'minerva_project_capacity_setting{setting="margin_days",pod="b"}'
+        values: '7x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_units",pod="b"}'
+        values: '0x6000'
+      - series: 'minerva_project_capacity_setting{setting="min_remaining_functions",pod="b"}'
+        values: '480x6000'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts: []
+  - name: no capacity metrics at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="project-admin"}'
+        values: '1x6000'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClusterStandbyNeeded
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterHardwareNeeded
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterCapacityLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterCapacityMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'No cluster capacity metrics'
+              description: 'project-admin reports no cluster capacity, so no capacity alert can fire. It is down, not scraped, or cannot read its database. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+  - name: an automatic switch is announced for an hour, once for both replicas
+    interval: 1m
+    input_series:
+      # Activated at minute 10 (promtool's clock starts at 0).
+      - series: 'minerva_project_cluster_auto_activated_timestamp{cluster="w2",pod="a"}'
+        values: '_x10 600x200'
+      - series: 'minerva_project_cluster_auto_activated_timestamp{cluster="w2",pod="b"}'
+        values: '_x10 600x200'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ClusterAutoActivated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: w2
+            exp_annotations:
+              summary: 'Standby cluster w2 was activated automatically'
+              description: 'project-admin made the STANDBY cluster w2 ACTIVE because the ACTIVE clusters ran short of room. Check that a spare remains. See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+      - eval_time: 2h
+        alertname: ClusterAutoActivated
+        exp_alerts: []
+  - name: a shortage that lasts asks for an activation
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '5000x100'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="standby",pod="a"}'
+        values: '40000x100'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '100x100'
+      - series: 'minerva_project_capacity_setting{setting="auto_activate_below_units",pod="a"}'
+        values: '8000x100'
+      - series: 'minerva_project_capacity_setting{setting="auto_activate_below_functions",pod="a"}'
+        values: '480x100'
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="b"}'
+        values: '5000x100'
+      - series: 'minerva_project_capacity_setting{setting="auto_activate_below_units",pod="b"}'
+        values: '8000x100'
+    alert_rule_test:
+      # The loop gets a few minutes to switch by itself first.
+      - eval_time: 5m
+        alertname: ClusterActivationNeeded
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ClusterActivationNeeded
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dimension: units
+            exp_annotations:
+              summary: 'The ACTIVE clusters can only take 5k more units and no spare was activated'
+              description: 'The ACTIVE clusters can only take 5k more units, below the activation threshold, for 10 minutes. There is no usable spare, automatic activation is off, or it fails (project-admin logs). See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+          - exp_labels:
+              severity: critical
+              dimension: functions
+            exp_annotations:
+              summary: 'The ACTIVE clusters can only take 100 more functions and no spare was activated'
+              description: 'The ACTIVE clusters can only take 100 more functions, below the activation threshold, for 10 minutes. There is no usable spare, automatic activation is off, or it fails (project-admin logs). See "Workload cluster capacity alerts" in docs/guides/RUNBOOK.md.'
+  - name: an activation threshold of zero asks for nothing
+    interval: 1m
+    input_series:
+      - series: 'minerva_project_capacity_placeable{dimension="units",source="active",pod="a"}'
+        values: '0x100'
+      - series: 'minerva_project_capacity_placeable{dimension="functions",source="active",pod="a"}'
+        values: '0x100'
+      - series: 'minerva_project_capacity_setting{setting="auto_activate_below_units",pod="a"}'
+        values: '0x100'
+      - series: 'minerva_project_capacity_setting{setting="auto_activate_below_functions",pod="a"}'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClusterActivationNeeded
+        exp_alerts: []

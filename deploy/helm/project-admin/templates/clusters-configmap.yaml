@@ -1,0 +1,12 @@
+{{- if .Values.clusters }}
+{{- /* The cluster list is a mounted file, read again by project-admin while it runs: a change to `clusters` is registered without a restart. Keep the file mounted as a directory (no subPath), or the kubelet never updates it. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: project-admin-clusters
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: project-admin
+data:
+  clusters.json: {{ .Values.clusters | toJson | quote }}
+{{- end }}

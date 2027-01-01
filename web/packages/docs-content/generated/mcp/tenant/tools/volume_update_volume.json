@@ -1,0 +1,112 @@
+{
+  "name": "volume_update_volume",
+  "description": "Changes only the fields named in update_mask, taken from resource: displayName, sizeGb or deletionProtection (paths are lowerCamelCase). sizeGb can only grow (INVALID_ARGUMENT when smaller) and only works when the platform's StorageClass allows expansion (otherwise the Volume keeps its size and status.reason says ResizeFailed); the Environment's total stays at most 50 GiB. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Volume. An update without it is refused (INVALID_ARGUMENT); if the Volume changed since that read it fails with ABORTED, so read it again and retry.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Volume lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "access_mode": {
+            "type": "string",
+            "description": "READ_WRITE_ONCE (default) or READ_WRITE_MANY. Cannot be changed after creation.",
+            "enum": [
+              "VOLUME_ACCESS_MODE_UNSPECIFIED",
+              "VOLUME_ACCESS_MODE_READ_WRITE_ONCE",
+              "VOLUME_ACCESS_MODE_READ_WRITE_MANY"
+            ]
+          },
+          "capacity_gb": {
+            "type": "integer"
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletion_protection": {
+            "type": "boolean",
+            "description": "While true DeleteVolume is refused. Defaults to true on creation."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable name, 1-128 characters."
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "size_gb": {
+            "type": "integer",
+            "description": "Capacity in GiB, 1-10. Can only be increased."
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "volume_id": {
+            "type": "string"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change, e.g. \"sizeGb,deletionProtection\" (lowerCamelCase). Updatable: displayName, sizeGb, deletionProtection. Fields not listed are kept."
+      },
+      "volume_id": {
+        "type": "string",
+        "description": "Id of the Volume to update."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

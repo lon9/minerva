@@ -1,0 +1,10 @@
+{
+  "name": "iam_platform_admin_seed_iam_permissions",
+  "description": "Registers IAM's own permission keys and returns the admin basic role. Idempotent; the basic roles' permission sets are recalculated as a side effect. Takes no parameters, and other services' keys are registered through InitializeServiceCatalog instead. Writes the permission catalog. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

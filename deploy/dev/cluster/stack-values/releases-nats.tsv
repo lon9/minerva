@@ -1,0 +1,6 @@
+# release chart namespace — a dedicated Tenant NATS cluster (ADR-0150; deploy/helmfile/nats-cluster.yaml.gotmpl).
+# The Kind stack does not read this file (stack.sh nats installs nats-tenant alone). cert-manager, the
+# server certificate and the /federate Traefik come first, and the auth Secret from the Platform's
+# prereqs (deploy/infra/vultr/wire/wire.sh prereqs).
+nats-tenant nats-tenant nats-tenant
+prometheus prometheus monitoring

@@ -1,0 +1,14 @@
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicas) 1) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: build-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: build-controller
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: build-controller
+{{- end }}

@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package paas.audit.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/audit/v1;auditv1";
+
+import "paas/audit/v1/audit.proto";
+
+// audit-log-design.md chapters 5 and 6, ADR-0048. Internal-only ingest exposed by
+// cmd/audit-writer. It is not exposed externally and does not go through Traefik. Senders
+// (pkg/auditlog) connect directly with an access token of the ingest-only audience
+// (minerva-audit-ingest) (ADR-0050). IAM CheckPermission is not used.
+//
+// Note that because buf.gen.yaml generates the public API reference from all protos, this
+// internal-only service also appears in the reference (treated like IamPlatformAdminService).
+
+service AuditIngestService {
+  // Senders record in batches. Success is returned only after the commit to ClickHouse
+  // (group commit). The ingest RPC has no MCP tool.
+  rpc RecordEvents(RecordEventsRequest) returns (RecordEventsResponse);
+}
+
+message RecordEventsRequest {
+  // recorded_at is assigned by the writer, so a value specified here is ignored.
+  repeated AuditEvent events = 1;
+}
+
+// Returns one result per event, in the same order and number as events.
+message RecordEventsResponse {
+  repeated EventResult results = 1;
+}
+
+message EventResult {
+  // Same as AuditEvent.id of the request.
+  string audit_event_id = 1;
+  EventStatus status = 2;
+  // Human-readable reason for REJECTED_* (for logs and diagnosis).
+  string reason = 3;
+}
+
+enum EventStatus {
+  EVENT_STATUS_UNSPECIFIED = 0;
+  // The commit to ClickHouse succeeded.
+  EVENT_STATUS_ACCEPTED = 1;
+  // Validation failed. Resending would not succeed, so the sender does not resend.
+  EVENT_STATUS_REJECTED_VALIDATION = 2;
+}

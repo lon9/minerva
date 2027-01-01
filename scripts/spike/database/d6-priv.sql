@@ -1,0 +1,20 @@
+\set ON_ERROR_STOP off
+select 'ssl='||ssl from pg_stat_ssl where pid=pg_backend_pid();
+create extension if not exists pgcrypto;
+create extension if not exists pg_trgm;
+create extension if not exists "uuid-ossp";
+create extension if not exists hstore;
+create extension if not exists citext;
+create extension if not exists file_fdw;
+create extension if not exists dblink;
+create extension if not exists postgres_fdw;
+create extension if not exists adminpack;
+select 'installed='||string_agg(extname,',' order by extname) from pg_extension;
+copy (select 1) to '/tmp/x.csv';
+select pg_read_file('/etc/passwd');
+copy (select 1) to program 'id';
+create table kv(i int); copy kv from program 'echo 1';
+alter system set work_mem='1GB';
+create role r2 login password 'x';
+create database d2;
+set role postgres;

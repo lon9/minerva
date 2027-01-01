@@ -1,0 +1,33 @@
+# S8: Knative providerはrouter単位のmiddlewareを付けられないため、FunctionReconcilerがFunctionごとに
+# IngressRoute(apps entryPoint) + ForwardAuth Middleware を自前生成する案。Knativeのprovider側は内部entryPoint(fninternal)のみに出す。
+# バックエンドは同一Namespaceの<revision> ClusterIP Service（allowCrossNamespace=false と両立）。
+# activatorへ宛先revisionを伝えるため、Knative-Serving-* ヘッダーを自前で付ける（Knative provider が appendHeaders で付けていたもの）。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: fn-go-auth, namespace: env-s1}
+spec:
+  forwardAuth:
+    address: http://fauth.fauth.svc.cluster.local/cgi-bin/auth
+    authResponseHeaders: [X-Minerva-Principal-Id]
+    trustForwardHeader: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: fn-go-knative-headers, namespace: env-s1}
+spec:
+  headers:
+    customRequestHeaders:
+      Knative-Serving-Namespace: env-s1
+      Knative-Serving-Revision: fn-go-v1
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: fn-go, namespace: env-s1}
+spec:
+  entryPoints: [apps]
+  routes:
+  - kind: Rule
+    match: Host(`fn-go.apps.localtest.me`)
+    middlewares: [{name: fn-go-auth}, {name: fn-go-knative-headers}]
+    services: [{name: fn-go-v1, port: 80}]
+  tls: {}

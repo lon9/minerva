@@ -1,0 +1,120 @@
+syntax = "proto3";
+
+package paas.metering.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/metering/v1;meteringv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0123, metering-service-design.md 6.1. Usage queries for tenants. Every RPC takes project_id,
+// and authorization is decided by metering.usage.read on project_id. Only rows of the request's
+// project_id are returned; Organization-level aggregates are not. No monetary amounts are returned
+// (billing is a separate service). Day and month boundaries are UTC.
+service MeteringService {
+  rpc GetProjectUsage(GetProjectUsageRequest) returns (GetProjectUsageResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's metered usage between start and end as time series, one point per hour, UTC day or UTC month (granularity). Each meter is a base-unit quantity that integrates what was allocated (CPU/memory requests, provisioned storage), not what was actually used; a point with complete=false is missing data for part of its period and its quantity covers only the complete part (quantity is absent when none was complete). group_by=SERVICE splits each meter by the service that produced it; services[] and meters[] narrow what is returned. HOUR spans at most 7 days, DAY at most 400 days and MONTH at most 732 days, otherwise INVALID_ARGUMENT. No monetary amount is returned." };
+  }
+  // GetOrganizationProjectUsage returns the usage of a Project in an Organization, including deleted
+  // ones, to the owners of the Organization (DES-20, IMP-49). After a Project is deleted there is no
+  // permission on project_id any more, so GetProjectUsage cannot read it. Authorization is being an
+  // owner of organization_id, and the only rows returned are those whose own organization_id matches
+  // the request.
+  rpc GetOrganizationProjectUsage(GetOrganizationProjectUsageRequest) returns (GetProjectUsageResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns a Project's metered usage to an Organization owner, including a Project that has been deleted (a deleted Project can no longer be read with GetProjectUsage). Only the usage rows recorded under organization_id are returned. The fields other than organization_id mean the same as in GetProjectUsage." };
+  }
+  rpc ListMeters(ListMetersRequest) returns (ListMetersResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the meters usage is recorded for, with each one's base unit and the service that produces it. Use it to learn the meter names GetProjectUsage accepts in meters[]." };
+  }
+}
+
+// Granularity is the period represented by one point of a time series.
+enum Granularity {
+  GRANULARITY_UNSPECIFIED = 0;
+  // 1 hour (UTC). Recent data only (up to the retention of hourly granularity).
+  GRANULARITY_HOUR = 1;
+  // 1 day (UTC).
+  GRANULARITY_DAY = 2;
+  // 1 month (UTC). Sum of daily values.
+  GRANULARITY_MONTH = 3;
+}
+
+// GroupBy is the granularity of the breakdown of a series.
+enum GroupBy {
+  // Same as GROUP_BY_NONE.
+  GROUP_BY_UNSPECIFIED = 0;
+  // Sums across services.
+  GROUP_BY_NONE = 1;
+  // Splits the series by service.
+  GROUP_BY_SERVICE = 2;
+}
+
+message GetProjectUsageRequest {
+  string project_id = 1;
+  // Period [start, end). Aggregated after rounding down / up to the granularity boundaries (UTC).
+  google.protobuf.Timestamp start_time = 2;
+  google.protobuf.Timestamp end_time = 3;
+  Granularity granularity = 4;
+  // Target meters. All meters if empty.
+  repeated string meters = 5;
+  GroupBy group_by = 6;
+  // Target services. All services if empty. Both the total and the breakdown follow this filter regardless of group_by.
+  repeated string services = 7;
+}
+
+message GetOrganizationProjectUsageRequest {
+  // Target of authorization. PermissionDenied if the caller is not an owner of this Organization.
+  string organization_id = 1;
+  // Project whose usage is read. It may be a deleted one.
+  string project_id = 2;
+  // The following have the same meaning as in GetProjectUsageRequest.
+  google.protobuf.Timestamp start_time = 3;
+  google.protobuf.Timestamp end_time = 4;
+  Granularity granularity = 5;
+  repeated string meters = 6;
+  GroupBy group_by = 7;
+  repeated string services = 8;
+}
+
+message GetProjectUsageResponse {
+  repeated UsageSeries series = 1;
+  // Number of points that include missing data (complete=false), for annotation on screen.
+  int32 incomplete_periods = 2;
+}
+
+// UsageSeries is the time series of one meter (and of one service when group_by=SERVICE).
+message UsageSeries {
+  string meter = 1;
+  // Set only when group_by=SERVICE.
+  string service = 2;
+  // Unit of quantity (base units such as core_seconds, byte_seconds and seconds).
+  string unit = 3;
+  // Ascending by start. Points for periods without usage are not returned.
+  repeated UsagePoint points = 4;
+}
+
+message UsagePoint {
+  // Start of the period (UTC).
+  google.protobuf.Timestamp start_time = 1;
+  // Decimal string (byte_seconds can exceed the exact range of float64). The sum of the complete
+  // parts; unset when there is no complete part (distinct from 0).
+  optional string quantity = 2;
+  // True only when the whole period is available.
+  bool complete = 3;
+}
+
+message ListMetersRequest {
+  // Target of authorization. Meters themselves do not depend on a Project, but permission on a Project is required as for other RPCs.
+  string project_id = 1;
+}
+
+message ListMetersResponse {
+  repeated Meter meters = 1;
+}
+
+message Meter {
+  string name = 1;
+  string unit = 2;
+  // Service that produces the meter. Empty for meters such as compute whose service differs by value.
+  string service = 3;
+}

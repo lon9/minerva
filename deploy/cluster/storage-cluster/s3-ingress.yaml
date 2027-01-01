@@ -1,0 +1,36 @@
+# TLS entrance of a dedicated Storage cluster (decision D1: Traefik, D2: server TLS only; callers are
+# authenticated by SigV4/STS, and their source is narrowed by the NetworkPolicy and the load balancer).
+# Install Traefik from the upstream chart with the websecure entryPoint and the kubernetesCRD provider,
+# then apply this file. Replace __S3_HOST__ (the cell's public S3 host, e.g. s3.minerva.example) and
+# __ISSUER__ (a ClusterIssuer that can issue for it).
+# No ForwardAuth and no buffering: the SigV4 signature covers the headers, and objects stream through.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: storage-s3
+  namespace: traefik
+spec:
+  secretName: storage-s3-tls
+  dnsNames:
+    - "__S3_HOST__"
+  issuerRef:
+    name: __ISSUER__
+    kind: ClusterIssuer
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: storage-s3
+  namespace: traefik
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`__S3_HOST__`)
+      kind: Rule
+      services:
+        - name: seaweedfs-s3
+          namespace: storage
+          port: 8333
+  tls:
+    secretName: storage-s3-tls

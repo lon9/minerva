@@ -1,0 +1,91 @@
+{{- if .Values.components.routing }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for the Routing Service processes (ADR-0103, ADR-0105). Both are
+# applied in each workload cluster.
+#
+# routing-admin only writes CustomDomain CRDs (create after DNS verification,
+# delete on release) and reads Applications/Environments to validate targets.
+# It never touches the Certificate or IngressRoute: those are routing-controller's.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: routing-admin
+  namespace: {{ .Values.routingNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: routing-admin
+rules:
+  - apiGroups: [paas.dev]
+    resources: [customdomains]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [paas.dev]
+    resources: [applications, functions, environments]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: routing-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: routing-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "routing-admin" "namespace" .Values.routingNamespace) | nindent 2 }}
+---
+# routing-controller realizes CustomDomains: it creates the per-domain Certificate
+# and IngressRoute as owned children. The one thing it deletes is an IngressRoute
+# whose target stopped publishing (ADR-0112 3.); all other cleanup is the
+# garbage collector's (foreground delete of the CustomDomain by routing-admin;
+# cert-manager --enable-certificate-owner-ref makes the TLS Secret a child of the
+# Certificate). It has no Secret access at all, so it never sees key material.
+# The ServiceAccount is created by the routing-controller chart itself, in every cluster layout.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: routing-controller
+rules:
+  - apiGroups: [paas.dev]
+    resources: [customdomains]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [paas.dev]
+    resources: [customdomains/status]
+    verbs: [get, update, patch]
+  # Setting blockOwnerDeletion on the children needs this when the
+  # OwnerReferencesPermissionEnforcement admission plugin is on.
+  - apiGroups: [paas.dev]
+    resources: [customdomains/finalizers]
+    verbs: [update]
+  - apiGroups: [paas.dev]
+    resources: [applications, functions]
+    verbs: [get, list, watch]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [traefik.io]
+    resources: [ingressroutes]
+    # delete: only to withdraw a route whose target stopped publishing (ADR-0112 3.).
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: routing-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: routing-controller
+subjects:
+  - kind: ServiceAccount
+    name: routing-controller
+    namespace: {{ .Values.routingNamespace }}
+{{- end }}

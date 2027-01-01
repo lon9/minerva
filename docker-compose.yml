@@ -1,0 +1,254 @@
+# Local development infrastructure: Postgres, Valkey, NATS JetStream, and Ory Hydra.
+#
+# This does NOT run minerva's own Go services (cmd/iam-admin, cmd/iam-authz)
+# or the web consoles - those run as host processes via the Procfile
+# (`goreman start`), since that keeps the Go dev loop fast (no image
+# rebuild per code change). See README.md's "Local development" section.
+#
+# Traefik also runs as a host process via the Procfile rather than as a
+# container here - it fronts iam-admin's Connect API with the same
+# ForwardAuth chain as production, and needs to reach iam-admin/iam-authz on
+# localhost; going through a container's host.docker.internal added an
+# extra hop that's unreliable under Docker Desktop's WSL2 integration (see
+# AGENTS.md's Docker/WSL2 caveat) for zero benefit in a single-host dev
+# setup. See deploy/dev/traefik/local/*.yml and the Procfile.
+#
+# Hydra's config mirrors e2e/hydra_test.go's writeHydraConfig, which is the
+# one place in this repo that already boots a real Hydra end-to-end:
+# deploy/dev/compose/hydra/hydra.yml's decided security posture (jwt access tokens,
+# TTLs) is mounted as-is, and the operational settings that file's own
+# header comment defers to deployment work (dsn, urls, secrets) are
+# supplied here via Ory's env-var config overrides (nested key path
+# joined by "_", uppercased - e.g. urls.self.issuer -> URLS_SELF_ISSUER).
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: iam
+      POSTGRES_USER: iam
+      POSTGRES_PASSWORD: iam
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iam -d iam"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      # postgres:18+ images store data under a major-version-specific
+      # subdirectory of /var/lib/postgresql (pg_ctlcluster-compatible
+      # layout) and refuse to start if the volume is mounted directly at
+      # .../data - see https://github.com/docker-library/postgres/pull/1259.
+      - minerva-postgres-data:/var/lib/postgresql
+      - ./deploy/dev/compose/postgres-init:/docker-entrypoint-initdb.d
+
+  valkey:
+    image: valkey/valkey:9-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Inter-service event bus (ADR-0090): Project state -> IAM. Single node with
+  # deploy/dev/compose/nats/nats.conf's fsync-on-every-write; production runs R3.
+  nats:
+    image: nats:2.15-alpine
+    command: ["-c", "/etc/nats/nats.conf"]
+    ports:
+      - "4222:4222"
+      - "8222:8222" # monitoring (/healthz)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - ./deploy/dev/compose/nats/nats.conf:/etc/nats/nats.conf:ro
+      - minerva-nats-data:/data
+
+  # Tenant NATS for PubSub Service (ADR-0106): a separate server from the
+  # inter-service bus above, in operator mode with a full resolver that accepts
+  # Account deletes. Off by default ("pubsub" profile): `make dev-up FEATURES=pubsub`
+  # first generates tmp/nats-tenant/ (scripts/pubsub-dev-nats), which holds the
+  # conf, operator JWT and the system .creds pubsub-admin connects with.
+  nats-tenant:
+    image: nats:2.15-alpine
+    profiles: ["pubsub"]
+    command: ["-c", "/etc/nats-tenant/nats.conf"]
+    ports:
+      - "4223:4222" # clients; 4222 is the inter-service bus
+      - "8223:8222" # monitoring (/healthz)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - ./tmp/nats-tenant:/etc/nats-tenant:ro
+      - minerva-nats-tenant-data:/data
+
+  hydra-postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: hydra
+      POSTGRES_USER: hydra
+      POSTGRES_PASSWORD: hydra
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hydra -d hydra"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - minerva-hydra-postgres-data:/var/lib/postgresql
+
+  hydra-migrate:
+    image: oryd/hydra:v26.2.0
+    depends_on:
+      hydra-postgres:
+        condition: service_healthy
+    environment:
+      DSN: postgres://hydra:hydra@hydra-postgres:5432/hydra?sslmode=disable
+    command: ["migrate", "sql", "-e", "--yes"]
+    restart: "no"
+
+  hydra:
+    image: oryd/hydra:v26.2.0
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "4444:4444" # public (browser-facing: authorize/token/jwks)
+      - "4445:4445" # admin (IAM Admin's HydraClient only)
+    volumes:
+      - ./deploy/dev/compose/hydra/hydra.yml:/etc/hydra/hydra.yml:ro
+    environment:
+      DSN: postgres://hydra:hydra@hydra-postgres:5432/hydra?sslmode=disable
+      URLS_SELF_ISSUER: http://localhost:4444/
+      # urls.login/consent/logout are redirect targets Hydra hands back to
+      # the browser (the browser navigates there itself), so they must be
+      # reachable from the browser's own network - localhost is correct
+      # here, matching .env.example's login settings. Only the
+      # token hook is fetched by Hydra itself from inside this container,
+      # so it alone needs host.docker.internal to reach the host - see
+      # extra_hosts below.
+      URLS_LOGIN: http://localhost:8081/iam/login
+      URLS_CONSENT: http://localhost:8081/iam/consent
+      URLS_LOGOUT: http://localhost:8081/iam/logout
+      URLS_DEVICE_VERIFICATION: http://localhost:8081/iam/device/verify
+      URLS_DEVICE_SUCCESS: http://localhost:8081/iam/device/done
+      OAUTH2_TOKEN_HOOK_URL: http://host.docker.internal:8081/iam/token-hook
+      # design doc 4.1's requirement #3 (mirrored in e2e/hydra_test.go's
+      # writeHydraConfig): the Web Console's and Operator Console's PKCE
+      # flows POST to Hydra's public /oauth2/token endpoint directly from
+      # their own origins (localhost:5173, localhost:5174), which differ
+      # from Hydra's origin (localhost:4444) - so Hydra itself must allow
+      # both via CORS, or the browser blocks the response with "No
+      # 'Access-Control-Allow-Origin' header is present".
+      SERVE_PUBLIC_CORS_ENABLED: "true"
+      SERVE_PUBLIC_CORS_ALLOWED_ORIGINS: '["http://localhost:5173", "http://localhost:5174"]'
+      SERVE_PUBLIC_CORS_ALLOWED_METHODS: '["POST", "GET", "PUT", "DELETE"]'
+      SERVE_PUBLIC_CORS_ALLOWED_HEADERS: '["Authorization", "Content-Type"]'
+      # Dev-only fixed secret (32+ bytes) - never reuse this in a real
+      # deployment.
+      SECRETS_SYSTEM: dev-only-secret-do-not-use-in-prod
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["serve", "all", "--config", "/etc/hydra/hydra.yml", "--dev"]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4444/health/ready"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Audit Log Service's hot tier (docs/design/audit-log-design.md 7章, ADR-0044) -
+  # off by default, only started with `docker compose --profile audit up`:
+  # ClickHouse is the heaviest local dependency and nothing in the default
+  # Procfile needs it yet (resource-minimization decision, 2026-09-09).
+  #
+  # ONE container, no redundancy: losing it loses the hot tier. Even a single
+  # node needs Keeper for the Replicated tables, so the server's built-in
+  # Keeper is enabled by deploy/dev/compose/clickhouse/config.d/cluster.xml, together with
+  # the {cluster}/{shard}/{replica} macros and the cluster definition, so the
+  # production DDL (`ReplicatedReplacingMergeTree`, `ON CLUSTER '{cluster}'`)
+  # runs unchanged. deploy/dev/compose/clickhouse/users.d/audit_users.xml declares the
+  # three least-privilege users (audit_runtime / audit_prune / audit_migrate;
+  # local-only passwords). The image's own `default` user keeps its stock
+  # localhost-only access, which is all the healthcheck needs.
+  #
+  # The `audit` database does not exist until the schema is migrated, so
+  # AUDIT_CLICKHOUSE_MIGRATE_DSN names no database while the runtime and prune
+  # DSNs do (.env.example).
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.9-alpine
+    profiles: ["audit"]
+    ports:
+      # Loopback only: the local passwords equal the user names, and audit_prune
+      # / audit_migrate can delete rows / run DDL on the audit tables.
+      - "127.0.0.1:9000:9000" # native protocol (clickhouse-go)
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - minerva-clickhouse-data:/var/lib/clickhouse
+      - ./deploy/dev/compose/clickhouse/config.d/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./deploy/dev/compose/clickhouse/users.d/audit_users.xml:/etc/clickhouse-server/users.d/audit_users.xml:ro
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Observability stack (docs/design/observability-design.md, 12章) - off by
+  # default, only started with `docker compose --profile observability up`.
+  # pkg/observability.Init falls back to a no-op TracerProvider when
+  # OTEL_EXPORTER_OTLP_ENDPOINT is unset (design doc 3章), so make
+  # dev-up/dev's default startup speed and resource usage don't change for
+  # anyone who doesn't opt into this profile.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.161.0
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    ports:
+      - "4317:4317" # OTLP/gRPC - matches every service's OTEL_EXPORTER_OTLP_ENDPOINT and traefik-static.yml
+      - "4318:4318" # OTLP/HTTP
+    volumes:
+      - ./deploy/dev/compose/otel-collector/local-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["observability"]
+    ports:
+      - "16686:16686" # UI
+
+  # Metrics backend (docs/design/observability-design.md 1章/10章 decided
+  # Prometheus). Pull-based, independent of the otel-collector pipeline
+  # above: it scrapes each service's /metrics endpoint directly (Phase 3),
+  # not something Traefik/services push OTLP metrics into. minerva's Go
+  # services run as host processes (see this file's header comment), so
+  # deploy/dev/compose/prometheus/local-config.yaml's scrape targets use
+  # host.docker.internal, reachable via extra_hosts below (same mechanism
+  # Hydra's token hook uses to reach the host).
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: ["observability"]
+    ports:
+      - "9090:9090" # UI/API
+    volumes:
+      - ./deploy/dev/compose/prometheus/local-config.yaml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      # scripts/dev-up.sh --observability sets MINERVA_HOST_IP on WSL2 + Docker Desktop, where
+      # host-gateway is the Windows side and refuses connections to WSL2 listeners.
+      - "host.docker.internal:${MINERVA_HOST_IP:-host-gateway}"
+
+volumes:
+  minerva-postgres-data:
+  minerva-hydra-postgres-data:
+  minerva-nats-data:
+  minerva-nats-tenant-data:
+  minerva-clickhouse-data:

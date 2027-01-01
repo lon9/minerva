@@ -1,0 +1,41 @@
+# Traefik dynamic configuration (file provider) for IamPlatformAdminService
+# (ADR-0022): a deliberately *separate* file from routers.yml so this
+# privileged, CheckPermission-free surface never shares routers.yml's
+# public "web" entryPoint even by accident. Load this file only on Traefik
+# static config's internal-only entryPoint (e.g. "internal", bound to a
+# loopback/VPN-only interface, never the public listener "web" is bound
+# to) - never add "web" to entryPoints below, and never merge this router
+# into routers.yml (deploy/helm/traefik/dynamic/platform_admin_routers_test.go's
+# TestRouters_PublicFileNeverReferencesIamPlatformAdminService guards the
+# latter).
+#
+# IamPlatformAdminService has no CheckPermission (AuthZ) guard at all
+# (ADR-0022 Decision 1) - its only AuthZ protection is that this entryPoint
+# is unreachable from outside the deployment's internal network/VPN. It does
+# require ForwardAuth (AuthN) below (ADR-0023 Decision 1): the access-request
+# and Operator management RPCs this router now also carries need per-
+# principal audit accountability, which ForwardAuth's JWT verification
+# provides independently of CheckPermission. Operator Console (ADR-0017) is
+# meant to live behind this same entryPoint and call this router directly as
+# a BFF-less SPA.
+
+http:
+  routers:
+    iam-platform-admin-api:
+      rule: "PathPrefix(`/paas.iam.v1.IamPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: iam-platform-admin
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - same reasoning as routers.yml's iam-admin
+    # service: this router carries real HTTP/2 gRPC traffic (CLI/SDK
+    # callers, and eventually the Operator Console's Connect/gRPC-Web
+    # calls), not just Connect-JSON.
+    iam-platform-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://iam-admin.iam.svc.cluster.local:8083"

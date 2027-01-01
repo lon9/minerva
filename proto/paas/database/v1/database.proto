@@ -1,0 +1,353 @@
+syntax = "proto3";
+
+package paas.database.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/database/v1;databasev1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/common/v1/limits.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// database-service-design.md chapter 8, ADR-0116 to 0118. For Database, the Database CRD (in each
+// Environment's Namespace) is the source of truth, and it has no database of its own (the same
+// approach as ADR-0082). Every RPC takes project_id and environment_id, and authorization is decided
+// by project_id. Create and update return immediately, and progress is reported by the status of
+// GetDatabase (ADR-0102).
+// Backups, restore and usage are Phase 4 (ADR-0118).
+
+service DatabaseService {
+  rpc CreateDatabase(CreateDatabaseRequest) returns (Database) {
+    option (paas.mcp.v1.tool) = { description: "Creates a managed PostgreSQL Database in the Environment identified by environment_id under project_id and returns it; provisioning is asynchronous, so follow it with GetDatabase until status.phase is READY. Set restore_from to seed it from another Database's backups (also needs the restore permission). Fails with ALREADY_EXISTS if name is taken in the Environment, RESOURCE_EXHAUSTED if a Project quota is used up, and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetDatabase(GetDatabaseRequest) returns (Database) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Database identified by database_id in the given Environment, including its plan, storage, status.phase and reason, and the in-cluster endpoint. Never returns the password." };
+  }
+  rpc ListDatabases(ListDatabasesRequest) returns (ListDatabasesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Databases in the given Environment, paginated via page_size/page_token. Set name to return only the Database with that name." };
+  }
+  rpc GetLimits(GetLimitsRequest) returns (GetLimitsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's Database count and total storage limits and how much of each is used." };
+  }
+  // UpdateDatabase changes only the fields named in update_mask.
+  rpc UpdateDatabase(UpdateDatabaseRequest) returns (Database) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: displayName, version, plan, storageGb, highAvailability, deletionProtection, extensions or labels (paths are lowerCamelCase). labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Database. An update without it is refused (INVALID_ARGUMENT); if the Database changed since that read it fails with ABORTED, so read it again and retry. Storage can only grow, the version can only go up (a major upgrade needs a successful backup first), extensions can only be added (send the ones already enabled too), and the plan must allow the storage. Use StopDatabase and StartDatabase to change suspended." };
+  }
+  rpc DeleteDatabase(DeleteDatabaseRequest) returns (DeleteDatabaseResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "database_id", description: "Permanently deletes the Database identified by database_id with its data and volumes. Refused with FAILED_PRECONDITION while deletion_protection is true; clear it with UpdateDatabase first. Config revisions that reference it are listed in the response, not blocked. This cannot be undone; the caller must re-confirm the database_id." };
+  }
+  // StopDatabase hibernates the Database: its Pods are removed, its volumes stay.
+  rpc StopDatabase(StopDatabaseRequest) returns (Database) {
+    option (paas.mcp.v1.tool) = { description: "Hibernates the Database: its Pods are removed and connections are refused, but its volumes and data stay. Use StartDatabase to resume it." };
+  }
+  rpc StartDatabase(StartDatabaseRequest) returns (Database) {
+    option (paas.mcp.v1.tool) = { description: "Resumes a stopped Database. It is READY again once its instances are up." };
+  }
+  // GetConnectionInfo returns how to reach the Database, without the password.
+  rpc GetConnectionInfo(GetConnectionInfoRequest) returns (ConnectionInfo) {
+    option (paas.mcp.v1.tool) = { description: "Returns how to reach the Database (host, port, database name, user, CA certificate and a connection URI) without the password. The endpoint is reachable only from inside the Environment. Use ReadDatabaseCredentials for the password." };
+  }
+  // ReadDatabaseCredentials returns the owner's password in plaintext. Every call is audited.
+  rpc ReadDatabaseCredentials(ReadDatabaseCredentialsRequest) returns (DatabaseCredentials) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "database_id", description: "Returns the Database owner's password in plaintext, with a connection URI that embeds it. This is a sensitive operation: every call is audited, and the caller must re-confirm the database_id. Prefer a Config database_ref, which hands the value to the Pod without exposing it, and never repeat the password in chat or write it to a file." };
+  }
+  // RotateDatabaseCredentials replaces the owner's password. Pods that were handed the old
+  // value keep it until they restart.
+  rpc RotateDatabaseCredentials(RotateDatabaseCredentialsRequest) returns (RotateDatabaseCredentialsResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "database_id", description: "Replaces the Database owner's password. Pods that were handed the old value keep it until they restart, and a FunctionVersion needs a new version; the response lists the Config revisions that expose the credentials. The caller must re-confirm the database_id." };
+  }
+  // ListBackups pages through the Database's base backups, scheduled and manual.
+  rpc ListBackups(ListBackupsRequest) returns (ListBackupsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Database's base backups, scheduled and manual, paginated via page_size/page_token." };
+  }
+  // TriggerBackup starts a base backup now, in addition to the daily one.
+  rpc TriggerBackup(TriggerBackupRequest) returns (Backup) {
+    option (paas.mcp.v1.tool) = { description: "Starts a base backup now, in addition to the daily one. Fails with FAILED_PRECONDITION if one is already running or the Database is stopped or being deleted. Follow it with ListBackups." };
+  }
+  // ListRestorePoints says how far back the Database can be restored to.
+  rpc ListRestorePoints(ListRestorePointsRequest) returns (RestorePoints) {
+    option (paas.mcp.v1.tool) = { description: "Says how far back the Database can be restored to: the earliest recovery point and the last successful backup. Use it to choose target_time for CreateDatabase restore_from." };
+  }
+  // GetUsage reports the Database's storage and connection use.
+  rpc GetUsage(GetUsageRequest) returns (DatabaseUsage) {
+    option (paas.mcp.v1.tool) = { description: "Reports how much of the provisioned storage the Database uses, how many client connections it has, and its last successful backup. Storage and connections are absent while the Database is stopped or has not been measured yet." };
+  }
+}
+
+enum DatabaseEngine {
+  DATABASE_ENGINE_UNSPECIFIED = 0;
+  DATABASE_ENGINE_POSTGRES = 1;
+}
+
+// DatabasePlan is a fixed CPU/memory/max-storage/max_connections tuple
+// (database-service-design.md chapter 4).
+enum DatabasePlan {
+  DATABASE_PLAN_UNSPECIFIED = 0;
+  DATABASE_PLAN_NANO = 1;
+  DATABASE_PLAN_SMALL = 2;
+  DATABASE_PLAN_MEDIUM = 3;
+}
+
+message DatabaseEndpoint {
+  string host = 1;
+  int32 port = 2;
+}
+
+message DatabaseStatus {
+  // PROVISIONING and UPDATING report IN_PROGRESS (UPDATING covers a rolling
+  // update, a plan or HA change, a major upgrade, a stop or start in flight and a
+  // volume resize; reason says which), READY AVAILABLE (ADR-0136).
+  paas.common.v1.ResourcePhase phase = 1;
+  // reason and message come from the Ready condition: Provisioning, Updating,
+  // Resizing, Stopping, Starting, Stopped, ClusterUnrecoverable,
+  // BackupNotConfigured or Deleting.
+  string reason = 2;
+  string message = 3;
+  // endpoint is the in-cluster read-write Service; empty until it exists.
+  DatabaseEndpoint endpoint = 4;
+  int32 ready_instances = 5;
+  google.protobuf.Timestamp last_successful_backup_time = 6;
+  google.protobuf.Timestamp earliest_recovery_time = 7;
+}
+
+message Database {
+  string database_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  string display_name = 4;
+  DatabaseEngine engine = 5;
+  // version is the PostgreSQL major version: "16", "17", "18" or "19".
+  string version = 6;
+  DatabasePlan plan = 7;
+  int32 storage_gb = 8;
+  // high_availability runs three instances with one synchronous replica.
+  bool high_availability = 9;
+  // suspended is true while the Database is (being) stopped.
+  bool suspended = 10;
+  bool deletion_protection = 11;
+  DatabaseStatus status = 12;
+  google.protobuf.Timestamp create_time = 13;
+  // Name unique within the Environment (DNS-1035 label, up to 40 characters). It cannot be changed after creation (ADR-0130).
+  string name = 14 [(paas.api.v1.immutable) = true];
+  // Opaque version. When passed to UpdateDatabase, it fails with ABORTED if the resource changed since it was read. Required by UpdateDatabase (ADR-0130).
+  string etag = 15;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 16 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Database. `apply --prune` deletes only Databases that carry its own manager value." }];
+  // PostgreSQL extensions the platform enables, by their own names; only "vector" (pgvector) is
+  // supported. The owner creates trusted extensions (pgcrypto, uuid-ossp, pg_trgm, citext,
+  // hstore, ...) with CREATE EXTENSION; vector needs superuser. They can only be added: dropping
+  // one would drop the columns that use it.
+  repeated string extensions = 17 [(paas.mcp.v1.field) = { description: "PostgreSQL extensions the platform enables. Only \"vector\" (pgvector) is supported; trusted ones such as pgcrypto or pg_trgm need no entry here, the owner runs CREATE EXTENSION. Can be added to, never removed from." }];
+}
+
+message CreateDatabaseRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  // display_name is for people; 1-128 characters. Defaults to name when empty.
+  string display_name = 3;
+  // version is the PostgreSQL major version: "16", "17", "18" or "19". Defaults to "17" when empty.
+  string version = 4;
+  DatabasePlan plan = 5;
+  // storage_gb is required: 1 up to the plan's cap (nano 10, small 100, medium 500). There is no default; omitting it fails with "storage_gb must be at least 1".
+  int32 storage_gb = 6 [(paas.mcp.v1.field) = { description: "Required, no default: volume size in GB, from 1 up to the plan's cap (db.nano 10, db.small 100, db.medium 500). Omitting it fails with INVALID_ARGUMENT \"storage_gb must be at least 1\"." }];
+  bool high_availability = 7;
+  // deletion_protection defaults to true when omitted; send false explicitly
+  // to allow DeleteDatabase.
+  optional bool deletion_protection = 8;
+  // restore_from creates the Database from another Database's backups instead of empty
+  // (ADR-0118: a restore is always a new Database). Needs database.databases.restore as well.
+  RestoreFrom restore_from = 9;
+  // name is unique within the Environment: a DNS-1035 label (lowercase letters, digits, hyphens;
+  // starts with a letter) of at most 40 characters. Cannot be changed later (ADR-0130).
+  string name = 10;
+  map<string, string> labels = 11 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Database.labels)." }];
+  // See Database.extensions. A restore also gets the extensions of the Database it restores.
+  repeated string extensions = 12 [(paas.mcp.v1.field) = { description: "Optional. PostgreSQL extensions to enable; only \"vector\" (pgvector) is supported (see Database.extensions)." }];
+}
+
+// RestoreFrom names the Database whose backups seed a new one. The source must belong to the
+// same Project. The new Database runs the source's PostgreSQL major version and gets at least
+// its storage.
+message RestoreFrom {
+  string database_id = 1;
+  // target_time is the point in time to recover to, within the source's restore points.
+  // Omitted means the latest.
+  google.protobuf.Timestamp target_time = 2;
+}
+
+message GetDatabaseRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message ListDatabasesRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+  // name returns only the Database with this name; empty lists all.
+  string name = 5;
+}
+
+message ListDatabasesResponse {
+  repeated Database databases = 1;
+  string next_page_token = 2;
+}
+
+// UpdateDatabaseRequest changes the fields named in update_mask, taken from
+// resource. Updatable paths: display_name, version, plan, storage_gb,
+// high_availability, deletion_protection. suspended is changed with
+// StopDatabase/StartDatabase. name is immutable.
+message UpdateDatabaseRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+  Database resource = 4 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 5;
+}
+
+message DeleteDatabaseRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message DeleteDatabaseResponse {
+  // referencing_config_revisions are the ConfigRevisions (names) whose database_refs point at the
+  // deleted Database. They are not blocked: a Pod that still pins one fails to start.
+  repeated string referencing_config_revisions = 1;
+}
+
+message StopDatabaseRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message StartDatabaseRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message GetConnectionInfoRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+// ConnectionInfo never holds the password. It is reachable only from inside the Environment.
+message ConnectionInfo {
+  string host = 1;
+  int32 port = 2;
+  string dbname = 3;
+  string user = 4;
+  // ca_cert is the PEM CA that signs the server certificate, for sslmode=verify-full.
+  string ca_cert = 5;
+  // uri is a connection URI with no password.
+  string uri = 6;
+}
+
+message ReadDatabaseCredentialsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message DatabaseCredentials {
+  string user = 1;
+  string password = 2;
+  // uri is a connection URI that embeds the password.
+  string uri = 3;
+}
+
+message RotateDatabaseCredentialsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message RotateDatabaseCredentialsResponse {
+  // referencing_config_revisions are the ConfigRevisions (names) that expose this Database's
+  // credentials. Pods running from a Release or FunctionVersion that pins one keep the old
+  // password until they are restarted; a FunctionVersion needs a new version.
+  repeated string referencing_config_revisions = 1;
+}
+
+message Backup {
+  // backup_id is the name of the backup.
+  string backup_id = 1;
+  // PENDING and RUNNING report IN_PROGRESS, COMPLETED AVAILABLE; a failed backup
+  // carries its error in status.message (ADR-0136).
+  paas.common.v1.ResourceStatus status = 2;
+  // manual is true for a backup started with TriggerBackup.
+  bool manual = 3;
+  google.protobuf.Timestamp start_time = 4;
+  google.protobuf.Timestamp stop_time = 5;
+}
+
+message ListBackupsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListBackupsResponse {
+  repeated Backup backups = 1;
+  string next_page_token = 2;
+}
+
+message TriggerBackupRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+message ListRestorePointsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+// RestorePoints bounds the target_time a restore accepts. The upper bound is not reported: it is
+// the last WAL segment archived, which the operator does not publish, so a target past it makes
+// the restore fail (the new Database goes FAILED) instead of being refused up front.
+message RestorePoints {
+  // earliest_recovery_time is the oldest point in time that can be restored to; absent while
+  // the Database has no successful backup.
+  google.protobuf.Timestamp earliest_recovery_time = 1;
+  google.protobuf.Timestamp last_successful_backup_time = 2;
+}
+
+message GetUsageRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string database_id = 3;
+}
+
+// DatabaseUsage is the Database's footprint. storage_used_bytes and connections come from the
+// running primary and are absent while there is nothing to measure: the Database is stopped, or
+// its metrics have not been scraped yet. storage_used_bytes is the size of the databases, not
+// of the volume: WAL is not counted.
+message DatabaseUsage {
+  int32 storage_provisioned_gb = 1;
+  optional int64 storage_used_bytes = 2;
+  optional int32 connections = 3;
+  // sample_time is when the measurement was taken; absent with the measurement.
+  google.protobuf.Timestamp sample_time = 4;
+  google.protobuf.Timestamp last_successful_backup_time = 5;
+}
+
+message GetLimitsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+}
+
+message GetLimitsResponse {
+  // "databases" and "database_storage_gb" (in GB, counted over every Environment).
+  repeated paas.common.v1.ResourceLimit limits = 1;
+}

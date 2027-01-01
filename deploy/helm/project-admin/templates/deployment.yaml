@@ -1,0 +1,193 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $a := .Values.audit -}}
+{{- $n := .Values.notification -}}
+{{- $nats := .Values.nats -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "config.iamPlatformAdminAddr" $c.iamPlatformAdminAddr "config.organizationPlatformAdminAddr" $c.organizationPlatformAdminAddr "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "project-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: project-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: project-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: project-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: project-admin
+        # audit-network-policies admits ingest senders by this label; without
+        # it, project-admin's audit events are dropped by the network.
+        app.kubernetes.io/name: project-admin
+    spec:
+      serviceAccountName: project-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: project-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: project-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # The shutdown sequence is 20s drain, 10s audit flush and 5s telemetry
+      # (.env.example), which must fit before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: project-admin
+          image: "{{ include "project-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "project-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.listen.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: PROJECT_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: PROJECT_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: PROJECT_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: PROJECT_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: PROJECT_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.serviceOperatorPort) | quote }}
+            - name: PROJECT_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: PROJECT_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $c.iamPlatformAdminAddr | quote }}
+            - name: PROJECT_ADMIN_ORGANIZATION_PLATFORM_ADMIN_ADDR
+              value: {{ $c.organizationPlatformAdminAddr | quote }}
+            {{- if $c.applicationPlatformAddr }}
+            - name: PROJECT_ADMIN_APPLICATION_PLATFORM_ADDR
+              value: {{ $c.applicationPlatformAddr | quote }}
+            {{- end }}
+            - name: PROJECT_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: PROJECT_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: PROJECT_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: PROJECT_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: PROJECT_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | int | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: PROJECT_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: PROJECT_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: PROJECT_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: PROJECT_ADMIN_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: PROJECT_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.alertmanager.url }}
+            - name: PROJECT_ADMIN_ALERTMANAGER_URL
+              value: {{ .Values.alertmanager.url | quote }}
+            {{- end }}
+            {{- if $nats.url }}
+            - name: PROJECT_ADMIN_NATS_URL
+              value: {{ $nats.url | quote }}
+            - name: PROJECT_ADMIN_NATS_REPLICAS
+              value: {{ $nats.replicas | int | quote }}
+            {{- end }}
+            {{- range $name, $value := dict "STANDBY_TARGET" .Values.capacity.standbyTarget "STANDBY_LEAD_DAYS" .Values.capacity.standbyLeadDays "HARDWARE_LEAD_DAYS" .Values.capacity.hardwareLeadDays "MARGIN_DAYS" .Values.capacity.marginDays "MIN_REMAINING_UNITS" .Values.capacity.minRemainingUnits "MIN_REMAINING_FUNCTIONS" .Values.capacity.minRemainingFunctions "ACTIVATE_BELOW_UNITS" .Values.capacity.autoActivate.belowUnits "ACTIVATE_BELOW_FUNCTIONS" .Values.capacity.autoActivate.belowFunctions }}
+            - name: PROJECT_ADMIN_CAPACITY_{{ $name }}
+              value: {{ $value | int | quote }}
+            {{- end }}
+            - name: PROJECT_ADMIN_CAPACITY_AUTO_ACTIVATE
+              value: {{ .Values.capacity.autoActivate.enabled | toString | quote }}
+            {{- if .Values.defaultClusterUnused }}
+            - name: PROJECT_ADMIN_DEFAULT_CLUSTER_UNUSED
+              value: "true"
+            {{- end }}
+            {{- if .Values.clusters }}
+            - name: PROJECT_ADMIN_CLUSTERS_FILE
+              value: /etc/minerva/clusters/clusters.json
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if .Values.clusters }}
+            - name: clusters
+              mountPath: /etc/minerva/clusters
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- if .Values.clusters }}
+        - name: clusters
+          configMap:
+            name: project-admin-clusters
+        {{- end }}
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory

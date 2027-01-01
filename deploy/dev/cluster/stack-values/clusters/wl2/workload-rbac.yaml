@@ -1,0 +1,14 @@
+# The Platform's services reach this cluster with their own projected ServiceAccount token, which
+# the apiserver trusts (oidc-trust.sh, run by `stack.sh workload`); they are bound as Users.
+platformIdentity:
+  mode: oidcUser
+
+# A workload-only cluster runs none of the Platform service charts, so nothing else creates the
+# ServiceAccount the JWKS proxy's token is minted for (kube-clusters.sh, write_project_admin_clusters_overlay).
+serviceAccounts:
+  create: true
+
+# Buckets and StorageCells are the Platform's, and its Storage processes get no credential for this
+# cluster. The component would also need a `storage` Namespace that nothing creates here.
+components:
+  storage: false

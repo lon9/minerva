@@ -1,0 +1,20 @@
+root = "."
+tmp_dir = "tmp/release-admin"
+
+[build]
+  cmd = "mkdir -p tmp && flock tmp/air-build.lock go build -ldflags='-s -w' -o ./tmp/release-admin/main ./cmd/release-admin"
+  bin = "./tmp/release-admin/main"
+  entrypoint = ["./tmp/release-admin/main"]
+  include_ext = ["go"]
+  exclude_dir = ["tmp", "node_modules", "web", "dist", ".git", "docs", "e2e", "scripts", "deploy", "cli", "cli-operator", "config", "sdk"]
+  exclude_regex = ["_test.go"]
+  delay = 300
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "2s"
+
+[log]
+  time = false
+
+[misc]
+  clean_on_exit = true

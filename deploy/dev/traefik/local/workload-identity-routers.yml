@@ -1,0 +1,33 @@
+# Local-dev-only copy of ../workload-identity-routers.yml, with iam-admin's
+# backend rewritten from its production k8s DNS name to localhost:8081
+# (IAM_ADMIN_HTTP_ADDR's default). Same shape and same rule as production:
+# no ForwardAuth (the projected ServiceAccountToken in the body is the
+# credential), exact single-procedure Path match, edge throttling only.
+
+http:
+  routers:
+    workload-identity-exchange-api:
+      rule: "Path(`/paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken`)"
+      entryPoints:
+        - web
+      service: iam-admin-workload-identity
+      middlewares:
+        - workload-identity-exchange-ratelimit
+        - workload-identity-exchange-inflight
+      priority: 100
+
+  middlewares:
+    workload-identity-exchange-ratelimit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 40
+    workload-identity-exchange-inflight:
+      inFlightReq:
+        amount: 50
+
+  services:
+    iam-admin-workload-identity:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8081"

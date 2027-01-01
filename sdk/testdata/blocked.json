@@ -1,0 +1,18 @@
+{
+  "$comment": "Golden fixtures for the blocked rule (docs/design/sdk-common-behavior.md section 8): a resource that is still moving but that no amount of waiting finishes. phase is the ResourcePhase name without the RESOURCE_PHASE_ prefix.",
+  "cases": [
+    { "name": "non-root image", "phase": "IN_PROGRESS", "reason": "NonRootRequired", "blocked": true },
+    { "name": "image pull failure", "phase": "IN_PROGRESS", "reason": "ImagePullFailed", "blocked": true },
+    { "name": "readiness probe failure", "phase": "IN_PROGRESS", "reason": "ReadinessProbeFailed", "blocked": true },
+    { "name": "out of memory", "phase": "IN_PROGRESS", "reason": "OutOfMemory", "blocked": true },
+    { "name": "crash loop", "phase": "IN_PROGRESS", "reason": "CrashLoop", "blocked": true },
+    { "name": "plain rollout", "phase": "IN_PROGRESS", "reason": "RollingOut", "blocked": false },
+    { "name": "quota may free up", "phase": "IN_PROGRESS", "reason": "QuotaExceeded", "blocked": false },
+    { "name": "already failed", "phase": "FAILED", "reason": "NonRootRequired", "blocked": false },
+    { "name": "a task that cannot delete what it owns", "phase": "DELETING", "reason": "DeletionBlocked", "blocked": true },
+    { "name": "a project cleanup waiting for an operator", "phase": "DELETING", "reason": "AwaitingOperator", "blocked": true },
+    { "name": "deletion still running", "phase": "DELETING", "reason": "Closing", "blocked": false },
+    { "name": "a deletion reason on a resource that is not deleting", "phase": "IN_PROGRESS", "reason": "DeletionBlocked", "blocked": false },
+    { "name": "a rollout reason on a resource that is deleting", "phase": "DELETING", "reason": "CrashLoop", "blocked": false }
+  ]
+}

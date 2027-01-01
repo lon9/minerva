@@ -1,0 +1,26 @@
+{
+  "name": "database_list_databases",
+  "description": "Lists the Databases in the given Environment, paginated via page_size/page_token. Set name to return only the Database with that name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

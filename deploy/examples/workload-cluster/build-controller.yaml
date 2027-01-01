@@ -1,0 +1,17 @@
+# Leader-elected with one standby (chart default: 1 replica); the budget renders from 2.
+replicas: 2
+config:
+  registryHost: registry.minerva.example
+  registryToken:
+    url: https://registry.minerva.example/token
+hydra:
+  tokenURL: https://hydra.minerva.example:8002/oauth2/token
+tagCleanup:
+  registryAdminAddr: minerva.example:8000
+logArchive:
+  storagePlatformAdminAddr: workload.minerva.example:8002
+  s3Endpoint: https://s3.minerva.example:8002
+notification:
+  workerAddr: workload.minerva.example:8002
+githubApp:
+  applicationPlatformAddr: workload.minerva.example:8002

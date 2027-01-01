@@ -1,0 +1,165 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $l := .Values.listen -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "config.workerAddr" $c.workerAddr "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "notification-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: notification-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: notification-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: notification-admin
+        app.kubernetes.io/name: notification-admin
+    spec:
+      serviceAccountName: notification-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: notification-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: notification-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: notification-admin
+          image: "{{ include "notification-admin.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "notification-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: platform
+              containerPort: {{ .Values.listen.platformPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          # The platform listener is not probed: a failing probe there would
+          # restart a replica whose tenant API is healthy.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: NOTIFICATION_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: NOTIFICATION_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: NOTIFICATION_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: NOTIFICATION_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: NOTIFICATION_ADMIN_PLATFORM_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.platformPort) | quote }}
+            - name: NOTIFICATION_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            {{- if and .Values.database.listenUrlSecretRef.name .Values.database.listenUrlSecretRef.key }}
+            - name: NOTIFICATION_ADMIN_LISTEN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.listenUrlSecretRef.name | quote }}
+                  key: {{ .Values.database.listenUrlSecretRef.key | quote }}
+            {{- end }}
+            - name: NOTIFICATION_ADMIN_WORKER_ADDR
+              value: {{ $c.workerAddr | quote }}
+            - name: NOTIFICATION_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: NOTIFICATION_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: NOTIFICATION_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- if .Values.secretEncryptionKeyRef }}
+            - name: NOTIFICATION_ADMIN_SECRET_ENCRYPTION_KEY_REF
+              value: {{ .Values.secretEncryptionKeyRef | quote }}
+            {{- end }}
+            {{- range .Values.secretEnv }}
+            - name: {{ .name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretRef.name | quote }}
+                  key: {{ .secretRef.key | quote }}
+            {{- end }}
+            {{- if .Values.audit.writerAddr }}
+            - name: NOTIFICATION_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ .Values.audit.writerAddr | quote }}
+            {{- if .Values.audit.sourceService }}
+            - name: NOTIFICATION_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ .Values.audit.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: NOTIFICATION_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $c.notificationSourceService }}
+            - name: NOTIFICATION_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $c.notificationSourceService | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: NOTIFICATION_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: NOTIFICATION_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory

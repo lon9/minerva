@@ -1,0 +1,18 @@
+{
+  "name": "project_delete_project",
+  "description": "Schedules the Project identified by project_id for deletion: it moves to DELETE_REQUESTED and returns immediately, and nothing is removed during the grace period (30 days by default), which UndeleteProject can cancel. After the grace period every service cleans up its data, including Volumes and Databases with deletion protection on, and the Project becomes DELETED; that cannot be undone. The caller must re-confirm the project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project to schedule for deletion. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

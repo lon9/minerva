@@ -1,0 +1,193 @@
+# ----- function-admin (Platform cluster) -----
+admin:
+  # false installs the dispatcher alone, as on a workload cluster: nothing of function-admin is
+  # rendered (nor its NetworkPolicy), and none of the other admin.* values is needed.
+  enabled: true
+
+  # Built and pushed outside this chart (make image-function-admin); nothing has
+  # a default so a release can never silently run an unintended build.
+  image:
+    repository: ""
+    tag: ""
+
+  # Stateless (state lives in the workload clusters' CRDs), so it scales
+  # horizontally behind Traefik.
+  replicas: 2
+
+  # Horizontal scaling (docs/architecture/scalability-design.md 4.1); see ai-admin/values.yaml.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+    # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+    extraMetrics: []
+  podDisruptionBudget:
+    enabled: true
+  topologySpread:
+    enabled: true
+    # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+    # scheduler ignores the node, and the replicas are spread over nothing.
+    zones: false
+
+  # Required by the process at startup; there are no defaults.
+  config:
+    # IamPlatformAdminService, used to self-grant project.environments.reader.
+    iamPlatformAdminAddr: ""
+    # Project Service's tenant API (the Traefik public entryPoint in production).
+    projectAddr: ""
+    # Optional; ProjectPlatformAdminService's address, used to reserve Function
+    # quota (ADR-0097). Empty turns the quota off.
+    projectPlatformAdminAddr: ""
+    # Optional; the platform registry. Set, it turns DeployFunction on and is the
+    # only registry an existing-image source may name. Empty leaves DeployFunction
+    # UNIMPLEMENTED.
+    registryHost: ""
+    # Optional; host:port of Traefik's "apps" entrypoint as reachable from
+    # function-admin, e.g. "traefik.traefik.svc:443". Set, it turns InvokeFunction
+    # (the Web Console's Invoke panel, ADR-0113) on. Empty leaves it
+    # FAILED_PRECONDITION. The endpoint's certificate must verify against the
+    # system roots, or against invokeCASecret when that names a Secret holding
+    # the CA of a private issuer.
+    invokeAddr: ""
+    invokeCASecret:
+      name: ""
+      key: ca.crt
+
+  # function-admin's own trusted ServiceAccount (Client Credentials Grant). The
+  # secret is read from an existing Secret, never a value.
+  # The internal listeners re-verify the caller's bearer token instead of trusting
+  # ForwardAuth's headers alone (ADR-0141 Decision 3). All three are required;
+  # audience is the gateway audience (hydralogin.GatewayAudience, "minerva-gateway").
+  jwt:
+    jwksURL: ""
+    issuer: ""
+    audience: ""
+  hydra:
+    tokenURL: ""
+    clientID: ""
+    clientSecretRef:
+      name: ""
+      key: ""
+
+  # Off unless writerAddr is set; sourceService empty keeps the process default
+  # ("function").
+  audit:
+    writerAddr: ""
+    sourceService: ""
+
+  # `http` is the public listener behind Traefik. `serviceOperator` serves
+  # ServiceOperatorService (ADR-0029) and FunctionPlatformService and must never
+  # sit behind the public entryPoint.
+  service:
+    httpPort: 8115
+    serviceOperatorPort: 8116
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# The workload clusters function-admin reaches (ADR-0097). Leave `secretName` empty
+# for a single-cluster setup: the in-cluster config then serves the "default"
+# cluster. Otherwise `secretName` names an existing Secret holding one
+# "<cluster id>.kubeconfig" key per cluster. The Secret is mounted as a
+# directory and read again while the process runs, so a cluster that is added,
+# changed or removed there is served without a restart. The kubeconfigs must
+# reference their credentials with `tokenFile`, not embed them.
+kubeClusters:
+  secretName: ""
+  # Cluster IDs to mount a token for, declared before the cluster exists: a cluster added later with
+  # a listed ID needs no new Pod definition. Listing an ID needs `secretName`.
+  tokenClusterIDs: []
+  # Non-empty mounts one projected ServiceAccount token (kubelet renews it) for each cluster of
+  # `tokenClusterIDs` except "default", with the audience <prefix>-<cluster id>, at
+  # /var/run/secrets/minerva-workload/<cluster id>/token. A cluster's kubeconfig points `tokenFile`
+  # at its own path. Each workload apiserver trusts this cluster's issuer and only its own audience,
+  # so a token one cluster receives is not accepted by another (ADR-0097, ADR-0147); its
+  # workload-rbac binds this ServiceAccount as a User. Empty mounts nothing (the kubeconfig brings
+  # its own token).
+  tokenAudiencePrefix: ""
+  tokenExpirationSeconds: 3600
+
+# Workload cluster, dispatcher only: the ConfigMap (key ca.crt) in the release Namespace holding
+# the server CA of the Platform's workload entryPoint. When set, the dispatcher's connections to
+# PubSub and Hydra use TLS and trust it. Empty keeps in-cluster plaintext.
+platformCA:
+  configMapName: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# ----- function-trigger-dispatcher (every workload cluster, ADR-0110) -----
+# Off by default: it only matters where Functions declare PubSub triggers.
+dispatcher:
+  enabled: false
+
+  image:
+    repository: ""
+    tag: ""
+
+  # false where another release already creates the ServiceAccount function-trigger-dispatcher
+  # (workload-rbac with serviceAccounts.create).
+  serviceAccount:
+    create: true
+
+  # Always one: each trigger holds one NATS Consumer, and two dispatchers would
+  # fetch from the same Consumer and deliver in parallel.
+  replicas: 1
+
+  # /metrics only; scraped by Pod annotation (deploy/helm/prometheus annotated-pods job).
+  metricsPort: 8127
+
+  config:
+    # PubSub Service's tenant API: Traefik's web entryPoint inside the Platform, its workload
+    # entryPoint (with platformCA) from a workload cluster. Required.
+    pubsubAddr: ""
+    # true opens NATS connections with the TLS handshake, which Traefik needs to route the tenant
+    # NATS by SNI (workload clusters). The server must accept it (handshake_first: auto).
+    natsTLSFirst: false
+    # Go durations; empty keeps the process default (see cmd/function-trigger-dispatcher).
+    syncInterval: ""
+    credentialTTL: ""
+    renewBefore: ""
+    retryDelay: ""
+    callTimeout: ""
+    fetchWait: ""
+    nakDelay: ""
+
+  # Its own trusted ServiceAccount in the "function" service group. The secret
+  # is read from an existing Secret, never a value.
+  hydra:
+    tokenURL: ""
+    clientID: ""
+    clientSecretRef:
+      name: ""
+      key: ""
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Required with admin.enabled. Admits ingress to both listeners from the Traefik namespace only:
+# the service trusts the X-Minerva-Principal-* headers Traefik's ForwardAuth
+# sets, so no other Pod may reach its ports. Egress is left open.
+# prometheusNamespace additionally admits the /metrics scrape on the tenant port.
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""

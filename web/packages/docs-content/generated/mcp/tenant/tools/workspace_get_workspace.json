@@ -1,0 +1,25 @@
+{
+  "name": "workspace_get_workspace",
+  "description": "Returns the workspace identified by workspace_id, including its image, network, expire_time and status.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "workspace_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

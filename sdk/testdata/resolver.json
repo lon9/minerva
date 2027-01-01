@@ -1,0 +1,96 @@
+{
+  "$comment": "Golden fixtures for credential resolution and User refresh (docs/design/sdk-common-behavior.md sections 1, 3, 4). Harness contract: token endpoint is <base>/token, gateway origin is <base>; the Workload Identity exchange is POST <base>/paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken. responses.token / responses.exchange are queues (the last entry repeats). explicit is the explicit ServiceAccount; env is the whole process environment; wiTokenFile=true creates the projected token file (false: the path does not exist); store is the credentials.json content (null: no file; an expiry of +<n>s means n seconds after the start of the case) and profile selects the entry. expect.requests (omitted when the count is a library detail, e.g. Go oauth2 retries a rejected refresh with another auth style) lists the HTTP requests in order: path plus the form fields named in form (subset match). expect.error is true when token() fails; errorContains is a substring of the message. expect.store is the saved entry per profile after the call (subset match).",
+  "cases": [
+    {
+      "name": "explicit ServiceAccount wins over env and saved credentials",
+      "explicit": { "clientId": "x", "clientSecret": "y" },
+      "env": { "MINERVA_SERVICE_ACCOUNT_CLIENT_ID": "e", "MINERVA_SERVICE_ACCOUNT_CLIENT_SECRET": "e" },
+      "store": { "p": { "service_account_client_id": "saved", "service_account_client_secret": "s" } },
+      "profile": "p",
+      "responses": { "token": [{ "json": { "access_token": "explicit", "expires_in": 3600 } }] },
+      "expect": { "token": "explicit", "requests": [{ "path": "/token", "form": { "grant_type": "client_credentials", "audience": "minerva-gateway" } }] }
+    },
+    {
+      "name": "env vars are used when both are set",
+      "env": { "MINERVA_SERVICE_ACCOUNT_CLIENT_ID": "e", "MINERVA_SERVICE_ACCOUNT_CLIENT_SECRET": "s" },
+      "responses": { "token": [{ "json": { "access_token": "env", "expires_in": 3600 } }] },
+      "expect": { "token": "env", "requests": [{ "path": "/token", "form": { "audience": "minerva-gateway" } }] }
+    },
+    {
+      "name": "env vars are ignored when only one is set",
+      "env": { "MINERVA_SERVICE_ACCOUNT_CLIENT_ID": "e" },
+      "expect": { "error": true, "errorContains": "no credentials configured", "requests": [] }
+    },
+    {
+      "name": "Workload Identity is used when the token file exists, before saved credentials",
+      "wiTokenFile": true,
+      "store": { "p": { "service_account_client_id": "saved", "service_account_client_secret": "s" } },
+      "profile": "p",
+      "responses": { "exchange": [{ "json": { "accessToken": "wi", "expiresInSeconds": 300 } }] },
+      "expect": { "token": "wi", "requests": [{ "path": "/paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken" }] }
+    },
+    {
+      "name": "env vars win over Workload Identity",
+      "wiTokenFile": true,
+      "env": { "MINERVA_SERVICE_ACCOUNT_CLIENT_ID": "e", "MINERVA_SERVICE_ACCOUNT_CLIENT_SECRET": "s" },
+      "responses": { "token": [{ "json": { "access_token": "env", "expires_in": 3600 } }] },
+      "expect": { "token": "env", "requests": [{ "path": "/token" }] }
+    },
+    {
+      "name": "without the token file a saved ServiceAccount is used",
+      "wiTokenFile": false,
+      "store": { "p": { "service_account_client_id": "saved", "service_account_client_secret": "s" } },
+      "profile": "p",
+      "responses": { "token": [{ "json": { "access_token": "saved-sa", "expires_in": 3600 } }] },
+      "expect": { "token": "saved-sa", "requests": [{ "path": "/token", "form": { "audience": "minerva-gateway" } }] }
+    },
+    {
+      "name": "no credentials at all fails",
+      "expect": { "error": true, "errorContains": "no credentials configured", "requests": [] }
+    },
+    {
+      "name": "a missing saved profile fails",
+      "store": { "other": { "refresh_token": "r" } },
+      "profile": "nope",
+      "expect": { "error": true, "errorContains": "no saved credentials for profile", "requests": [] }
+    },
+    {
+      "name": "a valid saved access token is returned without a request",
+      "store": { "p": { "refresh_token": "r", "access_token": "live", "expiry": "2999-01-01T00:00:00Z" } },
+      "profile": "p",
+      "expect": { "token": "live", "requests": [] }
+    },
+    {
+      "name": "an access token about to expire is refreshed (10 second margin)",
+      "store": { "p": { "refresh_token": "r1", "access_token": "old", "expiry": "+5s" } },
+      "profile": "p",
+      "responses": { "token": [{ "json": { "access_token": "new", "expires_in": 3600 } }] },
+      "expect": { "token": "new", "requests": [{ "path": "/token", "form": { "grant_type": "refresh_token", "refresh_token": "r1" } }] }
+    },
+    {
+      "name": "an expired access token is refreshed and written back with the rotated refresh_token",
+      "store": { "p": { "refresh_token": "r1", "access_token": "old", "expiry": "1970-01-01T00:00:00Z" } },
+      "profile": "p",
+      "responses": { "token": [{ "json": { "access_token": "new", "refresh_token": "r2", "expires_in": 3600 } }] },
+      "expect": {
+        "token": "new",
+        "requests": [{ "path": "/token", "form": { "grant_type": "refresh_token", "refresh_token": "r1" } }],
+        "store": { "p": { "refresh_token": "r2", "access_token": "new" } }
+      }
+    },
+    {
+      "name": "the saved refresh_token is kept when the response omits it",
+      "store": { "p": { "refresh_token": "keep", "expiry": "1970-01-01T00:00:00Z" } },
+      "profile": "p",
+      "responses": { "token": [{ "json": { "access_token": "new", "expires_in": 3600 } }] },
+      "expect": { "token": "new", "requests": [{ "path": "/token" }], "store": { "p": { "refresh_token": "keep", "access_token": "new" } } }
+    },
+    {
+      "name": "a rejected refresh fails",
+      "store": { "p": { "refresh_token": "r", "expiry": "1970-01-01T00:00:00Z" } },
+      "profile": "p",
+      "responses": { "token": [{ "status": 400, "json": { "error": "invalid_grant" } }] },
+      "expect": { "error": true, "errorContains": "refresh user access token" }
+    }
+  ]
+}

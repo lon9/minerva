@@ -1,0 +1,23 @@
+# SPIKE (spike/tenant-nats-separate-cluster): the Tenant NATS runs on a separate NATS cluster (here
+# wl2) and the Platform, its trigger dispatcher and the workload clusters dial the client port
+# directly at minerva-dev-wl2-control-plane:30422. No Traefik in the data path: NATS terminates TLS
+# itself, so production fronts it with a LoadBalancer Service on the NATS cluster. kind-only: the
+# Cilium policy admits the "world" identity the SNATed NodePort traffic carries
+# (platform-expose-policy.yaml explains why a standard ipBlock never matches).
+apiVersion: v1
+kind: Service
+metadata: {name: nats-cluster-expose, namespace: nats-tenant}
+spec:
+  type: NodePort
+  selector: {app: nats-tenant}
+  ports:
+    - {name: client, port: 4222, targetPort: client, nodePort: 30422}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: nats-cluster-expose-client, namespace: nats-tenant}
+spec:
+  endpointSelector: {matchLabels: {app: nats-tenant}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "4222", protocol: TCP}]}]

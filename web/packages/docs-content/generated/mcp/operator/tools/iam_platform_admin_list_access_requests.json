@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_list_access_requests",
+  "description": "Lists access requests across every Project in one queue shared by all registered Operators, paginated via page_size/page_token. This is the platform-wide view, not the per-Project list that the tenant IAM tools return. Use it to see what is waiting for a decision; approving or rejecting a request is done with the tenant IAM tools, not here. Read-only. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

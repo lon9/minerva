@@ -1,0 +1,19 @@
+# Kind: the Storage Service's and the Application execution platform's rights. The
+# service charts create their own ServiceAccounts, so this chart must not create them again.
+serviceAccounts:
+  create: false
+components:
+  application: true
+  build: true
+  config: true
+  orchestrator: true
+  release: true
+  routing: true
+  storage: true
+  webhook: true
+  database: true
+  kv: true
+  workspace: true
+  workloadobs: true
+  function: true
+  functionDispatcher: true

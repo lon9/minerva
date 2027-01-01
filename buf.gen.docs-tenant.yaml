@@ -1,0 +1,14 @@
+version: v2
+# Tenant API reference (web/packages/docs-content/generated/api). Run via scripts/generate-api-docs.sh,
+# which passes --exclude-path for the operator-facing protos so they never reach the tenant Web Console.
+plugins:
+  - local: protoc-gen-doc
+    out: web/packages/docs-content/generated/api
+    opt: markdown,index.md
+    # Default "directory" strategy invokes protoc-gen-doc once per proto
+    # directory (4 concurrently, one per proto/paas/*/v1 package), each
+    # producing its own complete index.md and racing to "win" the same
+    # output path - non-deterministic output covering only one arbitrary
+    # package. "all" invokes it once with every file, as a single combined
+    # index.
+    strategy: all

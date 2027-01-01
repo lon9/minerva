@@ -1,0 +1,19 @@
+{
+  "name": "organization_create_organization",
+  "description": "Creates a new Organization with the given name and returns it, including its newly assigned organization_id. The caller becomes its first member with role \"owner\".",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Human-readable name for the new Organization."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

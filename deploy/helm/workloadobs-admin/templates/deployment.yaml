@@ -1,0 +1,197 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $k := .Values.kubeClusters -}}
+{{- $b := .Values.backends -}}
+{{- $a := .Values.audit -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- $mount := "/etc/minerva/kubeconfigs" -}}
+{{- /* ADR-0147: one token per workload cluster, each with its own audience; "default" is this cluster. */ -}}
+{{- $tokenClusters := list -}}
+{{- if and $k.tokenAudiencePrefix $k.tokenClusterIDs -}}
+{{- $tokenClusters = without ($k.tokenClusterIDs | uniq | sortAlpha) "default" -}}
+{{- end -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "config.iamPlatformAdminAddr" $c.iamPlatformAdminAddr "config.projectAddr" $c.projectAddr "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "workloadobs-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- if $k.tokenClusterIDs -}}
+{{- include "workloadobs-admin.requireNonEmpty" (dict "name" "kubeClusters.secretName (kubeClusters.tokenClusterIDs is set)" "value" $k.secretName) -}}
+{{- end -}}
+{{- $limitEnv := dict "logMaxLines" "WORKLOADOBS_ADMIN_LOG_MAX_LINES" "logMaxRange" "WORKLOADOBS_ADMIN_LOG_MAX_RANGE" "queryTimeout" "WORKLOADOBS_ADMIN_QUERY_TIMEOUT" "followMax" "WORKLOADOBS_ADMIN_FOLLOW_MAX" "followPerProject" "WORKLOADOBS_ADMIN_FOLLOW_PER_PROJECT" "metricsMaxRange" "WORKLOADOBS_ADMIN_METRICS_MAX_RANGE" "metricsMinStep" "WORKLOADOBS_ADMIN_METRICS_MIN_STEP" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workloadobs-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: workloadobs-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: workloadobs-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: workloadobs-admin
+    spec:
+      serviceAccountName: workloadobs-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: workloadobs-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: workloadobs-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: workloadobs-admin
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: svc-operator
+              containerPort: {{ .Values.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: WORKLOADOBS_ADMIN_JWKS_URL
+              value: {{ required "jwt.jwksURL is required" .Values.jwt.jwksURL | quote }}
+            - name: WORKLOADOBS_ADMIN_JWT_ISSUER
+              value: {{ required "jwt.issuer is required" .Values.jwt.issuer | quote }}
+            - name: WORKLOADOBS_ADMIN_JWT_AUDIENCE
+              value: {{ required "jwt.audience is required" .Values.jwt.audience | quote }}
+            - name: WORKLOADOBS_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: WORKLOADOBS_ADMIN_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.serviceOperatorPort) | quote }}
+            - name: WORKLOADOBS_ADMIN_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $c.iamPlatformAdminAddr | quote }}
+            - name: WORKLOADOBS_ADMIN_PROJECT_ADDR
+              value: {{ $c.projectAddr | quote }}
+            {{- if $c.applicationPlatformAddr }}
+            - name: WORKLOADOBS_ADMIN_APPLICATION_PLATFORM_ADDR
+              value: {{ $c.applicationPlatformAddr | quote }}
+            - name: WORKLOADOBS_ADMIN_FUNCTION_PLATFORM_ADDR
+              value: {{ required "config.functionPlatformAddr is required with config.applicationPlatformAddr" $c.functionPlatformAddr | quote }}
+            {{- end }}
+            - name: WORKLOADOBS_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: WORKLOADOBS_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: WORKLOADOBS_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: WORKLOADOBS_ADMIN_VICTORIALOGS_NAMESPACE
+              value: {{ $b.victoriaLogs.namespace | quote }}
+            - name: WORKLOADOBS_ADMIN_VICTORIALOGS_SERVICE
+              value: {{ $b.victoriaLogs.service | quote }}
+            - name: WORKLOADOBS_ADMIN_VICTORIALOGS_PORT
+              value: {{ $b.victoriaLogs.port | quote }}
+            - name: WORKLOADOBS_ADMIN_PROMETHEUS_NAMESPACE
+              value: {{ $b.prometheus.namespace | quote }}
+            - name: WORKLOADOBS_ADMIN_PROMETHEUS_SERVICE
+              value: {{ $b.prometheus.service | quote }}
+            - name: WORKLOADOBS_ADMIN_PROMETHEUS_PORT
+              value: {{ $b.prometheus.port | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: WORKLOADOBS_ADMIN_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- range $key, $envName := $limitEnv }}
+            {{- with index $.Values.limits $key }}
+            - name: {{ $envName }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $k.secretName }}
+            - name: PLATFORM_KUBE_CLUSTERS_DIR
+              value: {{ $mount | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: WORKLOADOBS_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: WORKLOADOBS_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+            {{- if $k.secretName }}
+            - name: kubeconfigs
+              mountPath: {{ $mount }}
+              readOnly: true
+            {{- if $tokenClusters }}
+            - name: workload-token
+              mountPath: /var/run/secrets/minerva-workload
+              readOnly: true
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory
+        {{- if $k.secretName }}
+        - name: kubeconfigs
+          secret:
+            secretName: {{ $k.secretName | quote }}
+        {{- if $tokenClusters }}
+        - name: workload-token
+          projected:
+            sources:
+              {{- range $id := $tokenClusters }}
+              - serviceAccountToken:
+                  audience: {{ printf "%s-%s" $k.tokenAudiencePrefix $id | quote }}
+                  expirationSeconds: {{ $k.tokenExpirationSeconds }}
+                  path: {{ printf "%s/token" $id | quote }}
+              {{- end }}
+        {{- end }}
+        {{- end }}

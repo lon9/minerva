@@ -1,0 +1,23 @@
+{
+  "name": "pub_sub_delete_subscription",
+  "description": "Deletes the Subscription and its delivery progress. The Topic and its messages are kept. The caller must re-confirm the subscription_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Subscription."
+      },
+      "subscription_id": {
+        "type": "string",
+        "description": "Id of the Subscription to delete."
+      }
+    },
+    "required": [
+      "project_id",
+      "subscription_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

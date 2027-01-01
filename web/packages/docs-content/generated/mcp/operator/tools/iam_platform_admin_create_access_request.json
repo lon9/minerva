@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_create_access_request",
+  "description": "Submits an access request for requested_role_id on project_id, on behalf of the calling Operator. The requester is always the caller, taken from the authenticated session and never from the request. The request stays pending until a Project administrator approves or rejects it with the tenant IAM tools, and only that approval creates a RoleBinding, so calling this grants nothing by itself. Withdraw it with WithdrawAccessRequest while it is pending.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "requested_role_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

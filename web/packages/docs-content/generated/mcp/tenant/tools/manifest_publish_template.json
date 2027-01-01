@@ -1,0 +1,28 @@
+{
+  "name": "manifest_publish_template",
+  "description": "Publishes one version of a template of project_id to its Organization. Everyone who can list templates in any Project of the Organization then reads the whole manifest, parameter defaults included. Only an Organization owner may call it. Adding a version does not change what is published.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Project that owns the template."
+      },
+      "template_id": {
+        "type": "string",
+        "description": "Id of the template."
+      },
+      "version": {
+        "type": "integer",
+        "description": "Version to publish."
+      }
+    },
+    "required": [
+      "project_id",
+      "template_id",
+      "version"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

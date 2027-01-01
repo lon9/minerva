@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package paas.function.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/function/v1;functionv1";
+
+// FunctionPlatformService is an internal RPC called only by other platform services.
+// It is served on function-admin's internal-only listener (the same as ServiceOperatorService)
+// and is not exposed on the public Traefik entrypoint. Only the trusted_system_service claim is authorized.
+service FunctionPlatformService {
+  // Verifies that the Function actually exists in the given Project and Environment.
+  // IAM uses it when creating a WorkloadIdentityBinding, to guarantee that the subject being bound
+  // belongs to a Function of the caller's Project (ADR-0063).
+  // NOT_FOUND if it does not exist or the Project/Environment does not match.
+  rpc VerifyFunctionOwnership(VerifyFunctionOwnershipRequest) returns (VerifyFunctionOwnershipResponse);
+}
+
+message VerifyFunctionOwnershipRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string function_id = 3;
+}
+
+message VerifyFunctionOwnershipResponse {
+  // cluster_id is the workload cluster the Function's Project lives on
+  // (ADR-0097). IAM uses it to bind the workload to that cluster's issuer.
+  string cluster_id = 1;
+}

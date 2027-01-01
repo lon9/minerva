@@ -1,0 +1,152 @@
+# Autoscaled workers for a k3s server that Cluster API does not manage (w1), on Vultr.
+# Applied to the management cluster after the Secrets and status described in README.md.
+# The VultrCluster is paused: Cluster API requires an infrastructureRef, and the provider's
+# VultrCluster controller would create a paid Load Balancer. Paused, it does nothing; its
+# status is written by hand (README.md).
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: ${CLUSTER}
+spec:
+  controlPlaneEndpoint: {host: "${SERVER_HOST}", port: 6443}
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: VultrCluster
+    name: ${CLUSTER}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+kind: VultrCluster
+metadata:
+  name: ${CLUSTER}
+  annotations:
+    cluster.x-k8s.io/paused: "true"
+spec:
+  region: ${REGION}
+---
+apiVersion: bootstrap.cluster.x-k8s.io/v1beta2
+kind: KThreesConfigTemplate
+metadata:
+  name: ${CLUSTER}-workers
+spec:
+  template:
+    spec:
+      files:
+        # pkg/k3snode's containerd template; base64 because bootstrap data is a Jinja template.
+        - path: /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+          permissions: "0644"
+          encoding: base64
+          content: e3sgdGVtcGxhdGUgImJhc2UiIC4gfX0KCltwbHVnaW5zLidpby5jb250YWluZXJkLmNyaS52MS5ydW50aW1lJy5jb250YWluZXJkLnJ1bnRpbWVzLnJ1bnNjXQogIHJ1bnRpbWVfdHlwZSA9ICJpby5jb250YWluZXJkLnJ1bnNjLnYxIgo=
+        # pkg/k3snode's sysctls.
+        - path: /etc/sysctl.d/90-minerva.conf
+          permissions: "0644"
+          encoding: base64
+          content: bmV0LmlwdjQuaXBfZm9yd2FyZCA9IDEKZnMuaW5vdGlmeS5tYXhfdXNlcl9pbnN0YW5jZXMgPSAxMDI0CmZzLmlub3RpZnkubWF4X3VzZXJfd2F0Y2hlcyA9IDUyNDI4OAo=
+        # The provider turns IPv6 on, and the limits are IPv4 only.
+        - path: /etc/sysctl.d/91-no-ipv6.conf
+          permissions: "0644"
+          encoding: base64
+          content: bmV0LmlwdjYuY29uZi5hbGwuZGlzYWJsZV9pcHY2ID0gMQpuZXQuaXB2Ni5jb25mLmRlZmF1bHQuZGlzYWJsZV9pcHY2ID0gMQo=
+      agentConfig:
+        nodeTaints: ["minerva.dev/autoscaled=true:NoSchedule"]
+      preK3sCommands:
+        # gVisor, as pkg/k3snode/files/install.sh installs it (a test keeps the block equal).
+        - |
+          (
+          set -eu
+          GVISOR_RELEASE=20260921.0
+          apt-get -o DPkg::Lock::Timeout=300 update
+          apt-get -o DPkg::Lock::Timeout=300 install -y ca-certificates curl bzip2
+          tmp=$(mktemp -d)
+          base=https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/$(uname -m)
+          curl -fsSL -o "$tmp/gvisor.tar.bz2" "$base/gvisor.tar.bz2"
+          curl -fsSL -o "$tmp/gvisor.tar.bz2.sha512" "$base/gvisor.tar.bz2.sha512"
+          (cd "$tmp" && sha512sum -c gvisor.tar.bz2.sha512)
+          mkdir "$tmp/out"
+          tar -xjf "$tmp/gvisor.tar.bz2" -C "$tmp/out"
+          cp -a "$tmp/out/." /usr/local/bin/
+          chmod 0755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
+          if [ -d /usr/local/bin/gvisor-bin ]; then chmod -R 0755 /usr/local/bin/gvisor-bin; fi
+          rm -rf "$tmp"
+          sysctl -w net.ipv4.ip_forward=1 fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
+          )
+        # Applies the sysctls above and installs gVisor, as pkg/k3snode/files/install.sh does
+        # (a test keeps the block equal).
+        - |
+          (
+          set -eu
+          sysctl --system
+          GVISOR_RELEASE=20260921.0
+          export DEBIAN_FRONTEND=noninteractive
+          # The image's own apt may run at first boot and hold the lists lock, which
+          # DPkg::Lock::Timeout does not wait for.
+          i=0
+          until apt-get -o DPkg::Lock::Timeout=300 update; do
+            i=$((i + 1))
+            [ "$i" -lt 60 ] || { echo "apt-get update still fails after 5 minutes" >&2; exit 1; }
+            sleep 5
+          done
+          apt-get -o DPkg::Lock::Timeout=300 install -y ca-certificates curl bzip2
+
+          # gVisor: the release tarball for this node's architecture, verified against its sha512, as
+          # in deploy/dev/cluster/up.sh.
+          tmp=$(mktemp -d)
+          base=https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/$(uname -m)
+          curl -fsSL -o "$tmp/gvisor.tar.bz2" "$base/gvisor.tar.bz2"
+          curl -fsSL -o "$tmp/gvisor.tar.bz2.sha512" "$base/gvisor.tar.bz2.sha512"
+          (cd "$tmp" && sha512sum -c gvisor.tar.bz2.sha512)
+          mkdir "$tmp/out"
+          tar -xjf "$tmp/gvisor.tar.bz2" -C "$tmp/out"
+          cp -a "$tmp/out/." /usr/local/bin/
+          chmod 0755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
+          if [ -d /usr/local/bin/gvisor-bin ]; then chmod -R 0755 /usr/local/bin/gvisor-bin; fi
+          rm -rf "$tmp"
+          )
+        # Cluster API matches a Node to its Machine by providerID. Without this, k3s sets k3s://.
+        - |
+          mkdir -p /etc/rancher/k3s/config.yaml.d
+          id=$(curl -fsS --retry 10 --retry-connrefused http://169.254.169.254/v1.json |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["instance-v2-id"])')
+          printf 'kubelet-arg+:\n  - provider-id=vultr://%s\n' "$id" >/etc/rancher/k3s/config.yaml.d/90-provider-id.yaml
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+kind: VultrMachineTemplate
+metadata:
+  name: ${CLUSTER}-workers
+spec:
+  template:
+    spec:
+      region: ${REGION}
+      planID: ${PLAN}
+      snapshot_id: ${SNAPSHOT_ID}
+      vpc_id: ${VPC_ID}
+      firewall_group_id: ${FIREWALL_GROUP_ID}
+      sshKey: ["${SSH_KEY_ID}"]
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineDeployment
+metadata:
+  name: ${CLUSTER}-workers
+  annotations:
+    cluster.x-k8s.io/cluster-api-autoscaler-node-group-min-size: "0"
+    cluster.x-k8s.io/cluster-api-autoscaler-node-group-max-size: "1"
+    capacity.cluster-autoscaler.kubernetes.io/taints: "minerva.dev/autoscaled=true:NoSchedule"
+    capacity.cluster-autoscaler.kubernetes.io/cpu: "${NODE_CPU}"
+    capacity.cluster-autoscaler.kubernetes.io/memory: "${NODE_MEMORY}"
+spec:
+  clusterName: ${CLUSTER}
+  replicas: 0
+  selector:
+    matchLabels: {}
+  template:
+    spec:
+      clusterName: ${CLUSTER}
+      version: ${K3S_VERSION}
+      bootstrap:
+        configRef:
+          apiGroup: bootstrap.cluster.x-k8s.io
+          kind: KThreesConfigTemplate
+          name: ${CLUSTER}-workers
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: VultrMachineTemplate
+        name: ${CLUSTER}-workers

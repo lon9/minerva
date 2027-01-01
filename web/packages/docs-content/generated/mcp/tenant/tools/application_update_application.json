@@ -1,0 +1,249 @@
+{
+  "name": "application_update_application",
+  "description": "Changes only the fields named in update_mask, taken from resource: displayName, scaling, resources, autoBuild, accessAuth or labels (paths are lowerCamelCase, nested ones like scaling.minReplicas are allowed, \"*\" replaces all of them). name and kind cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the Application. An update without it is refused (INVALID_ARGUMENT); if the Application changed since that read it fails with ABORTED, so read it again and retry. Does not change which Release is running.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Id of the Application to update."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "access_auth": {
+            "type": "string",
+            "enum": [
+              "APPLICATION_AUTH_UNSPECIFIED",
+              "APPLICATION_AUTH_IAM",
+              "APPLICATION_AUTH_PUBLIC"
+            ]
+          },
+          "active_release_ref": {
+            "type": "string"
+          },
+          "application_id": {
+            "type": "string"
+          },
+          "auto_build": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "description": "Branch whose pushes trigger a Build, e.g. \"main\". Pushes to other branches are ignored."
+              },
+              "builder": {
+                "type": "string",
+                "description": "Build tool: \"buildpacks\" or \"buildkit\". Empty means buildpacks, except on an arm64 cluster (Environment.cluster_arch), where Buildpacks is unavailable: empty is stored as buildkit and \"buildpacks\" is INVALID_ARGUMENT."
+              },
+              "context_dir": {
+                "type": "string",
+                "description": "Directory inside the repository that is built, e.g. \"services/api\" in a monorepo; empty means the repository root. A relative path without \"..\", leading \"/\" or backslash."
+              },
+              "credential_ref": {
+                "type": "string",
+                "description": "Name of the GitCredential in the Environment used to clone a private repository; empty for a public one."
+              },
+              "dockerfile_path": {
+                "type": "string",
+                "description": "Dockerfile to build, as a path from the repository root (not from context_dir), e.g. \"deploy/Dockerfile.api\"; empty means \u003ccontext_dir\u003e/Dockerfile. Only the \"buildkit\" builder reads it, so it must be set with builder \"buildkit\". A relative path without \"..\", leading \"/\" or backslash."
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "Whether pushes trigger Builds. Set false to keep the settings but stop building."
+              },
+              "url": {
+                "type": "string",
+                "description": "Git repository to clone, https:// or ssh://. May be left empty when credential_ref is a GitHub App credential: the repository it selects is stored here. The URL inside a push payload is never trusted."
+              }
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current_release_ref": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "APPLICATION_KIND_UNSPECIFIED",
+              "APPLICATION_KIND_WEB",
+              "APPLICATION_KIND_WORKER"
+            ]
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Application. `apply --prune` deletes only Applications that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "ready_replicas": {
+            "type": "integer"
+          },
+          "resources": {
+            "type": "object",
+            "properties": {
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "string",
+                    "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                  },
+                  "memory": {
+                    "type": "string",
+                    "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                  }
+                },
+                "description": "Per-replica ceilings."
+              },
+              "requests": {
+                "type": "object",
+                "properties": {
+                  "cpu": {
+                    "type": "string",
+                    "description": "CPU quantity, e.g. \"500m\" or \"2\"."
+                  },
+                  "memory": {
+                    "type": "string",
+                    "description": "Memory quantity, e.g. \"256Mi\" or \"1Gi\"."
+                  }
+                },
+                "description": "Guaranteed per-replica resources."
+              }
+            }
+          },
+          "scaling": {
+            "type": "object",
+            "properties": {
+              "max_replicas": {
+                "type": "integer",
+                "description": "Highest replica count; must be at least min_replicas."
+              },
+              "metric": {
+                "type": "string",
+                "description": "Resource the autoscaler follows: CPU or MEMORY.",
+                "enum": [
+                  "SCALING_METRIC_UNSPECIFIED",
+                  "SCALING_METRIC_CPU",
+                  "SCALING_METRIC_MEMORY"
+                ]
+              },
+              "min_replicas": {
+                "type": "integer",
+                "description": "Lowest replica count, at least 1."
+              },
+              "target_utilization": {
+                "type": "integer",
+                "description": "Target average utilization percentage, 1-100."
+              }
+            }
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mount_path": {
+                  "type": "string",
+                  "description": "Absolute path inside the container, at most 128 characters, no \"..\" or \"//\". Not /, /proc, /sys, /dev, /etc, /var/run or anything below them. Each mount_path is used once per Application or Job."
+                },
+                "volume_id": {
+                  "type": "string",
+                  "description": "Id of a Volume in the same Environment."
+                }
+              }
+            },
+            "description": "Volumes mounted into the container. With any READ_WRITE_ONCE Volume the Application runs exactly one replica (scaling.minReplicas = maxReplicas = 1); if every mounted Volume is READ_WRITE_MANY it may run several. With any Volume it is replaced by stopping the old Pods first (a rollout briefly has no Pod) and cannot use canary or blue/green. File locks (flock, fcntl) do not work on a shared Volume. Needs the volume mount permission."
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change, e.g. \"displayName,scaling.minReplicas\" (lowerCamelCase). Updatable: displayName, scaling, resources, autoBuild, accessAuth, volumes (replaced as a whole), labels (replaces the whole label set). Fields not listed are kept. autoBuild is replaced as a whole when named."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

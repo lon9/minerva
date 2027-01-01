@@ -1,0 +1,19 @@
+{
+  "name": "project_create_project",
+  "description": "Creates a new Project with the given name under organization_id and returns it, including its newly assigned project_id. A Project is the top-level scope for environments, IAM RoleBindings, and enabled services, and always belongs to exactly one Organization (the caller must be a member of organization_id).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Human-readable name for the new Project."
+      },
+      "organization_id": {
+        "type": "string",
+        "description": "Id of the Organization that will own the new Project. Required - the caller must already be a member of this Organization."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,20 @@
+{
+  "name": "ai_design_architecture",
+  "description": "Starts designing an architecture from natural-language requirements in project_id (environment_id is optional) and returns the run at once. Wait for it with wait_for_resource on ai_get_ai_run; design then holds summary, design_notes, manifest_yaml, plan, unsupported, assumptions, valid and errors. Nothing is applied. It calls the Project's configured LLM, which counts against its daily token limit and can take three minutes. Needs ai.models.use (writer tier).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "requirements": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,34 @@
+# The physical limits of one workload cluster (ADR-0146 section 4). Reserved quota
+# does not describe CPU, memory or Pod room, so a cluster can be full with units
+# to spare. Each cluster's own Prometheus evaluates these and its Alertmanager
+# sends them (ADR-0099: nothing is collected centrally). The cluster is named by
+# the external label minerva_cluster (values.clusterID), in the summary because
+# alertmanager-bridge forwards only that.
+#
+# etcd size is PaasEtcdDatabaseNearQuota (etcd-quota-alerts.yml, values.etcd).
+# A node pool at its maximum is ClusterNodePoolAtMaximum (cluster-autoscaler-alerts.yml,
+# values.clusterAutoscaler): it needs a node autoscaler to export the pool. Without one, a pool
+# at its maximum shows up here as unschedulable Pods.
+groups:
+  - name: cluster-physical
+    rules:
+      - alert: ClusterPodsUnschedulable
+        expr: sum(kube_pod_status_unschedulable) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cluster {{ $externalLabels.minerva_cluster }}: {{ $value }} Pod(s) cannot be scheduled"
+          description: "{{ $value }} Pod(s) have been unschedulable for 15 minutes. If no node can be added, set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      # Allocatable counts every node, tainted and cordoned ones included, so the
+      # real room can be smaller than this says.
+      - alert: ClusterPodCountNearLimit
+        expr: |
+          sum(kube_pod_status_phase{phase="Running"})
+            / sum(kube_node_status_allocatable{resource="pods"}) > 0.8
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cluster {{ $externalLabels.minerva_cluster }}: running Pods use {{ $value | humanizePercentage }} of the Pod limit"
+          description: "Running Pods use {{ $value | humanizePercentage }} of what the nodes can run. Add nodes, or set the cluster to DRAINING. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."

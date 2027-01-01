@@ -1,0 +1,209 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: the Project state lives in its own Postgres. The serving process
+# never migrates; the migration Job below does (ADR-0143).
+replicas: 2
+
+# project's own Postgres database (db/project). The URL is read from an
+# existing Secret, never a value.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Runs `project-admin migrate` as a pre-install/pre-upgrade hook.
+# databaseUrlSecretRef gives the Job a DDL-capable URL of its own; empty falls
+# back to database.urlSecretRef, so the serving role then needs DDL too.
+migrationJob:
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Required by the process at startup (cmd/project-admin/config.go); there are
+# no defaults for the addresses. Durations are Go durations such as "20s";
+# empty keeps the process default.
+config:
+  # IamPlatformAdminService (GrantProjectAdminRole). Traefik's internal-only
+  # entryPoint, never IAM Admin directly: ForwardAuth injects the trusted-service
+  # headers the guard reads only there.
+  iamPlatformAdminAddr: ""
+  # OrganizationPlatformAdminService (CreateProject's CheckMembership and
+  # ListProjects). Dialed directly at organization-admin's platform Service
+  # (its platform port), with no Traefik router in front of it.
+  organizationPlatformAdminAddr: ""
+  # ApplicationPlatformService, through Traefik's internal entryPoint. Fills
+  # Environment.status (IMP-44). Empty leaves it unset.
+  applicationPlatformAddr: ""
+  shutdownTimeout: ""
+  databaseMaxConns: 0
+
+# project's own trusted ServiceAccount (Client Credentials Grant). The same
+# identity is the audit and notification sender, so it must be registered as a
+# trusted system service. The secret is read from an existing Secret.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Audit recording. Off unless writerAddr is set; sourceService must equal the
+# service_name the sender was registered under (empty keeps "project").
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# Notification publishing (Project lifecycle events and task.expiring). Off unless
+# workerAddr is set; sourceService as for audit.
+notification:
+  workerAddr: ""
+  sourceService: ""
+
+# NATS JetStream lifecycle publishing (ADR-0090). Off unless url is set.
+# replicas is 3 in production (ADR-0045); the process default of 1 is for a
+# single dev node.
+nats:
+  url: ""
+  replicas: 3
+
+# Alertmanager base URL that ListFiringAlerts reads for the Operator Console
+# (DES-24). Empty leaves the RPC Unimplemented and the dashboard shows links only.
+alertmanager:
+  url: ""
+
+# Workload clusters upserted from a mounted file (ADR-0097), at startup and again at each change of this list, without a restart, as a list of objects with
+# the keys cmd/project-admin expects (id, arch, api_server_url, oidc_issuer,
+# jwks_url, placement_units, capacity_units, function_placement,
+# function_capacity). id and arch ("amd64" or "arm64", ADR-0144) are required.
+# Unset lines default to 40000 / 50000 units and 2400 / 3000 Functions; an unset
+# placement line is 80% of its capacity line (ADR-0146). The lines are a new
+# cluster's initial values only: the database owns them and the state, and a
+# new cluster starts STANDBY (change both with `minerva-operator
+# clusters`). Empty keeps the migration's seeded "default" cluster.
+clusters: []
+
+# true for a Platform that runs no workloads itself: the seeded "default"
+# cluster is kept DRAINING from before the first request, and cannot be
+# activated. false for the single-cluster setup.
+defaultClusterUnused: false
+
+# Settings of the workload cluster capacity notices (ADR-0146,
+# docs/design/cluster-autoscaling-design.md 5). project-admin exports them with the
+# capacity gauges, and deploy/helm/prometheus/rules/cluster-capacity-alerts.yml
+# reads them. The values are provisional; set them for the environment. 0 is a
+# setting: no spare is kept, or a threshold is off.
+capacity:
+  # Verified STANDBY clusters to keep.
+  standbyTarget: 1
+  # Days to prepare a spare, and to procure machines; marginDays is added to both.
+  # A notice is raised once the room left lasts less than that at the last 7 days'
+  # growth.
+  standbyLeadDays: 7
+  hardwareLeadDays: 60
+  marginDays: 7
+  # A notice is raised once less than this can still be placed, whatever the
+  # growth: by default a fifth of one cluster's default placement lines.
+  minRemainingUnits: 8000
+  minRemainingFunctions: 480
+  # With enabled true, project-admin makes the oldest verified STANDBY cluster
+  # ACTIVE, whatever its architecture, once the ACTIVE clusters can take less than
+  # either of these below their placement lines. One cluster per judgement, one
+  # judgement a minute. Keep a threshold below one cluster's placement line and
+  # above what a minute can use. 0 never judges that dimension short. With enabled
+  # false (the default) nothing is switched, and the same thresholds raise
+  # ClusterActivationNeeded. Read "Cluster states" in docs/guides/RUNBOOK.md
+  # before turning it on.
+  autoActivate:
+    enabled: false
+    belowUnits: 8000
+    belowFunctions: 480
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` is the tenant-facing listener behind Traefik (it also serves /metrics,
+# scraped by deploy/helm/prometheus). `serviceOperator` serves
+# ServiceOperatorService (ADR-0029) and ProjectPlatformAdminService and must
+# never sit behind the public entryPoint.
+service:
+  httpPort: 80
+  serviceOperatorPort: 8084
+
+# Container ports the process binds. The Service maps onto these; its http
+# port is 80 because deploy/helm/traefik/dynamic/routers.yml dials the bare host.
+listen:
+  httpPort: 8082
+  serviceOperatorPort: 8084
+
+# Required: admits ingress to both listeners from the Traefik namespace only
+# (every caller comes through Traefik), and, with prometheusNamespace, the
+# metrics scrape on the tenant port from Prometheus. prometheusNamespace has no
+# effect without traefikNamespace. Egress is left open (IAM, Organization,
+# Hydra, audit-writer, notification-worker, NATS, the workload clusters).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""

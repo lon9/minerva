@@ -1,0 +1,103 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless (the per-Application secret lives in a Kubernetes Secret), so it
+# scales horizontally behind Traefik.
+replicas: 2
+
+# The workload clusters this process reaches (ADR-0097). Leave `secretName` empty
+# for a single-cluster setup: the in-cluster config then serves the "default"
+# cluster. Otherwise `secretName` names an existing Secret holding one
+# "<cluster id>.kubeconfig" key per cluster. The Secret is mounted as a
+# directory and read again while the process runs, so a cluster that is added,
+# changed or removed there is served without a restart. The kubeconfigs must
+# reference their credentials with `tokenFile`, not embed them.
+kubeClusters:
+  secretName: ""
+  # Cluster IDs to mount a token for, declared before the cluster exists: a cluster added later with
+  # a listed ID needs no new Pod definition. Listing an ID needs `secretName`.
+  tokenClusterIDs: []
+  # Non-empty mounts one projected ServiceAccount token (kubelet renews it) for each cluster of
+  # `tokenClusterIDs` except "default", with the audience <prefix>-<cluster id>, at
+  # /var/run/secrets/minerva-workload/<cluster id>/token. A cluster's kubeconfig points `tokenFile`
+  # at its own path. Each workload apiserver trusts this cluster's issuer and only its own audience,
+  # so a token one cluster receives is not accepted by another (ADR-0097, ADR-0147); its
+  # workload-rbac binds this ServiceAccount as a User. Empty mounts nothing (the kubeconfig brings
+  # its own token).
+  tokenAudiencePrefix: ""
+  tokenExpirationSeconds: 3600
+
+# Audit recording of webhook-triggered Builds. Off unless writerAddr is set;
+# then the Hydra client is required too, and its secret is read from an
+# existing Secret (never a value).
+audit:
+  writerAddr: ""
+  sourceService: ""
+  hydraTokenURL: ""
+  hydraClientID: ""
+  hydraClientSecretRef:
+    name: ""
+    key: ""
+
+# Zero keeps ADR-0083's queue limit of 20 / the 1 MiB body cap.
+maxQueuedPerEnv: 0
+maxBodyBytes: 0
+
+# The platform's GitHub App webhook (ADR-0121), served at /webhooks/github-app.
+# Off unless secretName is set; the Secret holds the App's webhook secret under
+# the key webhook-secret. installationsNamespace is where application-admin keeps
+# the GitHubInstallation objects; it defaults to the release Namespace.
+githubApp:
+  secretName: ""
+  installationsNamespace: ""
+
+# Namespace holding the per-Application webhook secrets; must exist in every
+# workload cluster. Empty keeps the process default (paas-system).
+secretNamespace: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+service:
+  port: 8108
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# Ingress allow-list (IMP-03). traefikNamespace is required; prometheusNamespace
+# opens /metrics to Prometheus when set.
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""

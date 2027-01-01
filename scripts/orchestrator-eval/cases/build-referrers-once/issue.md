@@ -1,0 +1,5 @@
+終わったBuildは期限が来ると消えるが、ReleaseやJob、FunctionVersionから参照されている間は残し、1時間ごとに確かめ直している。この確認が、Build1件ごとに、Namespaceの中のRelease、Job、FunctionVersionを全部APIサーバーから一覧している。Buildが多いNamespaceで、APIサーバーの負荷が高い。
+
+同じNamespaceの参照されているBuildを続けて確かめる時は、それぞれの種類の一覧が1回で済むようにしてほしい。
+
+ただし、古い情報のせいで、参照されているBuildを消してはいけない。消すのが遅れるのはかまわない。

@@ -1,0 +1,11 @@
+# wl2 is workload-only: its alerts name it, and the capacity and metering rules stay on the
+# Platform, whose project-admin and metering-admin export what they read (ADR-0146, ADR-0123).
+clusterID: wl2
+platformAlerts:
+  enabled: false
+# The bridge to the notification service runs on the Platform only: here every
+# send to it would fail and raise AlertmanagerNotificationsFailing. Alerts go to
+# the direct receiver.
+alertmanager:
+  bridge:
+    enabled: false

@@ -1,0 +1,114 @@
+{
+  "name": "k_v_update_k_v_store",
+  "description": "Changes only the fields named in update_mask, taken from resource: displayName, plan, evictionPolicy or labels (paths are lowerCamelCase). A plan or evictionPolicy change recreates the Pod and EMPTIES the store. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the KVStore. An update without it is refused (INVALID_ARGUMENT); if the KVStore changed since that read it fails with ABORTED, so read it again and retry. labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. Use StopKVStore and StartKVStore to change suspended.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "kv_store_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "eviction_policy": {
+            "type": "string",
+            "enum": [
+              "KV_EVICTION_POLICY_UNSPECIFIED",
+              "KV_EVICTION_POLICY_ALLKEYS_LRU",
+              "KV_EVICTION_POLICY_VOLATILE_LRU",
+              "KV_EVICTION_POLICY_NOEVICTION"
+            ]
+          },
+          "kv_store_id": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this KVStore. `apply --prune` deletes only KVStores that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string",
+            "enum": [
+              "KV_PLAN_UNSPECIFIED",
+              "KV_PLAN_NANO",
+              "KV_PLAN_SMALL",
+              "KV_PLAN_MEDIUM"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "endpoint": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "suspended": {
+            "type": "boolean"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Comma-separated lowerCamelCase field paths, e.g. \"scaling.minReplicas,displayName\"."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,55 @@
+{
+  "name": "manifest_add_template_version",
+  "description": "Adds a new immutable version to a template. Earlier versions stay usable.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "manifest": {
+        "type": "string",
+        "description": "Manifest of the new version."
+      },
+      "parameters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "default_value": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "PARAMETER_TYPE_UNSPECIFIED",
+                "PARAMETER_TYPE_STRING",
+                "PARAMETER_TYPE_INTEGER",
+                "PARAMETER_TYPE_BOOLEAN"
+              ]
+            }
+          }
+        },
+        "description": "All parameters of the new version."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Project of the template."
+      },
+      "template_id": {
+        "type": "string",
+        "description": "Id of the template."
+      }
+    },
+    "required": [
+      "project_id",
+      "template_id",
+      "manifest"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

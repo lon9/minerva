@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .bg{fill:#0C52DF} .eye{fill:#fff} .pupil{fill:#0C52DF}
+    @media (prefers-color-scheme: dark){ .bg{fill:#4781F5} .pupil{fill:#4781F5} }
+  </style>
+  <rect class="bg" width="32" height="32" rx="7"/>
+  <path class="eye" d="M6 6l6 4H6zM26 6l-6 4h6z"/>
+  <circle class="eye" cx="11" cy="17" r="5.5"/>
+  <circle class="eye" cx="21" cy="17" r="5.5"/>
+  <circle class="pupil" cx="11" cy="17.5" r="2.4"/>
+  <circle class="pupil" cx="21" cy="17.5" r="2.4"/>
+</svg>

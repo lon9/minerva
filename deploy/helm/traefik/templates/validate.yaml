@@ -1,0 +1,4 @@
+{{- /* Fail closed: serving the control plane over plain HTTP must be declared, not assumed. */ -}}
+{{- if not .Values.webTLS.terminatedUpstream }}
+{{- fail "webTLS.terminatedUpstream must be true: the web entryPoint serves plain HTTP, so declare that a load balancer in front terminates TLS" }}
+{{- end }}

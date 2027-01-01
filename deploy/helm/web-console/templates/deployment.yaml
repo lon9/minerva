@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-console
+  labels:
+    app: web-console
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: web-console
+  template:
+    metadata:
+      labels:
+        app: web-console
+    spec:
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: web-console
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: web-console
+        {{- end }}
+      {{- end }}
+      # Matches the delivery image's own non-root default (uid/gid 101,
+      # USER in deploy/images/web-console/Dockerfile) -
+      # asserting it here too means a future base image change that
+      # accidentally reintroduces a root default still gets rejected by
+      # the kubelet instead of silently running privileged.
+      securityContext:
+        runAsNonRoot: true
+        # The image's USER is the name "nginx"; the kubelet can only verify
+        # runAsNonRoot against a numeric uid.
+        runAsUser: 101
+      containers:
+        - name: web-console
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+          env:
+            # Read by docker-entrypoint.d/40-generate-runtime-config.sh at
+            # container start (ADR-0016) - required here mirrors that
+            # script's own fail-fast validation, but at `helm install` time
+            # instead of a crash-looping pod.
+            - name: WEB_CONSOLE_HYDRA_PUBLIC_URL
+              value: {{ required "config.hydraPublicUrl is required" .Values.config.hydraPublicUrl | quote }}
+            {{- with .Values.config.hydraIssuer }}
+            # Only when Hydra's issuer differs from the URL the browser uses.
+            - name: WEB_CONSOLE_HYDRA_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            - name: WEB_CONSOLE_HYDRA_CLIENT_ID
+              value: {{ required "config.hydraClientId is required" .Values.config.hydraClientId | quote }}
+            - name: WEB_CONSOLE_REDIRECT_URI
+              value: {{ required "config.redirectUri is required" .Values.config.redirectUri | quote }}
+            - name: WEB_CONSOLE_API_BASE_URL
+              value: {{ .Values.config.apiBaseUrl | quote }}
+            {{- with .Values.config.appsPublicPort }}
+            # Only when workloads are not on the standard 443 (the local dev cluster).
+            - name: WEB_CONSOLE_APPS_PUBLIC_PORT
+              value: {{ . | toString | quote }}
+            {{- end }}
+            {{- with .Values.config.cspConnectSrcExtra }}
+            # Extra origins for the CSP connect-src (ADR-0101), e.g. the S3
+            # endpoint the Storage Service hands out. The entrypoint validates
+            # each as a plain http(s) origin.
+            - name: WEB_CONSOLE_CSP_CONNECT_SRC_EXTRA
+              value: {{ join " " . | quote }}
+            {{- end }}

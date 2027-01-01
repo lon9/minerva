@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package paas.pubsub.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/pubsub/v1;pubsubv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// pubsub-service-design.md chapter 6. Forced cut-off for operators. The tenant-facing
+// PubSubService is unchanged; these are separate RPCs. Callers are limited to trusted system
+// services (trusted_system_service claim), and CheckPermission is not used (served on the
+// internal-only listener, not on the public entrypoint). However, Operators can also call the
+// read-only ListAllAccounts (ADR-0127). Suspend/Resume are trusted-only.
+service PubSubPlatformAdminService {
+  // Lists Accounts across all Projects. suspended_only narrows to those currently cut off.
+  rpc ListAllAccounts(ListAllAccountsRequest) returns (ListAllAccountsResponse) {
+    // Operator-only service: exposed on the Operator MCP listener only (ADR-0036).
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists Pub/Sub Accounts across every Project, with each one's project id, state (PENDING, ACTIVE or DELETING), suspended flag, suspend reason and suspend time. Pass suspended_only to list only the suspended Accounts, and project_id to look at one Project. Paged: pass next_page_token back to fetch the next page. Read-only: it never suspends or resumes anything." };
+  }
+  // Cuts off an Account. Pushes an Account JWT with the connection limit set to 0, which drops all
+  // connections, and refuses to issue credentials. Topics, Subscriptions and retained messages remain.
+  // reason is required. Idempotent (the first reason is kept while cut off).
+  rpc SuspendAccount(SuspendAccountRequest) returns (PubSubAccount) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "project_id", description: "Suspends the Pub/Sub Account of project_id, by pushing an Account JWT with a connection limit of 0 so every connection drops, and refuses to issue credentials until ResumeAccount. Topics, Subscriptions and retained messages stay. reason is required and goes to the audit log. Idempotent: while suspended, the first reason is kept. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the project_id." };
+  }
+  // Lifts the cut-off. Idempotent.
+  rpc ResumeAccount(ResumeAccountRequest) returns (PubSubAccount) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Resumes the suspended Pub/Sub Account of project_id. Idempotent. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token." };
+  }
+}
+
+message PubSubAccount {
+  string project_id = 1;
+  // State of the Account. PENDING/ACTIVE/DELETING.
+  string state = 2;
+  bool suspended = 3;
+  string suspend_reason = 4;
+  google.protobuf.Timestamp suspend_time = 5;
+  google.protobuf.Timestamp create_time = 6;
+}
+
+message ListAllAccountsRequest {
+  // Optional.
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Optional. Only the Account of this Project." }];
+  bool suspended_only = 2 [(paas.mcp.v1.field) = { description: "If true, only suspended Accounts are returned." }];
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListAllAccountsResponse {
+  repeated PubSubAccount accounts = 1;
+  string next_page_token = 2;
+}
+
+message SuspendAccountRequest {
+  string project_id = 1;
+  // Carried on the audit event. Cannot be empty.
+  string reason = 2;
+}
+
+message ResumeAccountRequest {
+  string project_id = 1;
+}

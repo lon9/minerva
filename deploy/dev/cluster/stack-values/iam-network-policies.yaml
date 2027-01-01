@@ -1,0 +1,3 @@
+# Closes the Hydra Admin API to everyone but IAM Admin. The chart's defaults are this stack's
+# labels and namespaces (IAM Admin in `iam`, Hydra in `hydra`).
+{}

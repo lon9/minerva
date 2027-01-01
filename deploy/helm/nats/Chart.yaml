@@ -1,0 +1,9 @@
+apiVersion: v2
+name: nats
+description: >-
+  The platform-internal NATS JetStream cluster (inter-service event bus,
+  ADR-0045 / ADR-0090): 3 replicas for R3 streams, fsync on every write. The
+  Tenant NATS that pubsub-admin manages is the separate nats-tenant chart.
+type: application
+version: 0.1.0
+appVersion: "2.15"

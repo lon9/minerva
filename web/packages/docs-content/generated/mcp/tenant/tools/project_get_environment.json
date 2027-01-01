@@ -1,0 +1,23 @@
+{
+  "name": "project_get_environment",
+  "description": "Returns the Environment identified by environment_id under project_id. Fails with NOT_FOUND if the Environment does not exist or belongs to a different Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment to fetch."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,6 @@
+{
+  "fix": "72c6ea231",
+  "test": [
+    "./services/ai"
+  ]
+}

@@ -1,0 +1,4 @@
+Takes one request, has an agent in an isolated Workspace fix it, and opens a Draft PR.
+Use it in a dedicated Project and a dedicated Environment (the app does not authenticate by itself, and its ServiceAccount can delete Environments).
+Before applying: enable the services registry / workspace / database (and storage if you build images in this Project); the screen does not tell you this. For the GitHub fine-grained PAT (it also needs the Issues permission to write notices), Rulesets and handling of CI secrets, see "Preparing GitHub" in the README.
+What applying does: creates a Database that stores requests and results (request texts remain for 90 days). Creates a ServiceAccount and a custom role and binds them to the Application (including deleting Environments; whoever applies it must hold all of those permissions).

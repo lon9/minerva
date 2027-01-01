@@ -1,0 +1,33 @@
+{
+  "name": "project_create_environment",
+  "description": "Creates a new Environment (e.g. staging, production) under project_id and returns it, including its newly assigned environment_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "labels": {
+        "type": "object",
+        "description": "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Environment.labels).",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "name": {
+        "type": "string",
+        "description": "Human-readable name for the new Environment, unique within the project."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that will own the new Environment."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "Optional: id of an open Task of this Project that will own the Environment. The Environment and everything in it is permanently deleted when the Task expires or is closed. Ownership cannot be changed later."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

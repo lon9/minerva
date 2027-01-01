@@ -1,0 +1,16 @@
+# Review requests for areas whose changes reach every service. The last matching
+# pattern wins. Enforcement needs "Require review from Code Owners" in the branch
+# protection rules; without it this file only auto-requests reviewers.
+
+/proto/                      @lon9
+/db/migrations/              @lon9
+/db/project/migrations/      @lon9
+/apis/                       @lon9
+/deploy/                     @lon9
+/pkg/authz/                  @lon9
+/pkg/caller/                 @lon9
+/services/iam/               @lon9
+/.github/                    @lon9
+/LICENSE                     @lon9
+/LICENSING.md                @lon9
+/scripts/check-license-boundary.sh @lon9

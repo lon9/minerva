@@ -1,0 +1,53 @@
+# SEC-011 (IMP-14): the controllers below hold create/update/delete on Secrets, ConfigMaps and
+# Pods through a ClusterRole, which reaches every Namespace. RBAC cannot narrow that to the
+# env-* Namespaces that do not exist yet, so this policy does: a write by one of these identities
+# is allowed only in an env-* Namespace. (Reads are not admission-checked; see the TODO of IMP-14.)
+#
+# The one exception is application-admin's webhook secrets, which live in the platform Namespace
+# ({{ .Values.namespace }}) and are covered by a namespaced Role.
+{{- $buildController := printf "system:serviceaccount:%s:build-controller" .Values.buildNamespace }}
+{{- $configAdmin := include "workload-rbac.platformUser" (dict "root" . "name" "config-admin" "namespace" .Values.configNamespace) }}
+{{- $databaseAdmin := include "workload-rbac.platformUser" (dict "root" . "name" "database-admin" "namespace" .Values.databaseNamespace) }}
+{{- $kvAdmin := include "workload-rbac.platformUser" (dict "root" . "name" "kv-admin" "namespace" .Values.kvNamespace) }}
+{{- $applicationAdmin := include "workload-rbac.platformUser" (dict "root" . "name" "application-admin" "namespace" .Values.applicationNamespace) }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: confine-controller-writes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["secrets", "configmaps", "pods"]
+  variables:
+    - name: applicationAdmin
+      expression: "request.userInfo.username == '{{ $applicationAdmin }}'"
+  matchConditions:
+    - name: confined-controller
+      expression: "request.userInfo.username in ['{{ $buildController }}', '{{ $configAdmin }}', '{{ $databaseAdmin }}', '{{ $kvAdmin }}', '{{ $applicationAdmin }}']"
+  validations:
+    - expression: "request.namespace.startsWith('env-') || (variables.applicationAdmin && request.resource.resource == 'secrets' && request.namespace == '{{ .Values.namespace }}')"
+      message: "this controller may write Secrets, ConfigMaps and Pods only in env-* Namespaces (SEC-011)"
+      reason: Forbidden
+    # build-controller patches its Pods only to annotate them (RBAC cannot narrow patch to that).
+    # A label decides which tenant policies apply to a Pod, so it is not writable either.
+    - expression: >-
+        request.operation != 'UPDATE' || request.resource.resource != 'pods' ||
+        request.userInfo.username != '{{ $buildController }}' ||
+        (object.spec == oldObject.spec &&
+        object.metadata.?labels == oldObject.metadata.?labels &&
+        object.metadata.?finalizers == oldObject.metadata.?finalizers &&
+        object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences)
+      message: "build-controller may change only the annotations of a Pod"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: confine-controller-writes
+spec:
+  policyName: confine-controller-writes
+  validationActions: [Deny]

@@ -1,0 +1,26 @@
+# natsaccount.SecretKeyStore only gets, creates and deletes seed Secrets by
+# name, so no list/watch/update. A namespaced Role keeps this off every other
+# namespace's Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pubsub-admin-keys
+  namespace: {{ include "pubsub-admin.keyNamespace" . }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pubsub-admin-keys
+  namespace: {{ include "pubsub-admin.keyNamespace" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pubsub-admin-keys
+subjects:
+  - kind: ServiceAccount
+    name: pubsub-admin
+    namespace: {{ .Release.Namespace }}

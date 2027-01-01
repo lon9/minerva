@@ -1,0 +1,151 @@
+{{- if .Values.components.storage }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for the Storage Service processes (ADR-0072 Risks). Both run in the
+# `storage` namespace (the one Traefik routes to); SeaweedFS stays in
+# `paas-storage` as the backend.
+#
+# storage-admin gets exactly: create Namespaces and ResourceQuotas (it ensures
+# proj-<project_id>-storage with a fixed name/content in code), get/delete on
+# Namespaces (OnProjectDeleted removes that Namespace once its Buckets are gone;
+# the code only deletes one labelled for the project), and CRUD on Bucket CRDs.
+# No namespaces update. Bucket delete is for OnProjectDeleted, which
+# deletes the CRD so storage-controller's finalizer purges the SeaweedFS bucket.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: storage-admin
+  namespace: {{ .Values.storageNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: storage-admin
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, resourcequotas]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, delete]
+  # GetLimits reads the bucket-quota's limit and used count. Read only: an
+  # operator's override of the limit must survive.
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    verbs: [get]
+  - apiGroups: [paas.dev]
+    resources: [buckets]
+    verbs: [get, list, create, update, delete]
+  # The cell's client (ADR-0148): read through the API, no informer.
+  - apiGroups: [paas.dev]
+    resources: [storagecells]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: storage-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: storage-admin
+subjects:
+  - kind: ServiceAccount
+    name: storage-admin
+    namespace: {{ .Values.storageNamespace }}
+---
+{{- if .Values.serviceAccounts.create }}
+# storage-controller reconciles Bucket CRDs: the finalizer (a plain Update),
+# Status().Update and deleting the CRD once the grace period has passed. The
+# manager runs without an event recorder, so no event rules; the lease rule is for
+# leader election with more than one replica. Keep identical to the chart's ClusterRole.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: storage-controller
+  namespace: {{ .Values.storageNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: storage-controller
+rules:
+  - apiGroups: [paas.dev]
+    resources: [buckets]
+    verbs: [get, list, watch, update, delete]
+  - apiGroups: [paas.dev]
+    resources: [buckets/status]
+    verbs: [update]
+  # Cells resolve to S3 clients from the informer cache (ADR-0148).
+  - apiGroups: [paas.dev]
+    resources: [storagecells]
+    verbs: [get, list, watch]
+  # Leader election (more than one replica).
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: storage-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: storage-controller
+subjects:
+  - kind: ServiceAccount
+    name: storage-controller
+    namespace: {{ .Values.storageNamespace }}
+---
+# storage-admin holds a Lease per system bucket while it rewrites the bucket's lifecycle
+# rules, so two replicas do not drop each other's (services/storage/bucket_lock.go).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: storage-admin-leases
+  namespace: {{ .Values.storageNamespace }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: storage-admin-leases
+  namespace: {{ .Values.storageNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: storage-admin-leases
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "storage-admin" "namespace" .Values.storageNamespace) | nindent 2 }}
+---
+# The Secret a StorageCell names holds the cell's S3 and STS keys (ADR-0148). Both processes read
+# it by name, in this one Namespace; neither gets Secret access anywhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: storage-cell-secret-reader
+  namespace: {{ .Values.storageCellSecret.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.storageCellSecret.name | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: storage-cell-secret-reader
+  namespace: {{ .Values.storageCellSecret.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: storage-cell-secret-reader
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "storage-admin" "namespace" .Values.storageNamespace) | nindent 2 }}
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "storage-controller" "namespace" .Values.storageNamespace) | nindent 2 }}
+{{- end }}

@@ -1,0 +1,20 @@
+{
+  "name": "project_platform_admin_list_project_ids_by_organization",
+  "description": "Lists the ids of the Projects owned by the given Organization, paginated via page_size/page_token (at most 500 per page). Returns ids only, and includes deleted Projects. Read-only. Trusted system services only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

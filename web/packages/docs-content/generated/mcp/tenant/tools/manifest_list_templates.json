@@ -1,0 +1,24 @@
+{
+  "name": "manifest_list_templates",
+  "description": "Lists the manifest templates project_id can apply: its own, the ones published to its Organization, and the common ones.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Project to list."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

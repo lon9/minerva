@@ -1,0 +1,22 @@
+{
+  "name": "iam_admin_create_group",
+  "description": "Creates a new Group owned by project_id. A Group has no permissions by itself - granting it a role and adding members are not available through MCP, so ask the user to do them with the minerva CLI or Web Console.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Human-readable name for the Group, unique within the project."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that will own the new Group."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

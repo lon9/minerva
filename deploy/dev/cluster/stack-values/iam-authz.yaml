@@ -1,0 +1,23 @@
+image:
+  repository: ghcr.io/minerva/iam-authz
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+database:
+  urlSecretRef: {name: iam-database, key: url}
+valkey:
+  addr: valkey.valkey.svc.cluster.local:6379
+  username: iam
+  passwordSecretName: valkey-user-iam
+# issuer is the https `iss` Hydra mints; jwksURL is the in-cluster http endpoint
+# (the same pair docs/todo/helm-core-services-implementation-todo.md verified on Kind).
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+  # pkg/authz fallback: every service dials iam-authz:9095 directly when its node agent socket is
+  # unreachable (iam-nodeagent itself and workload-auth always do).
+  grpcCallerNamespaces: [ai, application, audit, build, config, database, function, iam, kv, manifest, metering, notification, project, pubsub, registry, release, routing, secret, storage, workloadobs, workspace, paas-system]

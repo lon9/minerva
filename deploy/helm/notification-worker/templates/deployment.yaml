@@ -1,0 +1,165 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $sock := .Values.authz.socketDir -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "config.jwksURL" $c.jwksURL "config.jwtIssuer" $c.jwtIssuer "config.iamPlatformAdminAddr" $c.iamPlatformAdminAddr "config.iamAdminAddr" $c.iamAdminAddr "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "notification-worker.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: notification-worker
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: notification-worker
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.metricsPort }}"
+      labels:
+        app: notification-worker
+        app.kubernetes.io/name: notification-worker
+    spec:
+      serviceAccountName: notification-worker
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: notification-worker
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: notification-worker
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # Joins the group that owns iam-nodeagent's socket file.
+        supplementalGroups: [{{ .Values.authz.socketGID }}]
+      # The preStop wait and the drain must fit before SIGKILL; the default 30s does not hold them.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: notification-worker
+          image: "{{ include "notification-worker.image" . }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "notification-worker.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.service.grpcPort }}
+            - name: metrics
+              containerPort: {{ .Values.metricsPort }}
+            # Port names are capped at 15 characters by the API server.
+            - name: svc-operator
+              containerPort: {{ .Values.service.serviceOperatorPort }}
+          # The process has no health endpoint; an open ingest port is the only
+          # signal. The ServiceOperator listener is always bound, so it is not
+          # probed separately.
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: NOTIFICATION_WORKER_GRPC_ADDR
+              value: {{ printf ":%d" (int .Values.service.grpcPort) | quote }}
+            - name: NOTIFICATION_WORKER_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.metricsPort) | quote }}
+            - name: NOTIFICATION_WORKER_SERVICE_OPERATOR_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.service.serviceOperatorPort) | quote }}
+            - name: NOTIFICATION_WORKER_RETENTION
+              value: {{ .Values.retention | quote }}
+            - name: NOTIFICATION_WORKER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: NOTIFICATION_WORKER_JWKS_URL
+              value: {{ $c.jwksURL | quote }}
+            - name: NOTIFICATION_WORKER_SERVICE_OPERATOR_JWKS_URL
+              value: {{ $c.jwksURL | quote }}
+            - name: NOTIFICATION_WORKER_SERVICE_OPERATOR_JWT_ISSUER
+              value: {{ $c.jwtIssuer | quote }}
+            - name: NOTIFICATION_WORKER_SERVICE_OPERATOR_JWT_AUDIENCE
+              value: {{ $c.gatewayAudience | quote }}
+            - name: NOTIFICATION_WORKER_JWT_ISSUER
+              value: {{ $c.jwtIssuer | quote }}
+            - name: NOTIFICATION_WORKER_IAM_PLATFORM_ADMIN_ADDR
+              value: {{ $c.iamPlatformAdminAddr | quote }}
+            - name: NOTIFICATION_WORKER_IAM_ADMIN_ADDR
+              value: {{ $c.iamAdminAddr | quote }}
+            - name: NOTIFICATION_WORKER_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: NOTIFICATION_WORKER_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: NOTIFICATION_WORKER_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            - name: IAM_NODEAGENT_SOCKET_PATH
+              value: {{ printf "%s/authz.sock" $sock | quote }}
+            {{- if .Values.secretEncryptionKeyRef }}
+            - name: NOTIFICATION_WORKER_SECRET_ENCRYPTION_KEY_REF
+              value: {{ .Values.secretEncryptionKeyRef | quote }}
+            {{- end }}
+            {{- range .Values.secretEnv }}
+            - name: {{ .name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretRef.name | quote }}
+                  key: {{ .secretRef.key | quote }}
+            {{- end }}
+            {{- if .Values.authz.fallbackAddr }}
+            - name: NOTIFICATION_WORKER_AUTHZ_FALLBACK_ADDR
+              value: {{ .Values.authz.fallbackAddr | quote }}
+            {{- end }}
+            {{- if $c.jwtAudience }}
+            - name: NOTIFICATION_WORKER_JWT_AUDIENCE
+              value: {{ $c.jwtAudience | quote }}
+            {{- end }}
+            {{- if $c.grpcMaxConnectionAge }}
+            - name: NOTIFICATION_WORKER_GRPC_MAX_CONNECTION_AGE
+              value: {{ $c.grpcMaxConnectionAge | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: NOTIFICATION_WORKER_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: NOTIFICATION_WORKER_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: authz-socket-dir
+              mountPath: {{ $sock }}
+              readOnly: true
+      volumes:
+        - name: authz-socket-dir
+          hostPath:
+            path: {{ $sock }}
+            type: Directory

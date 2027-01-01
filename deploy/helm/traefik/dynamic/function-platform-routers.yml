@@ -1,0 +1,43 @@
+# Traefik dynamic configuration (file provider) for FunctionPlatformService and
+# FunctionPlatformAdminService (the same ADR-0022 shape as
+# application-platform-routers.yml): a deliberately *separate* file from routers.yml so
+# these CheckPermission-free surfaces never share routers.yml's public "web" entryPoint
+# even by accident. Load this file only on the internal-only entryPoint - never add "web"
+# to entryPoints below, and never merge these routers into routers.yml
+# (TestRouters_PublicFileNeverReferencesFunctionPlatformServices guards the latter).
+#
+# FunctionPlatformService: iam-admin's VerifyFunctionOwnership call before it binds a
+# Function's workload identity (trusted system services only). FunctionPlatformAdminService:
+# the Operator's cross-project Function list (is_operator or trusted system service). Both
+# are admitted from the headers ForwardAuth sets; ForwardAuth (AuthN only) is required, or
+# every call fails closed with Unauthenticated.
+#
+# The backend is function-admin's internal-only listener
+# (FUNCTION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8116), the same one
+# service-operator-routers.yml's function entry points at.
+
+http:
+  routers:
+    function-platform-trusted-api:
+      rule: "PathPrefix(`/paas.function.v1.FunctionPlatformService/`)"
+      entryPoints:
+        - internal
+      service: function-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+    function-platform-admin-api:
+      rule: "PathPrefix(`/paas.function.v1.FunctionPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: function-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - real HTTP/2 gRPC traffic (CLI/SDK callers).
+    function-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://function-admin.function.svc.cluster.local:8116"

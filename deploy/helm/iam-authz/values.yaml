@@ -1,0 +1,107 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Two replicas: this is the authorization hot path, and every request crosses
+# ForwardAuth, so one replica's restart would stall the whole gateway.
+replicas: 2
+
+# iam's Postgres database (the source of truth, ADR-0005). Read-only in
+# practice, but the URL still comes from an existing Secret, never a value.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Valkey (L2 cache, ADR-0032). Plain address, no credential in it.
+valkey:
+  addr: ""
+  # This service's ACL user on a shared Valkey and the Secret holding its password
+  # (key "password"). Empty connects without authentication.
+  username: ""
+  passwordSecretName: ""
+
+# JWT verification inputs (services/iam/authz/forwardauth). jwksURL and issuer
+# are the Hydra endpoints tokens are signed by. audience is a fixed contract
+# with hydralogin.GatewayAudience (Web Console and the CLI device bridge request
+# it), not a per-environment setting, so it defaults to that value; changing it
+# makes every login fail with ErrTokenInvalidAudience.
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: minerva-gateway
+
+# Connection pool and multiplexing tuning. Empty keeps the process defaults
+# (cmd/iam-authz/config.go), which are already tuned for this hot path.
+config:
+  databaseMaxConns: ""
+  valkeyPipelineMultiplex: ""
+  # Calls one user may make through one MCP client (ADR-0162). Empty keeps the
+  # defaults (300 and 3000); 0 turns that limit off.
+  mcpRateLimitPerMinute: ""
+  mcpRateLimitPerHour: ""
+  # Calls one user may make through all their MCP clients together (ADR-0165).
+  # Empty keeps the defaults (900 and 9000); 0 turns that limit off.
+  mcpUserRateLimitPerMinute: ""
+  mcpUserRateLimitPerHour: ""
+
+# Container listen ports (the process's own addresses). The Service exposes
+# them under the names Traefik and the chart's NetworkPolicy refer to.
+listen:
+  httpPort: 8080
+  grpcPort: 9095
+
+# `http` is the ForwardAuth listener Traefik dials on the Service's default port
+# 80 (deploy/helm/traefik/dynamic/middlewares.yml's minerva-iam-forwardauth). `grpc` is
+# IamAuthzService, reached directly by pkg/authz callers that cannot use the
+# node agent socket.
+service:
+  httpPort: 80
+  grpcPort: 9095
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Required. Traefik may reach only the HTTP port (ForwardAuth). gRPC is admitted
+# from grpcCallerNamespaces, which must list every namespace whose pkg/authz
+# client falls back to this Service, including iam's own (the node agent and
+# IAM Admin). Prometheus may scrape the HTTP port. prometheusNamespace has no
+# effect without traefikNamespace.
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+  grpcCallerNamespaces: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false

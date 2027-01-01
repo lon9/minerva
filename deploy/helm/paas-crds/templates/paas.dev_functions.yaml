@@ -1,0 +1,406 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: functions.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: Function
+    listKind: FunctionList
+    plural: functions
+    singular: function
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: Function is a scale-to-zero HTTP workload in one Environment
+          Namespace.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              FunctionSpec defines a Function: the mutable, version-independent part of a
+              FaaS workload. What runs lives in the immutable FunctionVersion that
+              ActiveVersionRef points at (ADR-0109).
+            properties:
+              activeVersionRef:
+                description: |-
+                  ActiveVersionRef names the FunctionVersion to run; empty means not
+                  deployed yet. Deploy and Rollback are both a rewrite of this field.
+                type: string
+              concurrency:
+                default: 1
+                description: Concurrency is the requests one instance handles at a
+                  time.
+                format: int32
+                maximum: 100
+                minimum: 1
+                type: integer
+              displayName:
+                maxLength: 128
+                minLength: 1
+                type: string
+              invocation:
+                default:
+                  auth: IAM
+                description: FunctionInvocation configures who may call the public
+                  endpoint (ADR-0111).
+                properties:
+                  auth:
+                    default: IAM
+                    description: FunctionAuth is how a Function's public endpoint
+                      authenticates callers (ADR-0111).
+                    enum:
+                    - IAM
+                    - Public
+                    type: string
+                type: object
+              name:
+                description: |-
+                  Name identifies the Function within its Environment (ADR-0130) and is the
+                  DNS-1035 label the hostname is built from; unique across Applications and
+                  Functions, and fixed at creation.
+                maxLength: 40
+                minLength: 1
+                pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                type: string
+                x-kubernetes-validations:
+                - message: name is immutable
+                  rule: self == oldSelf
+              resources:
+                description: ResourceSpec are the per-replica CPU/memory requests
+                  and limits.
+                properties:
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: ResourceList is a set of (resource name, quantity)
+                      pairs.
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: ResourceList is a set of (resource name, quantity)
+                      pairs.
+                    type: object
+                type: object
+              scaling:
+                description: FunctionScaling bounds the instance count. Zero minInstances
+                  is scale-to-zero.
+                properties:
+                  maxInstances:
+                    default: 10
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  minInstances:
+                    default: 0
+                    format: int32
+                    maximum: 10
+                    minimum: 0
+                    type: integer
+                type: object
+                x-kubernetes-validations:
+                - message: minInstances must not exceed maxInstances
+                  rule: self.minInstances <= self.maxInstances
+              schedules:
+                items:
+                  description: FunctionSchedule is one cron-driven HTTP call to the
+                    Function (ADR-0110).
+                  properties:
+                    body:
+                      maxLength: 4096
+                      type: string
+                    cron:
+                      description: |-
+                        Cron is a five-field expression evaluated in UTC, so the shortest
+                        interval is one minute.
+                      pattern: ^[0-9*/,A-Za-z?-]+( [0-9*/,A-Za-z?-]+){4}$
+                      type: string
+                    headers:
+                      additionalProperties:
+                        type: string
+                      maxProperties: 16
+                      type: object
+                    method:
+                      enum:
+                      - GET
+                      - POST
+                      - PUT
+                      - PATCH
+                      - DELETE
+                      type: string
+                    name:
+                      pattern: ^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$
+                      type: string
+                    path:
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^/.*$
+                      type: string
+                  required:
+                  - cron
+                  - method
+                  - name
+                  - path
+                  type: object
+                maxItems: 10
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              timeoutSeconds:
+                default: 30
+                description: TimeoutSeconds bounds one request, at most five minutes.
+                format: int32
+                maximum: 300
+                minimum: 1
+                type: integer
+              triggers:
+                items:
+                  description: |-
+                    FunctionTrigger delivers the messages of one PubSub Subscription to the
+                    Function as CloudEvents over HTTP (ADR-0110). The Subscription must already
+                    exist in the Function's Project; the dispatcher only consumes it.
+                  properties:
+                    batchSize:
+                      default: 1
+                      description: |-
+                        BatchSize is the messages pulled per request; each is delivered as its
+                        own HTTP call.
+                      format: int32
+                      maximum: 100
+                      minimum: 1
+                      type: integer
+                    name:
+                      pattern: ^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$
+                      type: string
+                    path:
+                      default: /
+                      description: Path is the request path the events are delivered
+                        to.
+                      maxLength: 1024
+                      pattern: ^/.*$
+                      type: string
+                    subscription:
+                      pattern: ^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$
+                      type: string
+                    topic:
+                      description: |-
+                        Topic and Subscription use the PubSub naming rules: 1-63 lowercase
+                        letters, digits or hyphens, starting with a letter.
+                      pattern: ^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$
+                      type: string
+                    type:
+                      description: FunctionTriggerType names the event source of a
+                        FunctionTrigger.
+                      enum:
+                      - PubSub
+                      type: string
+                  required:
+                  - name
+                  - subscription
+                  - topic
+                  - type
+                  type: object
+                maxItems: 10
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - displayName
+            - invocation
+            - name
+            - scaling
+            type: object
+          status:
+            description: |-
+              FunctionStatus is the observed state of a Function, written by the Orchestrator
+              (everything except Triggers, which the trigger dispatcher writes).
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              currentVersionRef:
+                description: |-
+                  CurrentVersionRef is the FunctionVersion actually receiving traffic; it
+                  trails ActiveVersionRef until the new Revision is Ready.
+                type: string
+              hostname:
+                description: Hostname is <name>-<hash>.<apps-domain>, recorded at
+                  creation and never changed.
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              route:
+                description: |-
+                  Route is the backend and middleware chain of the public IngressRoute,
+                  published so routing-controller can serve custom domains through the same
+                  auth and limits. Nil whenever the Function is not publicly routable
+                  (ADR-0112).
+                properties:
+                  kind:
+                    enum:
+                    - Service
+                    - TraefikService
+                    type: string
+                  middlewares:
+                    description: |-
+                      Middlewares are same-Namespace Traefik Middleware names, in the order they
+                      must apply. routing-controller lists them verbatim on the custom-domain
+                      IngressRoute without interpreting them (ADR-0112).
+                    items:
+                      type: string
+                    type: array
+                  name:
+                    minLength: 1
+                    type: string
+                  port:
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                required:
+                - kind
+                - name
+                - port
+                type: object
+              serviceAccountName:
+                type: string
+              triggers:
+                description: |-
+                  Triggers is written by function-trigger-dispatcher, one entry per trigger
+                  it has reported on.
+                items:
+                  description: |-
+                    FunctionTriggerStatus is the dispatcher's view of one spec.triggers[] entry.
+                    Entries whose name is no longer in spec.triggers are stale and ignored.
+                  properties:
+                    lastDroppedTime:
+                      description: |-
+                        LastDroppedTime is when a message last ran out of deliveries (the
+                        Subscription's max_deliver) and was dropped without the Function
+                        accepting it.
+                      format: date-time
+                      type: string
+                    lastTransitionTime:
+                      description: LastTransitionTime is when State last changed.
+                      format: date-time
+                      type: string
+                    message:
+                      description: Message is a short, non-sensitive reason for a
+                        state other than Running.
+                      type: string
+                    name:
+                      description: Name is the spec.triggers[].name this status belongs
+                        to.
+                      type: string
+                    state:
+                      description: FunctionTriggerState is what the dispatcher last
+                        observed about one trigger.
+                      enum:
+                      - Running
+                      - SubscriptionNotFound
+                      - Error
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - name
+                  - state
+                  type: object
+                maxItems: 10
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

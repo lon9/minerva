@@ -1,0 +1,11 @@
+apiVersion: v2
+name: workload-rbac
+description: >-
+  The Kubernetes RBAC (ServiceAccounts, ClusterRoles, Roles and bindings) the
+  control-plane services hold in a workload cluster. It is the one definition:
+  the service charts carry none. Install it in every workload cluster (the
+  Platform cluster too when it also runs workloads); the least-privilege tests
+  (ADR-0082) render this chart.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-cache
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: registry-cache
+spec:
+  # One writer on a ReadWriteOnce claim: zot's GC assumes a single writer.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: registry-cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: registry-cache
+    spec:
+      serviceAccountName: registry-cache
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: zot
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          args: [serve, /etc/zot/config.json]
+          ports:
+            - name: http
+              containerPort: 5000
+          # A hung cache delays a node's pull by about 90s before containerd falls back to the
+          # upstream, so leave the Service quickly. tcpSocket, not httpGet /v2/: that answers 401.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/zot/config.json
+              subPath: config.json
+              readOnly: true
+            - name: token-cert
+              mountPath: /etc/zot/token
+              readOnly: true
+            - name: sync-credentials
+              mountPath: /etc/zot/sync
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/zot
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: registry-cache-config
+        - name: token-cert
+          secret:
+            secretName: {{ .Values.tokenCertSecretRef.name | quote }}
+        - name: sync-credentials
+          secret:
+            secretName: {{ .Values.syncCredentialsSecretRef.name | quote }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: registry-cache-data
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,139 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless (every accepted event is committed before the call returns), so
+# more replicas only add ingest capacity. Two keeps ingest up through one
+# replica's restart.
+replicas: 2
+
+# Notification Service's own database (db/notification), the same one
+# notification-admin serves reads from. The URL is read from an existing Secret,
+# never a value. The worker never migrates it.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Required by the process at startup (cmd/notification-worker/config.go); there
+# are no defaults for the addresses or the JWT settings. Empty keeps the process
+# default for the optional ones.
+config:
+  # Verification of senders' access tokens (ADR-0050): the worker checks them
+  # locally against this JWKS and never asks IAM, so an IAM outage cannot stop
+  # ingest.
+  jwksURL: ""
+  jwtIssuer: ""
+  # Ingest-only audience. Empty keeps the process default
+  # (minerva-notification-ingest), which must equal pkg/platformevents.IngestAudience.
+  jwtAudience: ""
+  # ServiceOperatorService's listener re-verifies the caller's bearer token instead of
+  # trusting ForwardAuth's headers alone (ADR-0141 Decision 3). Same JWKS and issuer, but
+  # the gateway audience (hydralogin.GatewayAudience), not the ingest-only one above.
+  gatewayAudience: minerva-gateway
+  # IamPlatformAdminService (Traefik's internal entryPoint in production) for
+  # ListOperators and the ServiceOperator's self-grant path, and IamAdminService
+  # (the public gateway) for ListRoleBindings/ListGroupMembers. Fan-out is
+  # mandatory here: with either address empty, recipients would silently never
+  # be resolved.
+  iamPlatformAdminAddr: ""
+  iamAdminAddr: ""
+  databaseMaxConns: ""
+  # Closes each connection after this long (plus jitter) so clients re-resolve
+  # the worker's DNS name and follow scale-out. Empty keeps the process default.
+  grpcMaxConnectionAge: ""
+  shutdownTimeout: ""
+
+# notification-worker's own trusted ServiceAccount (Client Credentials Grant).
+# The resulting token must name a principal registered in IAM's
+# trusted_system_services (ADR-0025). The secret is read from an existing Secret,
+# never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default. RecipientResolver's PROJECT-scope CheckPermission calls use it.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# How long a notification is kept, read or not, before it is deleted (Go
+# duration). 2160h is 90 days.
+retention: 2160h
+
+# Required. Admits the Traefik namespace to the ingest and ServiceOperator ports:
+# the workload clusters reach ingest through Traefik's workload entryPoint, and
+# Project Service reaches the ServiceOperator through the internal entryPoint.
+# callerNamespaces are the in-cluster services that dial ingest directly (for
+# example pubsub-admin, routing-admin, project-admin), which skip Traefik. The
+# metrics scrape from prometheusNamespace goes to the separate metrics port.
+# Egress is left open (JWKS, IAM, Hydra, the database).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+  callerNamespaces: []
+
+# Ports the process binds (NOTIFICATION_WORKER_GRPC_ADDR and
+# NOTIFICATION_WORKER_SERVICE_OPERATOR_HTTP_ADDR). The Service maps onto these,
+# so the values must match deploy/helm/traefik/dynamic/workload-platform-routers.yml (grpc,
+# :9097) and service-operator-routers.yml (svc-operator, :8092).
+service:
+  grpcPort: 9097
+  serviceOperatorPort: 8092
+
+# Container-only: /metrics on a separate listener, scraped by Prometheus. It is
+# not behind any Traefik entryPoint.
+metricsPort: 8090
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# Opens the sealed webhook URLs of notification destinations (Slack / Discord, ADR-0135) so
+# the worker can deliver to them. Same key spec as notification-admin's
+# secretEncryptionKeyRef, which seals them. Empty turns delivery to destinations off.
+secretEncryptionKeyRef: ""
+# Extra environment variables sourced from existing Secrets, for the env vars
+# secretEncryptionKeyRef names. Each entry is {name, secretRef: {name, key}}.
+secretEnv: []

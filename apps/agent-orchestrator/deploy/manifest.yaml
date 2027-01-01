@@ -1,0 +1,118 @@
+# The resources of the orchestrator. Replace every <...> and apply with
+# `minerva apply -f deploy/manifest.yaml`. README.md has the steps around it.
+apiVersion: minerva.dev/v1
+kind: Volume
+metadata: {name: repo, project: <project>, environment: <environment>}
+spec:
+  sizeGb: 5
+  accessMode: VOLUME_ACCESS_MODE_READ_WRITE_MANY
+---
+# Keeps the work, so that it survives a restart. The issues are in it for 90 days.
+apiVersion: minerva.dev/v1
+kind: Database
+metadata: {name: agent-orchestrator, project: <project>, environment: <environment>}
+spec:
+  plan: DATABASE_PLAN_NANO
+  storageGb: 1
+---
+# Values are stored with `minerva secrets versions add`, never here.
+apiVersion: minerva.dev/v1
+kind: Secret
+metadata: {name: llm-api-key, project: <project>}
+---
+apiVersion: minerva.dev/v1
+# A personal access token. With a GitHub App (README.md), name it github-app-key and store the private key.
+kind: Secret
+metadata: {name: github-token, project: <project>}
+---
+apiVersion: minerva.dev/v1
+kind: Config
+metadata: {name: agent-orchestrator, project: <project>, environment: <environment>}
+spec:
+  data:
+    VOLUME_NAME: repo
+    WORKSPACE_IMAGE: <workspace image, with its digest>
+    # small (512 MiB of memory), medium (1 GiB) or large (8 GiB). README.md says how to choose.
+    WORKSPACE_PLAN: small
+    # The endpoint of the region the API key was made in; another one answers 401.
+    LLM_BASE_URL: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+    LLM_MODEL: <model>
+    # The model that reviews a change before the pull request. The same as LLM_MODEL if left out.
+    # REVIEW_MODEL: <model>
+    # The model that looks for defects (planning in .agent-orchestrator.yaml). The same as LLM_MODEL if left out.
+    # PLAN_MODEL: <model>
+    # How many tokens the models take at once, if not about 100000 or more. README.md says more.
+    # LLM_CONTEXT_TOKENS: "<tokens>"
+    GITHUB_REPOSITORY: <owner/name>
+    # How much work runs at once, and how much of that may be work nobody asked for. Both are 1 if left
+    # out. Before raising it, check that the Quota has room for MAX_WORKSPACES workspaces (README.md).
+    # MAX_CONCURRENT_WORKS: "2"
+    # MAX_CONCURRENT_UNASKED_WORKS: "1"
+    # MAX_WORKSPACES: "3"   # at least one more than MAX_CONCURRENT_WORKS, which is the default
+    # MAX_CONCURRENT_WORKS_PER_POD: "1"   # how many of them one process runs; all of them if left out
+    # The App ID or client ID, if it signs in as a GitHub App.
+    # GITHUB_APP_ID: "<id>"
+    # Has work begin for every issue that a person with write access puts this label on. It costs money.
+    # GITHUB_ISSUE_LABEL: agent
+  databaseRefs:
+    - {name: DATABASE_URL, databaseId: agent-orchestrator, key: uri}
+    - {name: DATABASE_CA_CERT, databaseId: agent-orchestrator, key: ca.crt}
+  secretRefs:
+    - {name: LLM_API_KEY, secret: llm-api-key, version: 1}
+    - {name: GITHUB_TOKEN, secret: github-token, version: 1}
+    # Instead of GITHUB_TOKEN, with GITHUB_APP_ID:
+    # - {name: GITHUB_APP_PRIVATE_KEY, secret: github-app-key, version: 1}
+---
+apiVersion: minerva.dev/v1
+kind: Application
+metadata: {name: agent-orchestrator, project: <project>, environment: <environment>}
+spec:
+  # IAM is the default access: a caller needs application.applications.invoke.
+  # Measured on a small repository: 45 MiB and half a CPU at the peak. git needs more for
+  # a large one. The claude engine needs more too (README.md).
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  volumes:
+    - {volumeId: repo, mountPath: /repo}
+  # Several processes can share the work, as the Volume is ReadWriteMany. Each needs the resources above and
+  # up to 7 connections to the database, so DATABASE_PLAN_NANO has room for two.
+  # scaling: {minReplicas: 2, maxReplicas: 2}
+release:
+  image: <application image, with its digest>
+  configRef: agent-orchestrator
+  container:
+    port: 8080
+    # Fails when the worker is stuck, and not when the database, GitHub or the LLM is away.
+    livenessProbe: {type: PROBE_TYPE_HTTP, path: /healthz, initialDelaySeconds: 60, periodSeconds: 30, failureThreshold: 4}
+---
+# The identity the Application acts as, with exactly the permissions it needs. It gets no
+# client secret. Whoever applies this must hold every permission below.
+apiVersion: minerva.dev/v1
+kind: ServiceAccount
+metadata: {name: agent-orchestrator, project: <project>}
+---
+apiVersion: minerva.dev/v1
+kind: Role
+metadata: {name: agent-orchestrator, project: <project>}
+spec:
+  permissionKeys:
+    - application.volumes.read
+    - project.environments.delete
+    - project.tasks.create
+    - project.tasks.delete
+    - workspace.workspaces.create
+    - workspace.workspaces.delete
+    - workspace.workspaces.exec
+    - workspace.workspaces.read
+    - workspace.workspaces.mountVolume
+---
+apiVersion: minerva.dev/v1
+kind: RoleBinding
+metadata: {name: agent-orchestrator, project: <project>}
+refs: {serviceAccount: agent-orchestrator, role: agent-orchestrator}
+---
+apiVersion: minerva.dev/v1
+kind: WorkloadIdentityBinding
+metadata: {name: agent-orchestrator, project: <project>, environment: <environment>}
+refs: {serviceAccount: agent-orchestrator, application: agent-orchestrator}

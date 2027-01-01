@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The name deploy/helm/traefik/dynamic/webhook-ingress-routers.yml routes to.
+  name: application-webhook
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: application-webhook
+spec:
+  selector:
+    app: application-webhook
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

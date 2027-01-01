@@ -1,0 +1,11 @@
+# Default certificate for every tenant host (ADR-0080). The Secret is issued
+# by cert-manager (deploy/cluster/cert-manager/apps-wildcard-certificate.yaml); tenant
+# IngressRoutes only say `tls: {}` and never carry a certificate of their own.
+apiVersion: traefik.io/v1alpha1
+kind: TLSStore
+metadata:
+  name: default
+  namespace: traefik
+spec:
+  defaultCertificate:
+    secretName: apps-wildcard-tls

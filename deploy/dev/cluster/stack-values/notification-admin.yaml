@@ -1,0 +1,30 @@
+image:
+  repository: ghcr.io/minerva/notification-admin
+  tag: 0.1.0
+# Kind: one replica to fit the dev machine; production keeps 2.
+replicas: 1
+database:
+  urlSecretRef: {name: notification-database, key: url}
+# Seals the webhook URLs of notification destinations (ADR-0135); the key is in the Secret stack.sh generates.
+secretEncryptionKeyRef: k1=env:NOTIFICATION_DESTINATION_MASTER_KEY
+secretEnv:
+  - name: NOTIFICATION_DESTINATION_MASTER_KEY
+    secretRef: {name: notification-destination-master-key, key: key}
+config:
+  workerAddr: notification-worker.notification.svc.cluster.local:9097
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  # Placeholder until Phase 2: the ServiceAccount needs an authenticated Operator to create.
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: notification-admin-hydra-client, key: secret}
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring
+# The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+jwt:
+  issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  audience: minerva-gateway

@@ -1,0 +1,67 @@
+# SeaweedFS holds every Storage bucket, the registry blobs, Build logs and the platform and
+# tenant database backups on the volume server's disk. Past the disk's capacity SeaweedFS marks
+# its volumes read-only and every one of those writes fails. 70% leaves room to grow
+# volume.storage.size, 85% means act now. The volume server reports its filesystem through
+# SeaweedFS_volumeServer_resource (scraped by the annotated-pods job, deploy/helm/seaweedfs).
+#
+# A missing "all" series yields no sample instead of a division error, so a scrape gap cannot fire
+# a false alert (ScrapeTargetDown covers the gap itself).
+groups:
+  - name: paas-seaweedfs-disk
+    rules:
+      - alert: SeaweedFSVolumeDiskNearFull
+        expr: |
+          (1 - SeaweedFS_volumeServer_resource{type="avail"} / on (instance, name) SeaweedFS_volumeServer_resource{type="all"}) > 0.7
+          and
+          (1 - SeaweedFS_volumeServer_resource{type="avail"} / on (instance, name) SeaweedFS_volumeServer_resource{type="all"}) <= 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SeaweedFS volume disk is above 70% full"
+          description: "{{ $labels.instance }} has {{ $value | humanizePercentage }} of {{ $labels.name }} used. SeaweedFS marks its volumes read-only when the disk runs out, which stops every Storage, registry and database-backup write; grow volume.storage.size."
+      - alert: SeaweedFSVolumeDiskCritical
+        expr: |
+          (1 - SeaweedFS_volumeServer_resource{type="avail"} / on (instance, name) SeaweedFS_volumeServer_resource{type="all"}) > 0.85
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SeaweedFS volume disk is above 85% full"
+          description: "{{ $labels.instance }} has {{ $value | humanizePercentage }} of {{ $labels.name }} used. SeaweedFS marks its volumes read-only when the disk runs out, which stops every Storage, registry and database-backup write; grow volume.storage.size."
+      # The server's own verdict: it flipped volumes to read-only because the disk is low.
+      - alert: SeaweedFSVolumesReadOnly
+        expr: sum by (job, instance) (SeaweedFS_volumeServer_read_only_volumes{type="isDiskSpaceLow"}) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SeaweedFS has read-only volumes because the disk is low"
+          description: "{{ $labels.instance }} reports {{ $value }} volume(s) read-only with isDiskSpaceLow: writes to those buckets fail (database backups, registry blobs, Build logs). Free or grow the volume disk."
+      # A copy that came back damaged after a power loss is served read-only, and nothing else tells:
+      # the disk has room and the other copy still answers. Losing the server with the good copy next
+      # loses the data for good, so this is critical although every read still works. 15 minutes rides
+      # out a volume being moved or copied.
+      - alert: SeaweedFSVolumeCopyDamaged
+        expr: sum by (job, instance, pod) (SeaweedFS_volumeServer_read_only_volumes{type="noWriteOrDelete"}) > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.pod }} holds {{ $value }} read-only SeaweedFS volume(s)"
+          description: "The disk is not full, so the copy is probably damaged (a power loss does this). Do not wipe or replace any other server until it is repaired: the only good copy may be there. Follow \"SeaweedFS: after a server lost its power\" in docs/guides/runbook/incidents-and-recovery.md."
+      # The master counts the copies of each volume against its replication. Only the leader hears
+      # from the volume servers, so what another master last reported is ignored. It compares the
+      # number of copies, not what is in them: fs.verify is still the only check of the contents.
+      - alert: SeaweedFSVolumesUnderReplicated
+        expr: |
+          sum by (job) (
+            SeaweedFS_master_replica_placement_mismatch
+            and on (instance) (SeaweedFS_master_is_leader == 1)
+          ) > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} SeaweedFS volume(s) do not have the copies they should"
+          description: "SeaweedFS does not repair this by itself, and losing one more server can lose the data. Bring the stopped volume server back, or follow \"SeaweedFS: losing a volume server\" in docs/guides/runbook/incidents-and-recovery.md."

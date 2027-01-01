@@ -1,0 +1,219 @@
+syntax = "proto3";
+
+package paas.storage.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/storage/v1;storagev1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/limits.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// storage-service-design.md chapter 3, ADR-0072. Bucket has no database of its own; the Bucket CRD
+// in a dedicated per-project Namespace (proj-<project_id>-storage) is the source of truth.
+// Reconciling the actual storage (SeaweedFS) is done by storage-controller, a separate process;
+// this service only reads and writes the CRD.
+// Authorization is decided on the request's project_id in every RPC.
+// GetStorageCredentials (ADR-0066) requires the caller to hold the permission for each kind of data access.
+// UpdateBucketPolicy (the policy content is not designed yet) is not included.
+
+service StorageService {
+  rpc CreateBucket(CreateBucketRequest) returns (Bucket) {
+    option (paas.mcp.v1.tool) = { description: "Creates a bucket named name in the Project. Names are DNS-1123 labels, unique within the Project. Versioning is always enabled on the underlying bucket. Fails with ALREADY_EXISTS if the name is taken." };
+  }
+  rpc GetBucket(GetBucketRequest) returns (Bucket) {
+    option (paas.mcp.v1.tool) = { description: "Returns the bucket identified by bucket_name in the Project, including its readiness and any pending deletion time. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc ListBuckets(ListBucketsRequest) returns (ListBucketsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Project's buckets in name order, paginated via page_size/page_token. Buckets pending deletion are included with delete_request_time set." };
+  }
+  rpc UpdateBucket(UpdateBucketRequest) returns (Bucket) {
+    option (paas.mcp.v1.tool) = { description: "resource.etag is required: the etag from the latest read of the Bucket. An update without it is refused (INVALID_ARGUMENT); if the Bucket changed since that read it fails with ABORTED, so read it again and retry. Changes the labels of the bucket named bucket_name. Only the labels can be changed: a bucket's settings are fixed at creation. update_mask must be [\"labels\"]; labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by." };
+  }
+  rpc DeleteBucket(DeleteBucketRequest) returns (DeleteBucketResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "bucket_name", recoverable: true, description: "Soft-deletes the bucket: it is marked for deletion and its data is purged after a grace period (7 days by default). RestoreBucket cancels the deletion within that period." };
+  }
+  rpc RestoreBucket(RestoreBucketRequest) returns (Bucket) {
+    option (paas.mcp.v1.tool) = { description: "Cancels a pending deletion of the bucket. Fails with NOT_FOUND if the bucket does not exist or has already been purged." };
+  }
+  rpc GetStorageCredentials(GetStorageCredentialsRequest) returns (GetStorageCredentialsResponse) {
+    option (paas.mcp.v1.tool) = { requires_write: true, description: "Issues temporary S3 credentials (AWS STS form) limited to the named bucket and the requested accesses. The caller must hold the matching data permission (storage.data.read/write/delete) for every requested access. Fails with FAILED_PRECONDITION while the bucket is not provisioned yet." };
+  }
+  rpc PutObject(PutObjectRequest) returns (PutObjectResponse) {
+    option (paas.mcp.v1.tool) = { description: "Writes a small object (at most 256 KiB) to a bucket of the Project: set text for text, or data for binary content. Use it to save a result or a report so that it outlives the work: keep it in a bucket created without task_id, because a Task's buckets are deleted with it. Writing an existing key replaces it; the previous version is kept by the bucket but cannot be read with these tools. For larger files use get_storage_credentials and an S3 client. Never put a secret in an object's key: keys are recorded in the audit log." };
+  }
+  rpc GetObject(GetObjectRequest) returns (GetObjectResponse) {
+    option (paas.mcp.v1.tool) = { description: "Reads a small object (at most 256 KiB) from a bucket of the Project. The content is in text when it is valid UTF-8 and in data otherwise. Fails with NOT_FOUND if there is no such key, and with FAILED_PRECONDITION if the object is larger than the limit." };
+  }
+  rpc ListObjects(ListObjectsRequest) returns (ListObjectsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the objects of a bucket of the Project in key order, optionally only those whose key starts with prefix, paginated via page_size/page_token." };
+  }
+  rpc GetLimits(GetLimitsRequest) returns (GetLimitsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Project's Bucket count limit and how many Buckets it has." };
+  }
+}
+
+message GetLimitsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+}
+
+message GetLimitsResponse {
+  // "buckets".
+  repeated paas.common.v1.ResourceLimit limits = 1;
+}
+
+enum DataAccess {
+  DATA_ACCESS_UNSPECIFIED = 0;
+  DATA_ACCESS_READ = 1;
+  DATA_ACCESS_WRITE = 2;
+  // Includes permanent deletion of versions. Not granted implicitly by write.
+  DATA_ACCESS_DELETE = 3;
+}
+
+message GetStorageCredentialsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket the credentials are limited to." }];
+  repeated DataAccess accesses = 3 [(paas.mcp.v1.field) = { description: "Accesses to grant: read, write and/or delete. At least one is required." }];
+}
+
+message GetStorageCredentialsResponse {
+  string access_key_id = 1;
+  string secret_access_key = 2;
+  string session_token = 3;
+  google.protobuf.Timestamp expire_time = 4;
+  // Name of the actual bucket for which the credentials are valid.
+  string physical_bucket = 5;
+  // S3-compatible endpoint to connect to with the credentials (a URL reachable by clients from
+  // outside, such as browsers, CLI and SDK). Empty if the server has no public endpoint configured,
+  // in which case the caller uses its own configuration.
+  // Credentials for system buckets (GetSystemBucketCredentials) also return the public endpoint;
+  // services inside the cluster connect using their own internal configuration. The public value is
+  // used for signing URLs handed outside the cluster (ADR-0164).
+  string s3_endpoint = 6;
+}
+
+message BucketCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+message Bucket {
+  string project_id = 1;
+  string name = 2;
+  // Optional. Only metadata indicating the Environment that uses it (does not affect the lifecycle).
+  string environment_ref = 3;
+  // Name of the actual bucket on SeaweedFS. Empty until storage-controller creates it.
+  string physical_name = 4;
+  bool versioning_enabled = 5;
+  // Time logical deletion was requested. Active if unset.
+  google.protobuf.Timestamp delete_request_time = 6;
+  repeated BucketCondition conditions = 7;
+  google.protobuf.Timestamp create_time = 8;
+  // Derived from conditions (ADR-0136).
+  paas.common.v1.ResourceStatus status = 9;
+  // ADR-0130 Decision 16. Holds only the reserved key paas.dev/managed-by.
+  map<string, string> labels = 10 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Bucket. `apply --prune` deletes only Buckets that carry its own manager value." }];
+  // Opaque string. Required in resource.etag of UpdateBucket, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 11;
+  // task_id is the Task that deletes this when it closes (ADR-0157).
+  string task_id = 12;
+}
+
+message CreateBucketRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that will own the bucket.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Bucket name: a DNS-1123 label of at most 63 characters, unique within the Project." }];
+  string environment_ref = 3 [(paas.mcp.v1.field) = { description: "Optional id of the Environment that uses the bucket; informational only." }];
+  map<string, string> labels = 4 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Bucket.labels)." }];
+  string task_id = 5 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that will own the bucket. The bucket is marked for deletion, and its objects are purged after the grace period, when the Task expires or is closed. Needs the permission to delete it. Ownership cannot be changed later." }];
+}
+
+message GetBucketRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket." }];
+}
+
+message ListBucketsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose buckets to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of buckets to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListBucketsResponse {
+  repeated Bucket buckets = 1;
+  string next_page_token = 2;
+}
+
+message UpdateBucketRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket to update." }];
+  Bucket resource = 3 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 4 [(paas.mcp.v1.field) = { description: "Paths of the fields to change. Only \"labels\" can be changed; it replaces the whole label set." }];
+}
+
+message DeleteBucketRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket to delete." }];
+}
+
+message DeleteBucketResponse {
+  Bucket bucket = 1;
+}
+
+message RestoreBucketRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket whose deletion to cancel." }];
+}
+
+// ObjectInfo describes one object of a bucket.
+message ObjectInfo {
+  string key = 1;
+  int64 size = 2;
+  google.protobuf.Timestamp update_time = 3;
+}
+
+message PutObjectRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket.", required: true }];
+  string key = 3 [(paas.mcp.v1.field) = { description: "Key of the object, such as reports/result.md: at most 1024 bytes, no leading or trailing slash, no control characters, no empty, \".\" or \"..\" segment, and no directory named \".uploads\" or ending in \".versions\".", required: true }];
+  // Exactly one of text and data is set; an empty one writes an empty object.
+  oneof content {
+    string text = 4 [(paas.mcp.v1.field) = { description: "Text content. Set either text or data." }];
+    bytes data = 5 [(paas.mcp.v1.field) = { description: "Binary content, base64 encoded. Set either text or data." }];
+  }
+  string content_type = 6 [(paas.mcp.v1.field) = { description: "Optional media type. Defaults to text/plain; charset=utf-8 for text and application/octet-stream for data." }];
+}
+
+message PutObjectResponse {
+  ObjectInfo object = 1;
+}
+
+message GetObjectRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket.", required: true }];
+  string key = 3 [(paas.mcp.v1.field) = { description: "Key of the object.", required: true }];
+}
+
+message GetObjectResponse {
+  ObjectInfo object = 1;
+  string content_type = 2;
+  oneof content {
+    string text = 3;
+    bytes data = 4;
+  }
+}
+
+message ListObjectsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the bucket.", required: true }];
+  string bucket_name = 2 [(paas.mcp.v1.field) = { description: "Name of the bucket.", required: true }];
+  string prefix = 3 [(paas.mcp.v1.field) = { description: "Optional: only keys starting with this." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of objects to return in this page: 100 by default, at most 1000." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListObjectsResponse {
+  repeated ObjectInfo objects = 1;
+  string next_page_token = 2;
+}

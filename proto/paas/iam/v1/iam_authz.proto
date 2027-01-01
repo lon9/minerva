@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package paas.iam.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/iam/v1;iamv1";
+
+import "paas/iam/v1/common.proto";
+
+// IamAuthzService is a thin gRPC service that provides only authorization checks.
+// It is a hot path called at high frequency from the gRPC interceptors of all services, so it is
+// deployed as a process separate from IamAdminService and scaled independently (see
+// iam-service-design.md chapter 2 for details).
+//
+// Only permission_key (string) is exchanged, and IAM's internal bitmask/bit_index representation is
+// never exposed outside. Callers do not need to know this internal representation.
+//
+// This interface has two implementations (iam-service-design.md chapter 6):
+//   - IAM Authz itself (Redis cache + Postgres fallback; gRPC over the cluster network)
+//   - IAM Authz Node Agent (a DaemonSet on each K8s node; holds a node-local in-memory cache and is
+//     called by workload Pods over a Unix Domain Socket. On a miss it forwards to IAM Authz itself)
+// The caller (pkg/authz) does not distinguish which implementation it is.
+service IamAuthzService {
+  rpc CheckPermission(CheckPermissionRequest) returns (CheckPermissionResponse);
+  // Checks multiple permission_keys in one RPC (for batching with the same project_id/principal).
+  rpc CheckPermissions(CheckPermissionsRequest) returns (CheckPermissionsResponse);
+  // A batch along the opposite axis to CheckPermissions: checks multiple principals at once for the
+  // same project_id/permission_key (for hot paths that query one permission_key for many candidate
+  // principals, such as the PROJECT scope fan-out of notification-worker. Load measurement on
+  // 2026-09-26 confirmed that calling CheckPermission per candidate was N+1).
+  rpc CheckPermissionForPrincipals(CheckPermissionForPrincipalsRequest) returns (CheckPermissionForPrincipalsResponse);
+  // Returns all permission_keys the principal effectively has in that Project (for display in admin UIs).
+  rpc ListEffectivePermissions(ListEffectivePermissionsRequest) returns (ListEffectivePermissionsResponse);
+
+  // Queries for whether a principal is an Operator or a trusted system service (IsOperator /
+  // IsTrustedSystemService) are not here. These platform-level statuses are conveyed by claims of
+  // the access token, and each service decides locally with pkg/caller (ADR-0049. They are a
+  // different question from tenant RBAC, so they are not carried on CheckPermission).
+}
+
+message CheckPermissionRequest {
+  string project_id = 1;
+  Principal principal = 2;
+  string permission_key = 3;
+  // The MCP client acting for principal, set only when the caller's token is an
+  // MCP client's. A client its User removed is denied (ADR-0169).
+  string client_id = 4;
+}
+
+message CheckPermissionResponse {
+  bool allowed = 1;
+  // Reason for denial when allowed=false (ADR-0100). Always UNSPECIFIED when allowed=true.
+  DenyReason deny_reason = 2;
+  // When deny_reason=SERVICE_NOT_ENABLED, the identifier of the service that must be enabled (the
+  // name to pass to EnableService). It is not necessarily the prefix of the permission key (the
+  // service of workloadobs.logs.read is workloadobs). Empty otherwise.
+  string service_id = 3;
+}
+
+// DenyReason is why a single CheckPermission was denied.
+enum DenyReason {
+  DENY_REASON_UNSPECIFIED = 0;
+  // The principal does not have the permission.
+  DENY_REASON_PERMISSION_DENIED = 1;
+  // The principal has the permission, but the OPT_IN service the permission belongs to is not
+  // enabled for the Project. Not returned to principals without the permission (so that the
+  // Project's enabled services are not leaked).
+  DENY_REASON_SERVICE_NOT_ENABLED = 2;
+}
+
+message CheckPermissionsRequest {
+  string project_id = 1;
+  Principal principal = 2;
+  repeated string permission_keys = 3;
+}
+
+message CheckPermissionsResponse {
+  map<string, bool> allowed = 1; // permission_key -> whether allowed
+}
+
+message CheckPermissionForPrincipalsRequest {
+  string project_id = 1;
+  repeated Principal principals = 2;
+  string permission_key = 3;
+}
+
+message CheckPermissionForPrincipalsResponse {
+  map<string, bool> allowed = 1; // principal_id -> whether allowed
+}
+
+message ListEffectivePermissionsRequest {
+  string project_id = 1;
+  Principal principal = 2;
+}
+
+message ListEffectivePermissionsResponse {
+  repeated string permission_keys = 1;
+  // Keys the principal holds but cannot use until their OPT_IN service is
+  // enabled in the Project.
+  repeated string service_disabled_permission_keys = 2;
+}

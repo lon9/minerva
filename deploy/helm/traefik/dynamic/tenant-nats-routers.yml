@@ -1,0 +1,29 @@
+# Traefik dynamic configuration (file provider): Tenant NATS for workload
+# clusters (ADR-0046 Decision 6). Guarded by tenant_nats_tcp_test.go.
+#
+# TLS passes through to the NATS server by SNI; Traefik never sees the stream,
+# so there is no ForwardAuth or rate limit here. AuthN is the NATS JWT (one
+# Account per Project) and limits are the Account's. Clients must open with TLS
+# first (nats.TLSHandshakeFirst(), `nats --tls-first`) so Traefik can read the
+# SNI; the server accepts that through `handshake_first: auto` (nats-tenant chart).
+#
+# The host must match the .creds URL pubsub-admin hands out
+# (PUBSUB_ADMIN_PUBLIC_NATS_URL) and the SAN of the nats-tenant TLS Secret.
+# Source-address restriction is the workload entryPoint item in
+# docs/todo/multi-cluster-helm-implementation-todo.md.
+tcp:
+  routers:
+    tenant-nats:
+      rule: "HostSNI(`nats.minerva.example`)"
+      entryPoints:
+        - tenantnats
+      service: tenant-nats
+      tls:
+        passthrough: true
+
+  services:
+    # The client port only, never the cluster (6222) or monitor (8222) ports.
+    tenant-nats:
+      loadBalancer:
+        servers:
+          - address: "nats-tenant.nats-tenant.svc.cluster.local:4222"

@@ -1,0 +1,23 @@
+{
+  "name": "iam_admin_list_roles",
+  "description": "Lists Roles visible to the caller. When project_id is set, returns that project's basic, predefined, and custom roles; when project_id is omitted, returns only the global basic/predefined roles. Paginated via page_size/page_token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of Roles to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose roles to list. If omitted, returns only the global basic/predefined roles (no project-scoped custom roles)."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

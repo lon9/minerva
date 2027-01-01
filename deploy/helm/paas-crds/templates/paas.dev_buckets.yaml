@@ -1,0 +1,146 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: buckets.paas.dev
+spec:
+  group: paas.dev
+  names:
+    kind: Bucket
+    listKind: BucketList
+    plural: buckets
+    singular: bucket
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: Bucket is a tenant object-storage bucket backed by SeaweedFS.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              BucketSpec defines the desired state of a Bucket. The Bucket's
+              metadata.name is the tenant-chosen name, unique within the project's
+              storage Namespace.
+            properties:
+              deletionRequestedAt:
+                description: |-
+                  DeletionRequestedAt marks a soft delete; unset means the bucket is live.
+                  storage-controller purges it once the grace period has elapsed (ADR-0072).
+                format: date-time
+                type: string
+              environmentRef:
+                description: |-
+                  EnvironmentRef is optional metadata naming the consuming Environment. It
+                  does not affect the lifecycle.
+                type: string
+              projectID:
+                description: ProjectID is the owning project; it never changes.
+                minLength: 1
+                type: string
+                x-kubernetes-validations:
+                - message: projectID is immutable
+                  rule: self == oldSelf
+            required:
+            - projectID
+            type: object
+          status:
+            description: |-
+              BucketStatus is the observed state of a Bucket, written by storage-controller.
+              The rule sits on the struct, not on cell: clearing cell drops the field, and a
+              transition rule on a missing field is never evaluated.
+            properties:
+              cell:
+                description: Cell names the storage cell (SeaweedFS) holding the bucket
+                  (ADR-0148).
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              physicalName:
+                description: PhysicalName is the bucket name in SeaweedFS, "bkt-<metadata.uid>".
+                type: string
+              versioningEnabled:
+                type: boolean
+            type: object
+            x-kubernetes-validations:
+            - message: cell is immutable once set
+              rule: '!has(oldSelf.cell) || (has(self.cell) && self.cell == oldSelf.cell)'
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

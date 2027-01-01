@@ -1,0 +1,20 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: d5-restored, namespace: spike-db}
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage: {size: 1Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 256Mi}
+  bootstrap:
+    recovery:
+      source: d5-src
+      recoveryTarget:
+        targetTime: "2026-10-17 06:13:04.03214+00"
+  externalClusters:
+    - name: d5-src
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: d5-store, serverName: d5-src}

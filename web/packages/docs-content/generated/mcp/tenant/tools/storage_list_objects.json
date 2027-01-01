@@ -1,0 +1,35 @@
+{
+  "name": "storage_list_objects",
+  "description": "Lists the objects of a bucket of the Project in key order, optionally only those whose key starts with prefix, paginated via page_size/page_token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "bucket_name": {
+        "type": "string",
+        "description": "Name of the bucket."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of objects to return in this page: 100 by default, at most 1000."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      },
+      "prefix": {
+        "type": "string",
+        "description": "Optional: only keys starting with this."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the bucket."
+      }
+    },
+    "required": [
+      "project_id",
+      "bucket_name"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

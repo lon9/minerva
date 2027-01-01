@@ -1,0 +1,44 @@
+{
+  "name": "iam_platform_admin_create_identity_provider",
+  "description": "Registers a login identity provider (type oidc or github) with source=api; it is registered disabled unless enabled is set to true. client_secret has to be supplied in this request, so it passes through this conversation and lands in its transcript - when that matters, register it with `minerva-operator identity-providers create --client-secret-file` instead. The server encrypts the secret and never returns it. Also callable by a trusted system service. The caller must re-confirm the id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "base_url": {
+        "type": "string"
+      },
+      "client_id": {
+        "type": "string"
+      },
+      "client_secret": {
+        "type": "string"
+      },
+      "display_name": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "identity_provider_id": {
+        "type": "string"
+      },
+      "issuer": {
+        "type": "string"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "identity_provider_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,37 @@
+{
+  "name": "workspace_start_exec",
+  "description": "Starts one command in an AVAILABLE workspace and returns at once with an exec_id; poll it with GetExec. Use this instead of ExecCommand for anything that may take more than a few seconds (builds, test runs, installs). command is an argument list, not a shell line: use [\"sh\",\"-c\",\"...\"] for pipes and redirects. The working directory is /workspace. The command is killed after timeout_seconds (default 600, at most 7200). Its output is kept in the workspace until the workspace is deleted. The command line is recorded in the audit log: never put a secret in it, write it to a file with WriteFile instead. Sending the same request again starts the command again.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The program and its arguments, for example [\"sh\",\"-c\",\"ls -l\"]. Recorded in the audit log: no secrets."
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "timeout_seconds": {
+        "type": "integer",
+        "description": "Optional: 1 to 7200, default 600."
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "workspace_id",
+      "command"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

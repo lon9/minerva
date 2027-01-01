@@ -1,0 +1,28 @@
+{
+  "name": "build_create_source_upload",
+  "description": "Issues a temporary URL to upload local source code for a build, when the code is not in a git repository. In a shell: pack the directory with `tar -czf /tmp/src.tar.gz -C \u003cdir\u003e .` (leave out .git, node_modules and .env files), pass the file's size (`wc -c \u003c /tmp/src.tar.gz`) and SHA-256 (`sha256sum /tmp/src.tar.gz`) here, then upload it with `curl --fail -X PUT --upload-file /tmp/src.tar.gz \"\u003cupload_url\u003e\"`. Then pass tarball_object_ref as source.tarball_object_ref to trigger_build or deploy_function of the same Project. At most 64 MiB compressed and 512 MiB unpacked. The upload is deleted after a day.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that will build the source."
+      },
+      "sha256": {
+        "type": "string",
+        "description": "SHA-256 of the .tar.gz as 64 lowercase hex characters; a build refuses any other content."
+      },
+      "size_bytes": {
+        "type": "string",
+        "description": "Exact size in bytes of the .tar.gz to upload; the URL accepts no other size."
+      }
+    },
+    "required": [
+      "project_id",
+      "size_bytes",
+      "sha256"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

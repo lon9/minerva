@@ -1,0 +1,27 @@
+{
+  "name": "release_rollback_release",
+  "description": "Makes a previously active (superseded) Release the Application's active Release again. Rollback skips canary analysis and restores the Release's pod template. Fails with FAILED_PRECONDITION if the Release was never active or another rollout is still in progress.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "release_id": {
+        "type": "string",
+        "description": "Id of the previously active (superseded) Release to return to."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

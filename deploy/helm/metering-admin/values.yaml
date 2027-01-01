@@ -1,0 +1,137 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Two replicas: one holds the Postgres advisory leader lock and collects, the
+# other serves the API and takes over when the leader goes away. The API is
+# stateless, so more replicas only add API capacity.
+replicas: 2
+
+# metering's own Postgres database (db/metering). The URL is read from an
+# existing Secret, never a value. The role must be allowed DDL: the process
+# creates the monthly partitions of usage_hourly itself.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Required by the process at startup (cmd/metering-admin/config.go); there are
+# no defaults for the address. Durations are Go durations such as "10m"; empty
+# keeps the process default.
+config:
+  # ProjectPlatformAdminService (project-admin's internal listener): resolves a
+  # Project's Organization.
+  projectPlatformAdminAddr: ""
+  # OrganizationPlatformAdminService (organization-admin's platform listener): checks that the
+  # caller owns the Organization for GetOrganizationProjectUsage. Empty turns that RPC off.
+  organizationPlatformAdminAddr: ""
+  tickInterval: ""
+  backfillHorizon: ""
+  lateWindow: ""
+  shutdownTimeout: ""
+
+# metering-admin's own trusted ServiceAccount (Client Credentials Grant); the
+# usage sources let only a caller registered as the trusted system service
+# `metering` in. The secret is read from an existing Secret, never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# UsageSourceService address of each source, reached through Traefik's internal
+# entryPoint with the source's Host (deploy/helm/traefik/dynamic/usage-source-routers.yml).
+# Keys: workloadobs, build, registry, storage, database, application. A source left empty is
+# skipped with a warning at startup and its meters are not collected.
+sources: {}
+
+# Audit recording of ExportUsage. Off unless writerAddr is set; sourceService
+# empty keeps the process default ("metering").
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# Required: admits ingress to both listeners from the Traefik namespace only
+# (every caller comes through Traefik), and, with prometheusNamespace, the
+# metrics scrape on the tenant port from Prometheus. prometheusNamespace has no
+# effect without traefikNamespace. Egress is left open (IAM, Project, Hydra,
+# every source).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` is the tenant-facing listener behind Traefik (it also serves /metrics,
+# scraped by deploy/helm/prometheus). `serviceOperator` serves
+# ServiceOperatorService (ADR-0029) and MeteringPlatformAdminService and must
+# never sit behind the public entryPoint.
+service:
+  httpPort: 8123
+  serviceOperatorPort: 8124
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+migrationJob:
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""

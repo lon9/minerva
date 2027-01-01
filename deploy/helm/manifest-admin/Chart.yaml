@@ -1,0 +1,9 @@
+apiVersion: v2
+name: manifest-admin
+description: >-
+  manifest-admin (ADR-0179) for the Platform cluster: the ManifestService that plans and
+  applies declarative manifests with the caller's own token, and the internal-only
+  ServiceOperatorService. It has no database and never calls the Kubernetes API.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

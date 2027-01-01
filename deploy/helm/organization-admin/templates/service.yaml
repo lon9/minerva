@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: organization-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: organization-admin
+spec:
+  selector:
+    app: organization-admin
+  ports:
+    - name: http
+      port: {{ .Values.service.httpPort }}
+      targetPort: http
+    # The platform port is its own Service port so that nothing routes it
+    # through the public entryPoint; NetworkPolicy keeps it to its callers.
+    - name: platform
+      port: {{ .Values.service.platformPort }}
+      targetPort: platform

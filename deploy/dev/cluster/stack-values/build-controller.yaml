@@ -1,0 +1,48 @@
+image:
+  repository: ghcr.io/minerva/build-controller
+  tag: 0.1.0
+config:
+  # Plain HTTP on zot's ClusterIP Service; kubelet pulls through the hosts.toml stack.sh writes.
+  registryHost: zot.registry.svc.cluster.local:5000
+  registryPlainHTTP: true
+  # Upstream images pinned by digest; stack.sh pulls them and loads them into the kind nodes.
+  buildkitImage: moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
+  buildpacksImage: paketobuildpacks/builder-jammy-base:latest@sha256:33cd3c9b301e48716252130a92ba0f047a95b971f203f47f54292517bee27495
+  # Tag only: build-controller rejects a digest here (crane pulls it inside the Build Pod).
+  buildpacksRunImage: docker.io/paketobuildpacks/run-jammy-base:latest
+  # Function source Builds (Functions Framework contract). google-24 runs as uid/gid 33; google-22
+  # is 1000 and fails in the Build Pod. Pinned by digest like the images above; the run image is a tag.
+  functionBuildpacks:
+    image: gcr.io/buildpacks/builder:google-24@sha256:7ffc171be55ed7312d63e82101306a7c3420c6362f972879d5a1977f4d952a72
+    runImage: gcr.io/buildpacks/google-24/run:latest
+    uid: 33
+    gid: 33
+  gitImage: alpine/git:v2.56.1@sha256:9715cfe170c5ace9f686bf65e325bca30296b8ad7ba20a910e4db2df17a224d5
+  pushImage: gcr.io/go-containerregistry/crane:debug@sha256:e78770b31258a3846f878036d9c1f63fbe4c871f9f56990bf77fd95c013e3c1b
+  allowedImageRegistries: [docker.io, ghcr.io]
+  # Push credential (ADR-0069): the token endpoint is registry-admin's, the service zot's token.service.
+  registryToken:
+    url: http://registry-admin.registry.svc.cluster.local:8103/token
+    service: minerva-dev-registry
+    clientID: bootstrap-placeholder
+    clientSecretRef: {name: build-hydra-client, key: secret}
+# The Build Service's trusted account (same client as build-admin).
+hydra:
+  tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+  clientID: bootstrap-placeholder
+  clientSecretRef: {name: build-hydra-client, key: secret}
+# Delete a removed Build's tag through Traefik's web entryPoint (registry-admin DeleteTag).
+tagCleanup:
+  registryAdminAddr: traefik.traefik.svc.cluster.local:8000
+logArchive:
+  storagePlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+  # s3.localtest.me resolves to 127.0.0.1, which is the Pod itself.
+  sourceFetchURL: http://traefik.traefik.svc.cluster.local:8000
+notification:
+  workerAddr: notification-worker.notification.svc.cluster.local:9097
+# Mints installation tokens for github-app GitCredentials (ADR-0121); used when
+# application-admin has the GitHub App on (stack.sh write_github_app_overlay).
+githubApp:
+  applicationPlatformAddr: traefik-internal.traefik.svc.cluster.local:8001
+networkPolicy:
+  prometheusNamespace: monitoring

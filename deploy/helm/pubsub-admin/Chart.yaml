@@ -1,0 +1,10 @@
+apiVersion: v2
+name: pubsub-admin
+description: >-
+  pubsub-admin (Topics, Subscriptions, scoped NATS credentials, Account
+  convergence, platform admin RPCs) for the Platform cluster. ADR-0097 runs
+  admin-tier processes once, in the Platform cluster; it talks to the Tenant
+  NATS cluster (deploy/helm/nats-tenant) over the network.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

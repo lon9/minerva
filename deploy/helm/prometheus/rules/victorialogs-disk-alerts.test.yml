@@ -1,0 +1,69 @@
+# promtool test rules deploy/helm/prometheus/rules/victorialogs-disk-alerts.test.yml
+rule_files:
+  - victorialogs-disk-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: 75% used warns after the grace period but is not critical
+    interval: 1m
+    input_series:
+      - series: 'vl_total_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '100x60'
+      - series: 'vl_free_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '25x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PaasVictoriaLogsDiskNearFull
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PaasVictoriaLogsDiskNearFull
+        exp_alerts:
+          - exp_labels:
+              instance: "vl:9428"
+              path: /victoria-logs-data
+              severity: warning
+            exp_annotations:
+              summary: "VictoriaLogs data volume is above 70% full"
+              description: "vl:9428 has 75% of /victoria-logs-data used (ADR-0079). Past the volume's capacity VictoriaLogs stops ingesting; raise persistence.size or lower retentionPeriod/maxDiskSpaceUsageBytes."
+      - eval_time: 15m
+        alertname: PaasVictoriaLogsDiskCritical
+        exp_alerts: []
+  - name: 90% used fires the critical alert
+    interval: 1m
+    input_series:
+      - series: 'vl_total_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '100x60'
+      - series: 'vl_free_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '10x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PaasVictoriaLogsDiskCritical
+        exp_alerts:
+          - exp_labels:
+              instance: "vl:9428"
+              path: /victoria-logs-data
+              severity: critical
+            exp_annotations:
+              summary: "VictoriaLogs data volume is above 85% full"
+              description: "vl:9428 has 90% of /victoria-logs-data used (ADR-0079). Past the volume's capacity VictoriaLogs stops ingesting; raise persistence.size or lower retentionPeriod/maxDiskSpaceUsageBytes."
+  - name: 70% or less used does not fire
+    interval: 1m
+    input_series:
+      - series: 'vl_total_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '100x60'
+      - series: 'vl_free_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '30x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaasVictoriaLogsDiskNearFull
+        exp_alerts: []
+  - name: a missing total series never divides into a false alert
+    interval: 1m
+    input_series:
+      - series: 'vl_free_disk_space_bytes{instance="vl:9428",path="/victoria-logs-data"}'
+        values: '5x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaasVictoriaLogsDiskCritical
+        exp_alerts: []

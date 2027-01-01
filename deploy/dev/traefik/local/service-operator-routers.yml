@@ -1,0 +1,398 @@
+# Local-dev-only copy of ../service-operator-routers.yml, with Project
+# Admin's ServiceOperatorService backend rewritten from its production k8s
+# DNS name to localhost:8084 (PROJECT_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's
+# default) - same pattern as this directory's platform-admin-routers.yml.
+# Loaded on the "internal" entryPoint (Procfile's
+# `--entrypoints.internal.address=:8001`), never "web" - cmd/iam-admin's
+# dialServiceOperator and cmd/project-admin's serviceOperatorDialer must
+# dial this entryPoint locally too, not Project Admin's raw
+# ServiceOperatorHTTPAddr directly, or ForwardAuth never runs.
+#
+# Same ForwardAuth requirement as production (this fixes the exact
+# "caller: missing X-Minerva-Principal-Id header" failure
+# DescribeCatalog/OnProjectServiceEnabled hit without it, ADR-0029).
+
+#
+# Project Service, Audit Log Service and Notification Service share the same
+# procedure paths, so each is told apart by Host (the gRPC :authority of its
+# registered operator_endpoint) - unlike ../service-operator-routers.yml
+# (production), where Project keeps a path-only fallback router for
+# historical reasons, this local-dev copy has no such history to preserve:
+# all three register their own *-operator.localtest.me host (a public
+# wildcard DNS zone that always resolves to 127.0.0.1, so none of this needs
+# an /etc/hosts edit) and get an equivalent Host(...) router, no service
+# special-cased over the others. Registering the wrong host for a service
+# silently makes IAM register another service's catalog under its name, or
+# makes Project Service's CreateProject call the wrong backend.
+
+http:
+  routers:
+    service-operator-project-api:
+      rule: "Host(`project-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      entryPoints:
+        - internal
+      service: service-operator-project
+      middlewares:
+        - minerva-forwardauth-chain
+
+    service-operator-audit-api:
+      rule: "Host(`audit-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-audit
+      middlewares:
+        - minerva-forwardauth-chain
+
+    service-operator-notification-api:
+      rule: "Host(`notification-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-notification
+      middlewares:
+        - minerva-forwardauth-chain
+
+    service-operator-iam-api:
+      rule: "Host(`iam-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-iam
+      middlewares:
+        - minerva-forwardauth-chain
+
+    service-operator-application-api:
+      rule: "Host(`application-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-application
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Routing Service's ServiceOperatorService (OnProjectDeleted purge,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-routing-api:
+      rule: "Host(`routing-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-routing
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # PubSub Service's ServiceOperatorService (OnProjectDeleted purge,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-pubsub-api:
+      rule: "Host(`pubsub-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-pubsub
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Function Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-function-api:
+      rule: "Host(`function-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-function
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Database Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog, OnProjectDeleted). Same reasoning as the application router above.
+    service-operator-database-api:
+      rule: "Host(`database-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-database
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # KV Service's ServiceOperatorService (OnProjectServiceEnabled, DescribeCatalog,
+    # OnProjectDeleted). Same reasoning as the database router above.
+    service-operator-kv-api:
+      rule: "Host(`kv-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-kv
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Workspace Service's ServiceOperatorService. Same reasoning as the database router above.
+    service-operator-workspace-api:
+      rule: "Host(`workspace-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-workspace
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Secret Service's ServiceOperatorService (OnProjectServiceEnabled, DescribeCatalog,
+    # OnProjectDeleted). Same reasoning as the database router above.
+    service-operator-secret-api:
+      rule: "Host(`secret-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-secret
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # manifest-admin's ServiceOperatorService. Same reasoning as the database router above.
+    service-operator-manifest-api:
+      rule: "Host(`manifest-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-manifest
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Metering Service's ServiceOperatorService (DescribeCatalog only: it has no per-project
+    # state to provision and keeps usage after a Project is deleted). Same reasoning as the
+    # application router above.
+    service-operator-metering-api:
+      rule: "Host(`metering-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-metering
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # AI Service's ServiceOperatorService (DescribeCatalog, OnProjectDeleted). Same reasoning as the
+    # application router above.
+    service-operator-ai-api:
+      rule: "Host(`ai-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-ai
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Build Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-build-api:
+      rule: "Host(`build-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-build
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Release Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-release-api:
+      rule: "Host(`release-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-release
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Workload Observability's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-workloadobs-api:
+      rule: "Host(`workloadobs-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-workloadobs
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Config Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-config-api:
+      rule: "Host(`config-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-config
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Storage Service's ServiceOperatorService (OnProjectServiceEnabled,
+    # OnProjectDeleted, DescribeCatalog). Same reasoning as the application router above.
+    service-operator-storage-api:
+      rule: "Host(`storage-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-storage
+      middlewares:
+        - minerva-forwardauth-chain
+
+    # Container Registry's ServiceOperatorService (OnProjectDeleted,
+    # DescribeCatalog). Same reasoning as the application router above.
+    service-operator-registry-api:
+      rule: "Host(`registry-operator.localtest.me`) && PathPrefix(`/paas.serviceoperator.v1.ServiceOperatorService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: service-operator-registry
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    service-operator-project:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8084"
+
+    # audit-admin's internal-only listener (AUDIT_ADMIN_PLATFORM_HTTP_ADDR).
+    service-operator-audit:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8088"
+
+    # notification-worker's own dedicated ServiceOperatorService listener
+    # (NOTIFICATION_WORKER_SERVICE_OPERATOR_HTTP_ADDR's default, :8092).
+    service-operator-notification:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8092"
+
+    # iam-admin's internal-only listener (IAM_ADMIN_PLATFORM_HTTP_ADDR's
+    # default, :8083), which serves ServiceOperatorService beside
+    # IamPlatformAdminService.
+    service-operator-iam:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8083"
+
+    # application-admin's dedicated ServiceOperatorService listener
+    # (APPLICATION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8096).
+    service-operator-application:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8096"
+
+    # function-admin's dedicated ServiceOperatorService listener
+    # (FUNCTION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8116).
+    service-operator-function:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8116"
+
+    # database-admin's dedicated ServiceOperatorService listener
+    # (DATABASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8120).
+    service-operator-database:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8120"
+
+    # kv-admin's dedicated ServiceOperatorService listener
+    # (KV_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8129).
+    service-operator-kv:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8129"
+
+    # workspace-admin's dedicated ServiceOperatorService listener
+    # (WORKSPACE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8133).
+    service-operator-workspace:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8133"
+
+    # secret-admin's dedicated ServiceOperatorService listener
+    # (SECRET_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8131).
+    service-operator-secret:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8131"
+
+    # manifest-admin's dedicated ServiceOperatorService listener (:8135).
+    service-operator-manifest:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8135"
+
+    # metering-admin's dedicated ServiceOperatorService listener
+    # (METERING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8124).
+    service-operator-metering:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8124"
+
+    # ai-admin's dedicated ServiceOperatorService listener
+    # (AI_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8126).
+    service-operator-ai:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8126"
+
+    # build-admin's dedicated ServiceOperatorService listener
+    # (BUILD_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8098), separate from its public
+    # BuildService listener.
+    service-operator-build:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8098"
+
+    # release-admin's dedicated ServiceOperatorService listener
+    # (RELEASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8100), separate from its public
+    # ReleaseService listener.
+    service-operator-release:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8100"
+
+    # workloadobs-admin's dedicated ServiceOperatorService listener
+    # (WORKLOADOBS_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8110), separate from its
+    # public WorkloadObservabilityService listener.
+    service-operator-workloadobs:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8110"
+
+    # config-admin's dedicated ServiceOperatorService listener
+    # (CONFIG_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8107).
+    service-operator-config:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8107"
+
+    # storage-admin's dedicated internal listener
+    # (STORAGE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8102), separate from its public
+    # StorageService listener. It serves ServiceOperatorService beside
+    # StoragePlatformAdminService (storage-platform-routers.yml).
+    service-operator-storage:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8102"
+
+    # registry-admin's internal-only listener
+    # (REGISTRY_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8104). Never the token
+    # endpoint's :8103 or the tenant RegistryService's :8105.
+    service-operator-registry:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8104"
+
+    # routing-admin's internal-only listener
+    # (ROUTING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8112).
+    service-operator-routing:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8112"
+
+    # pubsub-admin's internal-only listener
+    # (PUBSUB_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default, :8114).
+    service-operator-pubsub:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8114"

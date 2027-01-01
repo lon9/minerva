@@ -1,0 +1,90 @@
+{
+  "name": "pub_sub_update_topic",
+  "description": "Changes only the fields named in update_mask, taken from resource: retentionSeconds, maxBytes or maxMsgBytes (paths are lowerCamelCase). A value of 0 selects the platform default. name cannot be changed (FAILED_PRECONDITION). Retained messages are kept and the new limits apply once the Stream is reconciled, but lowering retentionSeconds or maxBytes discards the messages beyond the new limit. resource.etag is required: the etag from the latest read of the Topic. An update without it is refused (INVALID_ARGUMENT); if the Topic changed since that read it fails with ABORTED, so read it again and retry.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Topic."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object",
+            "description": "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this resource. `apply --prune` deletes only resources that carry its own manager value.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "max_bytes": {
+            "type": "string"
+          },
+          "max_msg_bytes": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "retention_seconds": {
+            "type": "string"
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "topic_id": {
+            "type": "string"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "topic_id": {
+        "type": "string",
+        "description": "Id of the Topic to update."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change, e.g. \"retentionSeconds,maxBytes,labels\" (lowerCamelCase). labels replaces the whole label set. Fields not listed are kept."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

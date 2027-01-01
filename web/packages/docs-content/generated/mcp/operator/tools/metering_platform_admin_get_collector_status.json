@@ -1,0 +1,10 @@
+{
+  "name": "metering_platform_admin_get_collector_status",
+  "description": "Reports the health of usage collection per source over the last 7 days: the last period that succeeded and its lag, the periods that still fail with the latest error, and how many periods were closed as gaps. Use it to tell whether usage figures can be trusted. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

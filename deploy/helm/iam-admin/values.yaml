@@ -1,0 +1,265 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Two replicas so one can serve while another rolls; login and Hydra's token
+# hook are unavailable while no replica is serving (docs/guides/RUNBOOK.md).
+replicas: 2
+
+# iam's own Postgres database. The URL is read from an existing Secret, never a
+# value.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Schema-migration Job (`iam-admin migrate`), a pre-install/pre-upgrade hook. It
+# reads database.urlSecretRef unless databaseUrlSecretRef names a Secret with a
+# DDL-capable URL, which keeps that credential off the serving Pods.
+migrationJob:
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Valkey (L2 cache) address. Plain address, no credential in it.
+valkey:
+  addr: ""
+  # This service's ACL user on a shared Valkey and the Secret holding its password
+  # (key "password"). Empty connects without authentication.
+  username: ""
+  passwordSecretName: ""
+
+# Hydra. adminURL is the Admin API IAM Admin drives for login and consent.
+# publicURL is what the CLI sign-in, every audience's token URL and
+# workload identity's audience derive from, so it is required even where a
+# deployment does not use one of those features.
+hydra:
+  adminURL: ""
+  publicURL: ""
+  # Where browsers and CLIs reach Hydra's public endpoints (published by
+  # GET /iam/device/config), only when that differs from publicURL.
+  browserURL: ""
+  # IAM Admin's own trusted ServiceAccount (Client Credentials Grant). The
+  # audit, notification, organization and workload identity callers all
+  # authenticate with it, so it is required in production. The secret is read
+  # from an existing Secret, never a value.
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# gRPC gateway addresses (host:port) the tenant and operator CLIs dial. Published
+# by GET /iam/device/config so `minerva config profiles create --url <public URL>`
+# needs nothing else. Either may be empty to leave it out.
+gateway:
+  endpoint: ""
+  operatorEndpoint: ""
+
+# Login identity providers (ADR-0120). redirectURL is the callback every
+# provider must list. providers is a JSON array; it carries only references
+# (env:NAME, file:/path) to client secrets, never the secret itself, so it is a
+# value. Each env:NAME it names must be injected through secretEnv below.
+login:
+  redirectURL: ""
+  providers: ""
+  # Master key ring "<key_id>=<ref>[,...]"; the first entry is the active key.
+  # It is a reference (env:NAME), not key material; the env var it names comes
+  # from secretEnv below.
+  secretEncryptionKeyRef: ""
+
+# Extra environment variables sourced from existing Secrets, for the env vars
+# that login.providers and login.secretEncryptionKeyRef name. Each entry is
+# {name, secretRef: {name, key}}.
+secretEnv: []
+
+# Operator-managed platform identities. The bootstrap operator is matched by
+# its verified email on the one login provider id named here, and only while no
+# other Operator exists. Leave both empty to disable bootstrap registration;
+# setting email without provider fails the render.
+bootstrapOperator:
+  email: ""
+  provider: ""
+
+# Public OAuth2 clients registered in Hydra on every boot. An empty clientID
+# leaves that client unregistered, so each is opt-in. Lists are joined with
+# commas for the process. Redirect URIs must match exactly (Hydra has no
+# wildcard matching).
+clients:
+  webConsole:
+    clientID: ""
+    redirectURLs: []
+    postLogoutRedirectURLs: []
+  operatorConsole:
+    clientID: ""
+    redirectURLs: []
+    postLogoutRedirectURLs: []
+  mcp:
+    # Hosts an https redirect URI may use when an MCP client registers itself at
+    # POST /iam/register (ADR-0165). Loopback http and custom schemes are always
+    # allowed; empty allows no https host. The default is where VS Code returns to
+    # when its window is remote (WSL, SSH, a container).
+    registrationRedirectHosts:
+      - vscode.dev
+      - insiders.vscode.dev
+  cli:
+    clientID: ""
+
+# Audit recording. Off unless writerAddr is set; sourceService empty keeps the
+# process default ("iam"), which must match the service_name the trusted
+# ServiceAccount is registered under.
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# Notification publishing. Same shape as audit: off unless workerAddr is set.
+notification:
+  workerAddr: ""
+  sourceService: ""
+
+# organization-admin's internal OrganizationPlatformAdminService. Empty turns
+# the bootstrap-operator platform-Organization membership grant off.
+organizationPlatformAdminAddr: ""
+
+# application-admin's and function-admin's internal listeners, which serve the
+# WorkloadIdentityBinding RPCs. Each needs the one above it: functionPlatformAddr
+# needs applicationPlatformAddr, which needs workloadIdentity.
+applicationPlatformAddr: ""
+functionPlatformAddr: ""
+
+# NATS JetStream for Project lifecycle state (ADR-0090). Empty turns the
+# subscriber off. replicas is the stream's replica count: 3 in production
+# (ADR-0045).
+nats:
+  url: ""
+  replicas: 3
+
+# ExchangeWorkloadIdentityToken (ADR-0063/0067). Enabled by projectPlatformAddr,
+# which is project-admin's internal listener. clientID/clientSecretRef are the
+# Hydra JWT Bearer grant client, and the secret comes from an existing Secret.
+# trustSyncInterval is a Go duration; empty keeps the process default.
+workloadIdentity:
+  projectPlatformAddr: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+  trustSyncInterval: ""
+  # The aud Pods' projected tokens carry. Empty derives it from hydra.publicURL, right
+  # when that is also Hydra's own urls.self.public. Set it where the two differ.
+  audience: ""
+  # The aud kubelet credential providers request on a Pod's token for an image pull
+  # (ADR-0132). Setting it enables IamPlatformAdminService.ResolveProjectAgent.
+  # Must differ from audience, or a pull token could be exchanged. Empty keeps it off.
+  pullAudience: ""
+
+# Authz client (pkg/authz, ADR-0012). The directory is iam-nodeagent's socketDir,
+# mounted read-only; the client dials the socket first. fallbackAddr is the
+# direct IAM Authz gRPC address used when the socket is unreachable. It has no
+# default because the process default is localhost, which is never right in
+# the cluster.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Connection pool and shutdown tuning. Empty keeps the process defaults
+# (cmd/iam-admin/config.go). databaseMaxConns is a count; shutdownTimeout is a
+# Go duration and must stay below the pod's terminationGracePeriodSeconds.
+config:
+  databaseMaxConns: ""
+  valkeyPipelineMultiplex: ""
+  shutdownTimeout: ""
+
+# Container listen ports (the process's own addresses). The Service exposes
+# them under the names Traefik and the chart's NetworkPolicy refer to.
+listen:
+  httpPort: 8081
+  platformPort: 8083
+
+# `http` is the public listener Traefik's routers dial on the Service's default
+# port 80 (h2c://iam-admin.iam.svc.cluster.local). `platform` is the internal
+# listener serving IamPlatformAdminService and ServiceOperatorService, which
+# Traefik's internal entryPoint routes to. It must never be routed from the
+# public entryPoint (ADR-0022).
+service:
+  httpPort: 80
+  platformPort: 8083
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Required: admits ingress to both listeners from the Traefik namespace (every
+# caller comes through Traefik), the token hook on the HTTP port from Hydra's
+# public pods (hydraNamespace, required), and, with prometheusNamespace, the
+# metrics scrape on the HTTP port from Prometheus. prometheusNamespace has no
+# effect without traefikNamespace. Egress is left open (Hydra, IAM Authz,
+# the platform services and the sources it sends to).
+networkPolicy:
+  traefikNamespace: ""
+  hydraNamespace: ""
+  prometheusNamespace: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners re-verify the caller's bearer token instead of trusting
+# ForwardAuth's headers alone (ADR-0141 Decision 3). All three are required;
+# audience is the gateway audience (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+# The ConfigMap (key ca.crt) in the release Namespace holding a PEM bundle of the workload clusters'
+# kube-apiserver CAs, trusted for their JWKS (workloadIdentity jwks_url) beside the system roots.
+# Empty where every jwks_url is publicly certified or plain HTTP.
+clusterCA:
+  configMapName: ""
+
+# Whether a workload cluster's registered jwks_url may be plain HTTP. Off: IAM ignores such a cluster
+# (it stays an unknown issuer), because whoever can write the cluster list chooses the keys IAM
+# trusts and a plain-HTTP fetch can be tampered with on the path. Only the dev stack, whose clusters
+# publish their keys through an in-cluster proxy, turns it on.
+clusterJWKS:
+  allowHTTP: false

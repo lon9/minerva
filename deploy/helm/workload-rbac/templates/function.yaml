@@ -1,0 +1,66 @@
+{{- if .Values.components.function }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for function-admin (Function RPCs, ADR-0108).
+#
+# It only touches CRDs:
+#   - Function: full lifecycle (CreateFunction/UpdateFunction/DeleteFunction and
+#     ActivateFunctionVersion, which updates spec.activeVersionRef).
+#   - FunctionVersion: created and read; the status write marks a Version Failed
+#     when its Build vanished between the check and the Create.
+#   - Build: DeployFunction starts a standalone Build; read to validate a Version's Build.
+#   - Environment: get and create (pkg/envensure creates it on first use; the Project
+#     Service owns its lifetime, so no update/delete). Application: get and list (list for
+#     pkg/hostalloc slug uniqueness; the Build service resolves it).
+#   - GitCredential: get only; DeployFunction's Build resolves the credential its source names.
+# It never reads Pods or Secrets. workload-auth needs no Kubernetes access.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: function-admin
+  namespace: {{ .Values.functionNamespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: function-admin
+rules:
+  - apiGroups: [paas.dev]
+    resources: [functions]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [paas.dev]
+    resources: [functionversions]
+    verbs: [get, list, create]
+  - apiGroups: [paas.dev]
+    resources: [functionversions/status]
+    verbs: [update]
+  - apiGroups: [paas.dev]
+    resources: [builds]
+    verbs: [get, list, create]
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get, create]
+  - apiGroups: [paas.dev]
+    resources: [applications]
+    verbs: [get, list]
+  - apiGroups: [paas.dev]
+    resources: [gitcredentials]
+    verbs: [get]
+  # Name reservations (ADR-0130 decision 8): a Lease named name-<scope>-<name> makes a name unique
+  # in an Environment before the object is created. It is created, owned by the object it was
+  # taken for (update), taken over when its creator died (delete) and read to tell the two apart.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: function-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: function-admin
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "function-admin" "namespace" .Values.functionNamespace) | nindent 2 }}
+{{- end }}

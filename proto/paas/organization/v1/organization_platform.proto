@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package paas.organization.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/organization/v1;organizationv1";
+
+import "paas/mcp/v1/annotations.proto";
+
+// organization-service-design.md section 3.2. Internal-only service for integration with Project
+// Service (exposed on a gRPC listener separate from the public OrganizationService, on the
+// cmd/organization-admin side). The guard is equivalent to requireTrustedSystemService (the
+// claim-based Caller decision of ADR-0049, reusing pkg/caller), and only Project Service,
+// registered in IAM as a trusted system service, can call it.
+
+service OrganizationPlatformAdminService {
+  // Called by Project Service in CreateProject to check whether the calling principal is a member of
+  // the given Organization.
+  rpc CheckMembership(CheckMembershipRequest) returns (CheckMembershipResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Returns whether principal_id is a member of organization_id and, if so, its role (owner or member). Read-only. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token." };
+  }
+  // Called by Project Service in ListProjects to get the list of Organization IDs the calling
+  // principal belongs to.
+  rpc ListOrganizationIDsForPrincipal(ListOrganizationIDsForPrincipalRequest) returns (ListOrganizationIDsForPrincipalResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, name_override: "organization_platform_admin_list_organization_ids_for_principal", description: "Lists the ids of the Organizations principal_id belongs to. Read-only. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token." };
+  }
+  // Called by IAM Admin in ListUsers(organization_id) to get, page by page, the principal_ids of the
+  // members of the given Organization. IAM returns only these as Users and never returns a User
+  // outside the organization (user information stays unified on the IAM side, and Organization
+  // Service answers only "which Users are members of the organization").
+  rpc ListMemberPrincipalIDs(ListMemberPrincipalIDsRequest) returns (ListMemberPrincipalIDsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, name_override: "organization_platform_admin_list_member_principal_ids", description: "Lists the principal ids that are members of organization_id, paginated via page_size/page_token. Read-only. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token." };
+  }
+  // Called by IAM Admin when the bootstrap Operator (IAM_ADMIN_BOOTSTRAP_OPERATOR_EMAIL) logs in
+  // (resolves the second 2026-09-25 addendum of ADR-0058; the same "idempotent operation that may be
+  // called on every login" pattern as hydralogin.CallbackHandler.ProjectAdmins/Operators). Adds
+  // principal_id as an owner of the "platform Organization" with a fixed ID (reserved UUID
+  // 00000000-0000-0000-0000-000000000001, seeded in the Organization Service DB by
+  // db/organization/migrations 000003). organization_id is not taken from the caller, for the same
+  // lesson as the CreateRoleBinding family (ADR-0031): instead of a general RPC that "can add any
+  // principal as an owner of any Organization", it is narrowed to this single bootstrap use.
+  rpc EnsurePlatformOrganizationMembership(EnsurePlatformOrganizationMembershipRequest) returns (EnsurePlatformOrganizationMembershipResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "principal_id", name_override: "organization_platform_admin_ensure_platform_org_membership", description: "Adds principal_id as an owner of the fixed platform Organization if it is not already a member. The Organization cannot be chosen: this is only the bootstrap path IAM Admin calls when the bootstrap Operator logs in. Idempotent. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token. The caller must re-confirm the principal_id." };
+  }
+}
+
+message CheckMembershipRequest {
+  string organization_id = 1;
+  string principal_id = 2;
+}
+
+message CheckMembershipResponse {
+  bool is_member = 1;
+  // The role ("owner" or "member") in organization_members when is_member is true.
+  // Empty for non-members. Used by AI service and others to decide operations allowed only to owners.
+  string role = 2;
+}
+
+message ListOrganizationIDsForPrincipalRequest {
+  string principal_id = 1;
+}
+
+message ListOrganizationIDsForPrincipalResponse {
+  repeated string organization_ids = 1;
+}
+
+message ListMemberPrincipalIDsRequest {
+  string organization_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListMemberPrincipalIDsResponse {
+  repeated string principal_ids = 1;
+  string next_page_token = 2;
+}
+
+message EnsurePlatformOrganizationMembershipRequest {
+  string principal_id = 1;
+}
+
+message EnsurePlatformOrganizationMembershipResponse {}

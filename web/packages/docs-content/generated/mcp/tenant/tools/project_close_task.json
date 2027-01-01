@@ -1,0 +1,18 @@
+{
+  "name": "project_close_task",
+  "description": "Closes a Task and its child Tasks now: their Environments and everything in them, including Databases and KV data, are permanently deleted, and so are the Buckets, Secrets, Topics, Subscriptions and CustomDomains created with their task_id. Returns at once with status DELETING; wait for DELETED with wait_for_resource. If the wait returns BLOCKED, something refuses the deletion: report status.message. If you cannot confirm this, leave the Task open: it is closed when it expires.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "description": "Id of the Task to close. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "task_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

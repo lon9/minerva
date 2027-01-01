@@ -1,0 +1,62 @@
+# Manual arm64 start check of the platform images on a native arm64 runner
+# (ADR-0144 decision 4). Every pull request only cross-compiles and checks the
+# images statically (ci.yml, images-multiarch). Start this by hand before using
+# arm64 images on a real cluster. Nothing is pushed.
+name: Images (arm64 smoke)
+
+on:
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Space-separated cmd/ names to build and start; empty means every platform image"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.5"
+  IMAGE_TAG: arm64-smoke
+
+jobs:
+  images-arm64-smoke:
+    name: Build and start the arm64 images
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build and start every selected image
+        env:
+          SERVICES: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SERVICES" ]; then
+            SERVICES="$(make -s --no-print-directory --eval 'print-services: ; @echo $(IMAGE_SERVICES)' print-services) registry-s3-credentials"
+          fi
+          images=()
+          for svc in $SERVICES; do
+            make "image-$svc" IMAGE_TAG="$IMAGE_TAG"
+            images+=("ghcr.io/minerva/$svc:$IMAGE_TAG")
+          done
+          scripts/smoke-image-start.sh linux/arm64 "${images[@]}"
+      - name: Install kind
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^kind *= *"\([^"]*\)".*/\1/p' mise.toml)
+          [ -n "$version" ] || { echo "kind is not pinned in mise.toml"; exit 1; }
+          go install "sigs.k8s.io/kind@v$version"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      # kind's default CNI (kindnet) only: this checks that a kubelet on arm64
+      # runs the images, not the platform.
+      - name: Start two services on a kind cluster
+        run: |
+          set -euo pipefail
+          . deploy/dev/cluster/versions.env
+          kind create cluster --name image-smoke ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"}
+          make image-project-admin image-build-controller IMAGE_TAG="$IMAGE_TAG"
+          scripts/smoke-image-kind.sh image-smoke \
+            "ghcr.io/minerva/project-admin:$IMAGE_TAG" "ghcr.io/minerva/build-controller:$IMAGE_TAG"

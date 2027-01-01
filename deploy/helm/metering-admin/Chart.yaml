@@ -1,0 +1,11 @@
+apiVersion: v2
+name: metering-admin
+description: >-
+  metering-admin (Metering Service, ADR-0123) for the Platform cluster: the
+  tenant MeteringService, the internal-only ServiceOperatorService and
+  MeteringPlatformAdminService, and the leader's collection loop. It owns the
+  `metering` Postgres database; a pre-install/pre-upgrade Job applies its
+  migrations before any replica rolls.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

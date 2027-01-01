@@ -1,0 +1,17 @@
+{
+  "name": "workspace_list_workspace_images",
+  "description": "Lists the images a workspace of this Project may use: the platform's images (they carry no compiler or build tools), and the prefix of the Project's own registry repositories. A prepared image with the tools you need may be in the Project's registry: find it with registry_list_repositories and registry_list_tags, and use prefix + repository:tag.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

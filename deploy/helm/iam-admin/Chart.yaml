@@ -1,0 +1,11 @@
+apiVersion: v2
+name: iam-admin
+description: >-
+  iam-admin (IAM Admin, ADR-0005) for the Platform cluster: the public
+  IamAdminService, login and Hydra surface behind Traefik, and the internal-only
+  IamPlatformAdminService and ServiceOperatorService listener. It serves the
+  `iam` Postgres database, whose schema is applied by a
+  pre-install/pre-upgrade Job running `iam-admin migrate`.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

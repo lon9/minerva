@@ -1,0 +1,29 @@
+# Apply to the workload cluster: this Pod fits no server node, so only a new worker can run it.
+# Delete it to see the node removed.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scale-up-test
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: scale-up-test}
+  template:
+    metadata:
+      labels: {app: scale-up-test}
+    spec:
+      runtimeClassName: gvisor
+      tolerations:
+        - {key: minerva.dev/autoscaled, operator: Exists, effect: NoSchedule}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}

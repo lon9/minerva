@@ -1,0 +1,14 @@
+{
+  "name": "iam_platform_admin_resolve_project_agent",
+  "description": "Verifies a Pod's ServiceAccount token presented for an image pull and returns the Project agent principal derived from it (project-agent:\u003cproject_id\u003e), with the cluster, Namespace and Kubernetes ServiceAccount it was derived from. Requires a trusted system service credential: the server refuses a human Operator's credential. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

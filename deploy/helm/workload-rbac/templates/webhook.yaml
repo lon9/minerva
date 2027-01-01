@@ -1,0 +1,97 @@
+{{- if .Values.components.webhook }}
+{{- if .Values.serviceAccounts.create }}
+# RBAC for application-webhook (ADR-0084).
+#
+# It is the only publicly reachable process that holds cluster credentials, so
+# its rights are the minimum for "authenticate a push, create a Build":
+#   - read Applications (list, to find one by ID alone) and Environments;
+#   - create/list Builds (TriggerBuild, and the per-commit duplicate check);
+#   - read github-app GitCredentials, and correct the state of GitHubInstallations in
+#     paas-system only (/webhooks/github-app, ADR-0121);
+#   - read webhook secrets from paas-system only. Writing them is the job of
+#     application-admin (secret generation/rotation), so no write verbs here.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: application-webhook
+  namespace: {{ .Values.namespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: application-webhook
+rules:
+  - apiGroups: [paas.dev]
+    resources: [builds]
+    verbs: [get, list, create]
+  - apiGroups: [paas.dev]
+    resources: [applications]
+    verbs: [get, list]
+  - apiGroups: [paas.dev]
+    resources: [environments]
+    verbs: [get]
+  # A GitHub App push finds the github-app credentials of the pushed repository by
+  # label (ADR-0121). Read-only: the credential holds no secret.
+  - apiGroups: [paas.dev]
+    resources: [gitcredentials]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: application-webhook
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: application-webhook
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "application-webhook" "namespace" .Values.namespace) | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: application-webhook-secrets
+  namespace: {{ .Values.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: application-webhook-secrets
+  namespace: {{ .Values.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: application-webhook-secrets
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "application-webhook" "namespace" .Values.namespace) | nindent 2 }}
+---
+# application-admin generates and rotates the secrets (RotateWebhookSecret) and
+# deletes them with the Application, in paas-system only. It cannot read them
+# back through the API: values are shown once, in the RotateWebhookSecret response.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: application-admin-webhook-secrets
+  namespace: {{ .Values.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: application-admin-webhook-secrets
+  namespace: {{ .Values.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: application-admin-webhook-secrets
+subjects:
+  {{- include "workload-rbac.platformSubject" (dict "root" . "name" "application-admin" "namespace" .Values.applicationNamespace) | nindent 2 }}
+{{- end }}

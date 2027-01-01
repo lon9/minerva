@@ -1,0 +1,284 @@
+syntax = "proto3";
+
+package paas.manifest.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/manifest/v1;manifestv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0179. Applies declarative manifests (ADR-0130) from the UI and from AI agents.
+// It holds no apply results or state; the only thing stored is registered templates. Resources are
+// read and written by forwarding the caller's token as it is, and each service authorizes the
+// caller themselves. The entry permission for plan / apply is manifest.apply, and for templates
+// manifest.template.*.
+service ManifestService {
+  // PlanManifest reads only: it reports what ApplyManifest would do.
+  rpc PlanManifest(PlanManifestRequest) returns (PlanManifestResponse) {
+    option (paas.mcp.v1.tool) = { call_timeout_seconds: 120, description: "Reports what applying a declarative manifest (or a registered template) to project_id would do, without changing anything: one entry per resource with its action, the services the Project has not enabled, and the Secret versions that are missing. Returns plan_hash, which manifest_apply_manifest requires. The manifest is multi-document YAML; see the manifest reference for the kinds. For the IAM kinds (ServiceAccount, Role, RoleBinding, WorkloadIdentityBinding) the warnings list the access that applying would give: show them to the user. With a template, also returns the expanded manifest." };
+  }
+  // ApplyManifest applies the manifest if it still plans to what plan_hash
+  // names, and streams one response per resource. Replacements and pruning are
+  // not supported.
+  rpc ApplyManifest(ApplyManifestRequest) returns (stream ApplyManifestResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "project_id", call_timeout_seconds: 600, description: "Creates and updates the resources of a declarative manifest (or a registered template) in project_id, as the caller. A declared release is created and promoted, so it takes the Application's traffic. plan_hash must be the one manifest_plan_manifest returned for the same input; if anything changed since, nothing is written (ABORTED), so plan again. It never deletes or replaces a resource. A manifest may create ServiceAccounts, custom roles and bindings between what it declares, giving no permission the caller lacks. Returns every progress message; a run that did not finish can be completed by planning and applying again." };
+  }
+
+  // Templates (ADR-0179 decision 3) are registered manifests with parameters.
+  // Versions are immutable. A Project reads its own templates, the versions
+  // published to its Organization, and the common templates the platform
+  // registers; it changes only its own.
+  rpc CreateTemplate(CreateTemplateRequest) returns (Template) {
+    option (paas.mcp.v1.tool) = { description: "Registers a manifest template in project_id as version 1. Others in the Project can apply it, with their own permissions. A parameter is referred to in a string value as a dollar sign followed by its name in braces; write two dollar signs for a literal one. A template cannot set metadata.project or use YAML aliases, and must not contain secret values. Fails with ALREADY_EXISTS if the name is taken." };
+  }
+  rpc AddTemplateVersion(AddTemplateVersionRequest) returns (TemplateVersion) {
+    option (paas.mcp.v1.tool) = { description: "Adds a new immutable version to a template. Earlier versions stay usable." };
+  }
+  rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the manifest templates project_id can apply: its own, the ones published to its Organization, and the common ones." };
+  }
+  rpc GetTemplate(GetTemplateRequest) returns (GetTemplateResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns a template and one of its versions: the parameters to fill in and the manifest." };
+  }
+  rpc DeleteTemplate(DeleteTemplateRequest) returns (DeleteTemplateResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "template_id", description: "Deletes a template and all its versions. Resources made from it stay." };
+  }
+  // PublishTemplate makes one version of the Project's template readable by
+  // every Project of its Organization that uses the manifest service. Only an
+  // owner of the Organization may call it.
+  rpc PublishTemplate(PublishTemplateRequest) returns (Template) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "template_id", description: "Publishes one version of a template of project_id to its Organization. Everyone who can list templates in any Project of the Organization then reads the whole manifest, parameter defaults included. Only an Organization owner may call it. Adding a version does not change what is published." };
+  }
+  // UnpublishTemplate withdraws the publication: an owner of the Organization,
+  // or who may delete templates in the owning Project.
+  rpc UnpublishTemplate(UnpublishTemplateRequest) returns (UnpublishTemplateResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "template_id", description: "Withdraws a published template from the Organization. The template stays in its Project, and resources made from it stay." };
+  }
+}
+
+message PlanManifestRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to apply to. The manifest may not name another one.", required: true }];
+  string environment = 2 [(paas.mcp.v1.field) = { description: "Optional Environment name that overrides metadata.environment in every document." }];
+  // Exactly one of manifest and template.
+  string manifest = 3 [(paas.mcp.v1.field) = { description: "Multi-document YAML manifest, at most 256 KiB and 100 resources. Give this or template." }];
+  TemplateSource template = 4 [(paas.mcp.v1.field) = { description: "Registered template to apply instead of a manifest." }];
+}
+
+// TemplateSource applies one version of a template of the Project.
+message TemplateSource {
+  string template_id = 1;
+  int32 version = 2;
+  // Values by parameter name; the version's defaults fill the rest.
+  map<string, string> parameters = 3;
+}
+
+enum PlanAction {
+  PLAN_ACTION_UNSPECIFIED = 0;
+  PLAN_ACTION_UNCHANGED = 1;
+  PLAN_ACTION_CREATE = 2;
+  PLAN_ACTION_UPDATE = 3;
+  // Needs a delete and recreate, which ApplyManifest refuses.
+  PLAN_ACTION_REPLACE = 4;
+}
+
+message PlanEntry {
+  string kind = 1;
+  string name = 2;
+  // Empty for a Project-level resource.
+  string environment = 3;
+  PlanAction action = 4;
+  repeated string changed_paths = 5;
+  repeated string immutable_paths = 6;
+  // Set when the Application would get a new Release. release_from is empty
+  // when it runs none yet.
+  string release_from = 7;
+  string release_to = 8;
+  repeated string warnings = 9;
+}
+
+// MissingSecret is a Secret version the manifest refers to that does not exist
+// yet. Add a value to the Secret (creating it first) before applying.
+message MissingSecret {
+  string name = 1;
+  int32 version = 2;
+  bool exists = 3;
+  // The number the next value added gets. Adding one satisfies the reference
+  // only when this equals version.
+  int32 next_version = 4;
+  // Set when the manifest declares the Secret; description is what it declares.
+  bool declared = 5;
+  string description = 6;
+}
+
+message PlanManifestResponse {
+  string plan_hash = 1;
+  repeated PlanEntry entries = 2;
+  // Services the manifest needs that the Project has not enabled. Enable them
+  // with EnableService, then plan again.
+  repeated string disabled_services = 3;
+  repeated MissingSecret missing_secrets = 4;
+  bool has_changes = 5;
+  // What the template expanded to, for review. Empty when a manifest was sent.
+  string expanded_manifest = 6;
+}
+
+message ApplyManifestRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Same as in PlanManifest.", required: true }];
+  string environment = 2 [(paas.mcp.v1.field) = { description: "Same as in PlanManifest." }];
+  string manifest = 3 [(paas.mcp.v1.field) = { description: "Same as in PlanManifest." }];
+  string plan_hash = 4 [(paas.mcp.v1.field) = { description: "plan_hash returned by PlanManifest.", required: true }];
+  TemplateSource template = 5 [(paas.mcp.v1.field) = { description: "Same as in PlanManifest." }];
+}
+
+enum ApplyStatus {
+  APPLY_STATUS_UNSPECIFIED = 0;
+  APPLY_STATUS_CREATED = 1;
+  APPLY_STATUS_UPDATED = 2;
+  APPLY_STATUS_UNCHANGED = 3;
+  // A dependency was not ready in time; plan and apply again.
+  APPLY_STATUS_PENDING = 4;
+  APPLY_STATUS_FAILED = 5;
+  // Not attempted because the run stopped.
+  APPLY_STATUS_SKIPPED = 6;
+}
+
+message ResourceResult {
+  string kind = 1;
+  string name = 2;
+  string environment = 3;
+  ApplyStatus status = 4;
+  string message = 5;
+}
+
+// ApplyStarted is sent before the first write.
+message ApplyStarted {
+  int32 total = 1;
+}
+
+// ApplyHeartbeat keeps the stream alive while a resource is being waited for.
+message ApplyHeartbeat {}
+
+message ApplyFinished {
+  // False when something is left; plan and apply again.
+  bool converged = 1;
+  string message = 2;
+}
+
+message ApplyManifestResponse {
+  oneof event {
+    ApplyStarted started = 1;
+    ApplyHeartbeat heartbeat = 2;
+    ResourceResult result = 3;
+    ApplyFinished finished = 4;
+  }
+}
+
+enum ParameterType {
+  PARAMETER_TYPE_UNSPECIFIED = 0;
+  PARAMETER_TYPE_STRING = 1;
+  // Integer and boolean values can only replace a whole string value.
+  PARAMETER_TYPE_INTEGER = 2;
+  PARAMETER_TYPE_BOOLEAN = 3;
+}
+
+message TemplateParameter {
+  string name = 1;
+  ParameterType type = 2;
+  string description = 3;
+  // Absent means a value has to be given.
+  optional string default_value = 4;
+}
+
+enum TemplateScope {
+  TEMPLATE_SCOPE_UNSPECIFIED = 0;
+  // Owned by the Project that asks.
+  TEMPLATE_SCOPE_PROJECT = 1;
+  // Published by another Project of the same Organization.
+  TEMPLATE_SCOPE_ORGANIZATION = 2;
+  // Registered by the platform for every Project.
+  TEMPLATE_SCOPE_COMMON = 3;
+}
+
+message Template {
+  string template_id = 1;
+  // The owning Project. Empty for a common template.
+  string project_id = 2;
+  string name = 3;
+  string description = 4;
+  // For a template of another Project, the published version.
+  int32 latest_version = 5;
+  string created_by = 6;
+  google.protobuf.Timestamp create_time = 7;
+  google.protobuf.Timestamp update_time = 8;
+  TemplateScope scope = 9;
+  // The version published to the Organization, 0 when none is.
+  int32 published_version = 10;
+}
+
+message TemplateVersion {
+  string template_id = 1;
+  int32 version = 2;
+  repeated TemplateParameter parameters = 3;
+  string manifest = 4;
+  string created_by = 5;
+  google.protobuf.Timestamp create_time = 6;
+}
+
+message CreateTemplateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the template.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Lowercase letters, digits and hyphens, unique in the Project.", required: true }];
+  string description = 3 [(paas.mcp.v1.field) = { description: "What the template creates and what has to be prepared first." }];
+  repeated TemplateParameter parameters = 4 [(paas.mcp.v1.field) = { description: "Parameters the manifest refers to." }];
+  string manifest = 5 [(paas.mcp.v1.field) = { description: "Multi-document YAML manifest.", required: true }];
+}
+
+message AddTemplateVersionRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Project of the template.", required: true }];
+  string template_id = 2 [(paas.mcp.v1.field) = { description: "Id of the template.", required: true }];
+  repeated TemplateParameter parameters = 3 [(paas.mcp.v1.field) = { description: "All parameters of the new version." }];
+  string manifest = 4 [(paas.mcp.v1.field) = { description: "Manifest of the new version.", required: true }];
+}
+
+message ListTemplatesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Project to list.", required: true }];
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListTemplatesResponse {
+  repeated Template templates = 1;
+  string next_page_token = 2;
+}
+
+message GetTemplateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Project of the template.", required: true }];
+  string template_id = 2 [(paas.mcp.v1.field) = { description: "Id of the template.", required: true }];
+  // 0 is the latest.
+  int32 version = 3;
+}
+
+message GetTemplateResponse {
+  Template template = 1;
+  TemplateVersion version = 2;
+}
+
+message DeleteTemplateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Project of the template.", required: true }];
+  string template_id = 2 [(paas.mcp.v1.field) = { description: "Id of the template.", required: true }];
+}
+
+message DeleteTemplateResponse {}
+
+message PublishTemplateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Project that owns the template.", required: true }];
+  string template_id = 2 [(paas.mcp.v1.field) = { description: "Id of the template.", required: true }];
+  // There is no "latest": the version that was reviewed is the one published.
+  int32 version = 3 [(paas.mcp.v1.field) = { description: "Version to publish.", required: true }];
+}
+
+message UnpublishTemplateRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Project that owns the template.", required: true }];
+  string template_id = 2 [(paas.mcp.v1.field) = { description: "Id of the template.", required: true }];
+}
+
+message UnpublishTemplateResponse {}

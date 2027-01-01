@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_set_operator_notification_recipient",
+  "description": "Sets whether one trusted system service receives OPERATOR-scope notifications (receives=true or false). It is kept as a flag on the registry entry, not in the human Operator ledger. NOT_FOUND when service_account_id is not registered; idempotent. Operator only, so an automation account cannot make itself a recipient.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "receives": {
+        "type": "boolean"
+      },
+      "service_account_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

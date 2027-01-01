@@ -1,0 +1,20 @@
+{
+  "name": "project_platform_admin_reserve_quota",
+  "description": "Reserves (positive delta) or returns (negative delta) quota of kind for project_id; kind is application, function or database, and a delta of 0 is INVALID_ARGUMENT. A reservation that would exceed the cluster's capacity_units (or, for function, its function_capacity) is RESOURCE_EXHAUSTED, reserving for a Project that is not ACTIVE is FAILED_PRECONDITION, and an unknown Project is NOT_FOUND. A return never takes the total below 0. Requires a trusted system service credential: the server refuses a human Operator's credential, so call it with a registered trusted system service's token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "delta": {
+        "type": "integer"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

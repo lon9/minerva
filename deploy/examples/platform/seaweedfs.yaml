@@ -1,0 +1,25 @@
+# SeaweedFS with replication and filer metadata outside the filer volume (OPS-01).
+# Differences from the chart defaults (one replica of everything, local leveldb): 3 masters
+# (a Raft group), 3 volume servers with one extra copy of each volume, and two filers
+# sharing a dedicated Postgres behind the standalone S3 gateway.
+allowedOrigin: https://console.minerva.example
+defaultReplication: "001"
+# The two copies of a volume must not share a node; needs 3 nodes.
+podAntiAffinity: required
+master:
+  replicas: 3
+  storage: {storageClassName: REPLACE_ME}
+volume:
+  replicas: 3
+  storage: {size: 200Gi, storageClassName: REPLACE_ME}
+filer:
+  replicas: 2
+  storage: {storageClassName: REPLACE_ME}
+  metadataStore:
+    type: postgres
+    postgres:
+      host: seaweedfs-meta-rw.paas-storage.svc   # seaweedfs-meta.yaml, installed first
+      passwordSecretName: seaweedfs-meta-seaweedfs
+s3Gateway:
+  enabled: true
+  replicas: 2

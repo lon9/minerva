@@ -1,0 +1,63 @@
+# ADR-0161: exec into a workspace is limited by Pod name (ws-), and the network policies that close
+# a workspace select by label. This policy ties the two: a ws- Pod in an env-* Namespace is made by
+# the Orchestrator only, always with the labels, and they never change. It also narrows what the
+# Orchestrator gained with them: it may create and delete ws- Pods in env-* Namespaces, no others.
+{{- $orchestrator := printf "system:serviceaccount:%s:orchestrator" .Values.namespace }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: confine-workspace-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["pods"]
+  variables:
+    - name: isOrchestrator
+      expression: "request.userInfo.username == '{{ $orchestrator }}'"
+    - name: pod
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+    - name: isWorkspaceName
+      expression: "request.namespace.startsWith('env-') && variables.pod.metadata.?name.orValue('').startsWith('ws-')"
+    - name: kind
+      expression: "variables.pod.metadata.?labels[?'paas.dev/workload-kind'].orValue('')"
+    - name: network
+      expression: "variables.pod.metadata.?labels[?'paas.dev/workspace-network'].orValue('')"
+    # ADR-0174: the access label lifts the Cilium egress deny and the id label is what the allow
+    # policies select, so neither may be forged or changed.
+    - name: access
+      expression: "variables.pod.metadata.?labels[?'paas.dev/workspace-access'].orValue('')"
+    - name: workspaceId
+      expression: "variables.pod.metadata.?labels[?'paas.dev/workspace-id'].orValue('')"
+  matchConditions:
+    - name: workspace-pod-or-orchestrator
+      expression: "request.namespace.startsWith('env-') || request.userInfo.username == '{{ $orchestrator }}'"
+  validations:
+    - expression: >-
+        request.operation != 'CREATE' || !variables.isWorkspaceName ||
+        (variables.isOrchestrator && variables.kind == 'workspace' && variables.network in ['none', 'internet'] &&
+        variables.access in ['', 'true'] && variables.workspaceId == variables.pod.metadata.name)
+      message: "ws- Pods in env-* Namespaces are workspaces: only the Orchestrator creates them, with their labels (ADR-0161)"
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'UPDATE' || !variables.isWorkspaceName ||
+        (variables.kind == oldObject.metadata.?labels[?'paas.dev/workload-kind'].orValue('') &&
+        variables.network == oldObject.metadata.?labels[?'paas.dev/workspace-network'].orValue('') &&
+        variables.access == oldObject.metadata.?labels[?'paas.dev/workspace-access'].orValue('') &&
+        variables.workspaceId == oldObject.metadata.?labels[?'paas.dev/workspace-id'].orValue(''))
+      message: "the workload-kind, workspace-network, workspace-access and workspace-id labels of a workspace Pod cannot change (ADR-0161, ADR-0174)"
+      reason: Forbidden
+    - expression: "!variables.isOrchestrator || request.operation == 'UPDATE' || variables.isWorkspaceName"
+      message: "the Orchestrator creates and deletes only ws- Pods in env-* Namespaces (ADR-0161)"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: confine-workspace-pods
+spec:
+  policyName: confine-workspace-pods
+  validationActions: [Deny]

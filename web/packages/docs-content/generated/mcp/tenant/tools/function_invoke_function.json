@@ -1,0 +1,47 @@
+{
+  "name": "function_invoke_function",
+  "description": "Sends one HTTP request to the Function identified by function_id at its public endpoint as you, and returns the Function's status code, headers and body. A 4xx or 5xx from the Function is returned as data, not as an error. body is base64 in both the request and the response. The call runs the Function's code with whatever side effects it has, so do not repeat it without reason. Needs the function.functions.invoke permission; FAILED_PRECONDITION means the Function has no active version yet.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "body": {
+        "type": "string",
+        "description": "Request body, base64-encoded, at most 1 MiB.",
+        "contentEncoding": "base64"
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Function lives in."
+      },
+      "function_id": {
+        "type": "string",
+        "description": "Id of the Function to call."
+      },
+      "headers": {
+        "type": "object",
+        "description": "Request headers. Host, Authorization, Content-Length, hop-by-hop and X-Minerva-* headers are ignored.",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "method": {
+        "type": "string",
+        "description": "HTTP method: GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS."
+      },
+      "path": {
+        "type": "string",
+        "description": "Request path with the query string, starting with \"/\". Scheme, host and fragment are not accepted."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

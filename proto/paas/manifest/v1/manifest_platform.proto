@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package paas.manifest.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/manifest/v1;manifestv1";
+
+import "paas/manifest/v1/manifest.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// ADR-0179 decision 5. Common templates: registered by operators and usable in all Projects.
+// Exposed only on the internal entryPoint and limited to Platform Operators
+// (ADR-0022/0023). The tenant ManifestService only reads common templates.
+service ManifestPlatformAdminService {
+  rpc CreateCommonTemplate(CreateCommonTemplateRequest) returns (Template) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "name", description: "Registers a common manifest template, readable and applicable by every Project that uses the manifest service. Whoever applies it does so with their own permissions, so review what it creates. A common template must not contain secret values. The caller must re-confirm the name." };
+  }
+  rpc AddCommonTemplateVersion(AddCommonTemplateVersionRequest) returns (TemplateVersion) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "template_id", description: "Adds a new immutable version to a common template. It becomes the latest for every Project at once. The caller must re-confirm the template_id." };
+  }
+  rpc ListCommonTemplates(ListCommonTemplatesRequest) returns (ListCommonTemplatesResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Lists the common manifest templates, paginated via page_size/page_token. Read-only." };
+  }
+  rpc GetCommonTemplate(GetCommonTemplateRequest) returns (GetTemplateResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Returns a common template and one of its versions. Read-only." };
+  }
+  rpc DeleteCommonTemplate(DeleteCommonTemplateRequest) returns (DeleteCommonTemplateResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, destructive: true, confirm_field: "template_id", description: "Deletes a common template and all its versions. Resources made from it stay. The caller must re-confirm the template_id." };
+  }
+}
+
+message CreateCommonTemplateRequest {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Lowercase letters, digits and hyphens, unique among common templates.", required: true }];
+  string description = 2 [(paas.mcp.v1.field) = { description: "What the template creates and what has to be prepared first." }];
+  repeated TemplateParameter parameters = 3 [(paas.mcp.v1.field) = { description: "Parameters the manifest refers to." }];
+  string manifest = 4 [(paas.mcp.v1.field) = { description: "Multi-document YAML manifest.", required: true }];
+}
+
+message AddCommonTemplateVersionRequest {
+  string template_id = 1 [(paas.mcp.v1.field) = { description: "Id of the common template.", required: true }];
+  repeated TemplateParameter parameters = 2 [(paas.mcp.v1.field) = { description: "All parameters of the new version." }];
+  string manifest = 3 [(paas.mcp.v1.field) = { description: "Manifest of the new version.", required: true }];
+}
+
+message ListCommonTemplatesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListCommonTemplatesResponse {
+  repeated Template templates = 1;
+  string next_page_token = 2;
+}
+
+message GetCommonTemplateRequest {
+  string template_id = 1 [(paas.mcp.v1.field) = { description: "Id of the common template.", required: true }];
+  // 0 is the latest.
+  int32 version = 2;
+}
+
+message DeleteCommonTemplateRequest {
+  string template_id = 1 [(paas.mcp.v1.field) = { description: "Id of the common template.", required: true }];
+}
+
+message DeleteCommonTemplateResponse {}

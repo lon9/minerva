@@ -1,0 +1,12 @@
+apiVersion: v2
+name: database-admin
+description: >-
+  database-admin (Database, credentials, backup and restore RPCs, ADR-0116) for
+  the Platform cluster. ADR-0097 runs admin-tier processes once, in the
+  Platform cluster; workload clusters are reached through the kubeconfigs in
+  kubeClusters.secretName. The CloudNativePG operator and the Barman Cloud
+  plugin run in each workload cluster (deploy/helm/cloudnative-pg,
+  deploy/helm/plugin-barman-cloud).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

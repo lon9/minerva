@@ -1,0 +1,45 @@
+# Traefik dynamic configuration (file provider) for
+# PubSubPlatformAdminService (pubsub-service-design.md 6章, the same
+# ADR-0022 shape as application-platform-routers.yml): a deliberately
+# *separate* file from routers.yml so this Operator-only, CheckPermission-free
+# surface never shares routers.yml's public "web" entryPoint even by accident.
+# Load this file only on Traefik static config's internal-only entryPoint (e.g.
+# "internal", bound to a loopback/VPN-only interface) - never add "web" to
+# entryPoints below, and never merge this router into routers.yml
+# (TestRouters_PublicFilesNeverReferencePubSubPlatformAdminService guards the
+# latter).
+#
+# PubSubPlatformAdminService is the abuse-response surface: cross-project
+# Account listing and Account suspend/resume. It has no CheckPermission (AuthZ)
+# guard: the handler admits a caller only with trusted_system_service status, read from the headers
+# ForwardAuth sets, and this entryPoint is unreachable from outside the
+# deployment's internal network/VPN. ForwardAuth (AuthN only) is required
+# below: without it every call fails closed with Unauthenticated.
+#
+# The router matches only this service's own path prefix; the tenant
+# PubSubService and ServiceOperatorService are deliberately not routed here.
+#
+# The backend is pubsub-admin's internal-only listener
+# (PUBSUB_ADMIN_SERVICE_OPERATOR_HTTP_ADDR, :8114), the same one
+# service-operator-routers.yml's pubsub entry points at. This file keeps its
+# own http.services entry so each router file's tests can assert its own
+# backend without depending on another file.
+
+http:
+  routers:
+    pubsub-platform-api:
+      rule: "PathPrefix(`/paas.pubsub.v1.PubSubPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: pubsub-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # "h2c://", not "http://" - this router carries real HTTP/2 gRPC traffic
+    # (CLI/SDK callers), not just Connect-JSON.
+    pubsub-platform:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://pubsub-admin.pubsub.svc.cluster.local:8114"

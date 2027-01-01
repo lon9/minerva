@@ -1,0 +1,94 @@
+# Local-dev-only routes for Metering Service's reads of UsageSourceService (ADR-0123), one
+# Host per source because every source serves the same procedure paths. Loaded on the
+# "internal" entryPoint, never "web": the sources let only the trusted system service
+# "metering" in, and that is decided from the X-Minerva-Principal-* headers ForwardAuth stamps,
+# so metering-admin must dial this entryPoint (METERING_ADMIN_<SOURCE>_USAGE_ADDR) rather than a
+# source's raw listener. *.localtest.me is a public wildcard zone that always resolves to
+# 127.0.0.1, so none of this needs an /etc/hosts edit.
+#
+# Each backend is the source's internal listener (the one it shares with ServiceOperatorService,
+# except storage-controller, which has a listener of its own). deploy/helm/traefik/dynamic/
+# usage_source_routers_test.go keeps every "web" router from reaching these paths.
+
+http:
+  routers:
+    usage-source-workloadobs:
+      rule: "Host(`workloadobs-usage.localtest.me`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-workloadobs
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-build:
+      rule: "Host(`build-usage.localtest.me`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-build
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-registry:
+      rule: "Host(`registry-usage.localtest.me`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-registry
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-storage:
+      rule: "Host(`storage-usage.localtest.me`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-storage
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-database:
+      rule: "Host(`database-usage.localtest.me`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-database
+      middlewares:
+        - minerva-forwardauth-chain
+    usage-source-application:
+      rule: "Host(`application-usage.localtest.me`) && PathPrefix(`/paas.metering.v1.UsageSourceService/`)"
+      priority: 100
+      entryPoints:
+        - internal
+      service: usage-source-application
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    # workloadobs-admin's ServiceOperatorService listener (WORKLOADOBS_ADMIN_SERVICE_OPERATOR_HTTP_ADDR).
+    usage-source-workloadobs:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8110"
+    # build-admin's ServiceOperatorService listener (BUILD_ADMIN_SERVICE_OPERATOR_HTTP_ADDR).
+    usage-source-build:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8098"
+    # registry-admin's ServiceOperatorService listener (REGISTRY_ADMIN_SERVICE_OPERATOR_HTTP_ADDR).
+    usage-source-registry:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8104"
+    # storage-controller's UsageSourceService listener (STORAGE_CONTROLLER_USAGE_HTTP_ADDR).
+    usage-source-storage:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8122"
+    # database-admin's ServiceOperatorService listener (DATABASE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR).
+    usage-source-database:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8120"
+    # application-admin's ServiceOperatorService listener (APPLICATION_ADMIN_SERVICE_OPERATOR_HTTP_ADDR).
+    usage-source-application:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8096"

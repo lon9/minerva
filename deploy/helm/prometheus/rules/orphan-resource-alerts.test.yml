@@ -1,0 +1,36 @@
+# promtool test rules deploy/helm/prometheus/rules/orphan-resource-alerts.test.yml
+rule_files:
+  - orphan-resource-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: persistent orphans fire after the grace period
+    interval: 1m
+    input_series:
+      - series: 'paas_orphan_resources{kind="Application"}'
+        values: '3x180'
+      - series: 'paas_orphan_resources{kind="Build"}'
+        values: '0x180'
+    alert_rule_test:
+      - eval_time: 119m
+        alertname: PaasOrphanResources
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: PaasOrphanResources
+        exp_alerts:
+          - exp_labels:
+              kind: Application
+              severity: warning
+            exp_annotations:
+              summary: "Application CRDs reference a deleted Project or Environment"
+              description: "3 Application resources are orphaned (ADR-0082). Inspect the application-admin WARN log for the IDs; they are not deleted automatically."
+  - name: an orphan that clears within the grace period never fires
+    interval: 1m
+    input_series:
+      - series: 'paas_orphan_resources{kind="Release"}'
+        values: '1x60 0x120'
+    alert_rule_test:
+      - eval_time: 170m
+        alertname: PaasOrphanResources
+        exp_alerts: []

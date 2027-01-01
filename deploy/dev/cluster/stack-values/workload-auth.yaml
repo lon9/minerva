@@ -1,0 +1,17 @@
+image:
+  repository: ghcr.io/minerva/workload-auth
+  tag: 0.1.0
+# One replica is enough for a dev cluster (the chart defaults to two for rollouts).
+replicas: 1
+# Same Hydra JWTs mcp-adapter verifies (TestExecWorkloadAuthAgreesWithItsCallers).
+config:
+  jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+  jwtIssuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  # hydralogin.GatewayAudience
+  jwtAudience: minerva-gateway
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+# IMP-03: Traefik's ForwardAuth is the only caller; Prometheus scrapes /metrics.
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring

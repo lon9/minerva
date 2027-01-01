@@ -1,0 +1,9 @@
+apiVersion: v2
+name: release-admin
+description: >-
+  release-admin (Release RPCs) for the Platform cluster. ADR-0097 runs
+  admin-tier processes once, in the Platform cluster; workload clusters are
+  reached through the kubeconfigs in kubeClusters.secretName.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

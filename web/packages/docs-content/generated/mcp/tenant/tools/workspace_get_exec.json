@@ -1,0 +1,41 @@
+{
+  "name": "workspace_get_exec",
+  "description": "Returns the state of a command started with StartExec (RUNNING, EXITED, TIMED_OUT) and its stdout and stderr from stdout_offset and stderr_offset (default 0), each cut at 256 KiB. To follow a command, call it again with stdout_offset and stderr_offset set to the stdout_next_offset and stderr_next_offset it returned, until the state is not RUNNING and more_output is false. wait_seconds (0 to 30) makes the call wait for the command to end, which saves polling.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "environment_id": {
+        "type": "string"
+      },
+      "exec_id": {
+        "type": "string"
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "stderr_offset": {
+        "type": "string",
+        "description": "Optional: byte offset in stderr to read from (default 0)."
+      },
+      "stdout_offset": {
+        "type": "string",
+        "description": "Optional: byte offset in stdout to read from (default 0)."
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "description": "Optional: 0 to 30. Wait up to this long for the command to end before answering."
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "workspace_id",
+      "exec_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

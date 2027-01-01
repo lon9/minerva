@@ -1,0 +1,17 @@
+{
+  "name": "routing_platform_admin_list_blocked_hostnames",
+  "description": "Lists the blocked hostnames with their reason and creation time, paginated via page_size/page_token. Read-only. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

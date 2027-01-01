@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package paas.common.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/common/v1;commonv1";
+
+// ResourceLimit is one per-Project count limit and how much of it is used
+// (IMP-48). Each service reports the limits it enforces itself from its own
+// GetLimits RPC; the CLI and Console gather them.
+message ResourceLimit {
+  // Plural resource name as the CLI shows it, e.g. "topics", "subscriptions",
+  // "custom_domains", "buckets".
+  string resource = 1;
+  // Maximum number of live resources of this kind in the Project.
+  int32 limit = 2;
+  // Number of live resources the Project has now. Resources being deleted
+  // may still count while they take up the slot.
+  int32 used = 3;
+}

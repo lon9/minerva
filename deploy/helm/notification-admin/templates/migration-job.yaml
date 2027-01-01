@@ -1,0 +1,49 @@
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $m := .Values.migrationJob.databaseUrlSecretRef -}}
+{{- $secretName := default $d.name $m.name -}}
+{{- $secretKey := default $d.key $m.key -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $secretName "database.urlSecretRef.key" $secretKey -}}
+{{- include "notification-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+# Applies db/notification's migrations before the new replicas start
+# (`notification-admin migrate`). It needs only the database URL, so a DDL
+# credential can be given to it alone via migrationJob.databaseUrlSecretRef while
+# the serving Pods keep the runtime one. A pre-install hook runs before the
+# release's own ServiceAccount exists, so the pod uses the namespace default.
+# notification-worker shares this database and relies on this Job having run:
+# install notification-admin first.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: notification-admin-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: notification-admin-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrationJob.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        app: notification-admin-migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: migrate
+          image: "{{ include "notification-admin.image" . }}"
+          args: [migrate]
+          securityContext:
+            {{- include "notification-admin.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrationJob.resources | nindent 12 }}
+          env:
+            - name: NOTIFICATION_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName | quote }}
+                  key: {{ $secretKey | quote }}

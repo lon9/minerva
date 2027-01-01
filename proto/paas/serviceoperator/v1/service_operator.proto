@@ -1,0 +1,190 @@
+syntax = "proto3";
+
+package paas.serviceoperator.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/serviceoperator/v1;serviceoperatorv1";
+
+// ServiceOperatorService (ADR-0029/ADR-0030) is a standard contract every
+// cataloged service implements on its own internal-only surface (same
+// network-boundary protection as IamPlatformAdminService, ADR-0022) so that
+// IAM/Project Service can reach it by name without ever importing that
+// service's Go package. The caller (IAM for DescribeCatalog, Project
+// Service for OnProjectServiceEnabled) is always itself a registered
+// trusted system service or Operator - implementations guard every RPC here
+// with pkg/caller, which checks that from the access token's platform status
+// claims (is_operator / trusted_system_service, ADR-0049) - no IAM lookup.
+service ServiceOperatorService {
+  // DescribeCatalog returns this service's own permission/predefined-role
+  // catalog declaration (services/<svc>/permissions.go's PermissionSpecs/
+  // PredefinedRoleSpecs, unmarshaled to wire form). IAM calls this from
+  // InitializeServiceCatalog (IamPlatformAdminService) and registers the
+  // result via RegisterPermission/RegisterPredefinedRole - the service
+  // itself never needs its own IAM client credentials to appear in IAM's
+  // catalog.
+  rpc DescribeCatalog(DescribeCatalogRequest) returns (DescribeCatalogResponse);
+
+  // OnProjectServiceEnabled notifies a service that a project has enabled
+  // it (Project Service's EnableService, ADR-0030). The service is expected
+  // to respond by granting its service group whatever RoleBinding it needs
+  // within project_id, via IAM's GrantRoleToServiceGroup (ADR-0098) - the
+  // self-granting pattern ADR-0025 originally described, rather than Project
+  // Service or IAM deciding on the service's behalf which role it gets.
+  rpc OnProjectServiceEnabled(OnProjectServiceEnabledRequest) returns (OnProjectServiceEnabledResponse);
+
+  // OnProjectDeleted asks a service to clean up everything it holds for
+  // project_id (ADR-0074/ADR-0075 Decision 3). Called repeatedly by Project
+  // Service's deletion cascade once the project reaches DELETING: it MUST be
+  // idempotent, and a repeated call doubles as polling - the service answers
+  // DONE, IN_PROGRESS (work still running) or FAILED (with a reason). Only
+  // services that declare lifecycle.handles_project_deletion=true are called;
+  // the rest may leave this Unimplemented.
+  rpc OnProjectDeleted(OnProjectDeletedRequest) returns (OnProjectDeletedResponse);
+
+  // OnEnvironmentDeleted tells a service that one Environment was deleted on
+  // its own (Project Service's DeleteEnvironment, ADR-0068), so it can remove
+  // what it holds for environment_id. Called before the Environment row is
+  // removed and MUST be idempotent: a failed call leaves the Environment in
+  // place so the caller can retry. Only services that hold per-Environment
+  // state implement it (Database, told first, settles its Databases; Application
+  // removes the Environment CRD and Namespace, told last); the rest leave it
+  // Unimplemented. DeleteProject does not call it - it uses OnProjectDeleted.
+  rpc OnEnvironmentDeleted(OnEnvironmentDeletedRequest) returns (OnEnvironmentDeletedResponse);
+
+  // OnTaskClosed asks a service to delete what task_id owns in project_id
+  // (ADR-0157). Project Service calls it while a Task is closing, until the
+  // answer is DONE, so it MUST be idempotent. Only the services whose resources
+  // can be created with a task_id implement it.
+  rpc OnTaskClosed(OnTaskClosedRequest) returns (OnTaskClosedResponse);
+}
+
+enum PermissionTier {
+  PERMISSION_TIER_UNSPECIFIED = 0;
+  PERMISSION_TIER_READER = 1;
+  PERMISSION_TIER_WRITER = 2;
+  PERMISSION_TIER_ADMIN = 3;
+}
+
+message PermissionSpec {
+  string key = 1;
+  PermissionTier tier = 2;
+}
+
+message PredefinedRoleSpec {
+  string name = 1;
+  repeated string permission_keys = 2;
+}
+
+message DescribeCatalogRequest {}
+
+message DescribeCatalogResponse {
+  repeated PermissionSpec permissions = 1;
+  repeated PredefinedRoleSpec predefined_roles = 2;
+  // lifecycle is the service's enablement/dependency/deletion declaration
+  // (ADR-0075). IAM stores it in trusted_system_services and Project Service
+  // derives enable/disable checks and the deletion order from it.
+  ServiceLifecycleSpec lifecycle = 3;
+}
+
+enum Enablement {
+  ENABLEMENT_UNSPECIFIED = 0;
+  // ALWAYS_ON: enabled for every project, outside EnableService's scope.
+  ENABLEMENT_ALWAYS_ON = 1;
+  // OPT_IN: each project enables it with EnableService (ADR-0030).
+  ENABLEMENT_OPT_IN = 2;
+}
+
+// ServiceDependency is one edge of the service dependency graph (ADR-0075
+// Decision 5). Value names are prefixed (KIND_*) to satisfy buf lint's
+// ENUM_VALUE_PREFIX; they correspond to the ADR's HARD/SOFT.
+message ServiceDependency {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // HARD: the service cannot provide its main function without it.
+    KIND_HARD = 1;
+    // SOFT: needed only for a particular configuration; affects deletion
+    // order only, never enable/disable.
+    KIND_SOFT = 2;
+    // CLEANUP: like SOFT, but while this service is enabled for a project the
+    // target's OnProjectDeleted also runs when the target itself is not. It is for
+    // a service that works inside resources the target owns (Application owns the
+    // Environments), so the target's cleanup is what removes them. Never affects
+    // enable/disable.
+    KIND_CLEANUP = 3;
+  }
+  string service_name = 1;
+  Kind kind = 2;
+}
+
+message ServiceLifecycleSpec {
+  Enablement enablement = 1;
+  repeated ServiceDependency depends_on = 2;
+  // handles_project_deletion: whether the service implements OnProjectDeleted.
+  bool handles_project_deletion = 3;
+  // grantable_roles lists the predefined roles this service may grant to its own
+  // service group with IamPlatformAdminService.GrantRoleToServiceGroup (ADR-0098),
+  // or to a Project's own Project agent with GrantRoleToProjectAgent (ADR-0132).
+  // IAM stores the declaration without interpreting it and rejects any other role.
+  repeated string grantable_roles = 4;
+  // description is a one-line, human-readable summary of what the service does.
+  // The tenant Services page and the Operator Console show it as declared, so
+  // it is the single place a service's blurb is written.
+  string description = 5;
+}
+
+message OnProjectServiceEnabledRequest {
+  string project_id = 1;
+}
+
+message OnProjectServiceEnabledResponse {}
+
+message OnProjectDeletedRequest {
+  string project_id = 1;
+  // The Project's workload cluster, which holds everything it runs
+  // (ADR-0097). A service with state in a cluster asks only this one.
+  string cluster_id = 2;
+}
+
+message OnProjectDeletedResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_DONE = 1;
+    STATUS_IN_PROGRESS = 2;
+    STATUS_FAILED = 3;
+  }
+  Status status = 1;
+  // reason is set when status is STATUS_FAILED.
+  string reason = 2;
+}
+
+message OnEnvironmentDeletedRequest {
+  string environment_id = 1;
+  string project_id = 2;
+  // The Project's workload cluster, which holds the Environment's Namespace
+  // (ADR-0097). A service that cannot look the placement up itself asks only
+  // this cluster.
+  string cluster_id = 3;
+}
+
+message OnEnvironmentDeletedResponse {}
+
+message OnTaskClosedRequest {
+  string project_id = 1;
+  string task_id = 2;
+  // The Project's workload cluster, which holds everything it runs
+  // (ADR-0097). A service with state in a cluster asks only this one.
+  string cluster_id = 3;
+}
+
+message OnTaskClosedResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_DONE = 1;
+    STATUS_IN_PROGRESS = 2;
+    // FAILED: the service refuses until a user changes something. reason is
+    // shown to the Project's users, so it must not name internals. Any other
+    // failure is an RPC error.
+    STATUS_FAILED = 3;
+  }
+  Status status = 1;
+  string reason = 2;
+}

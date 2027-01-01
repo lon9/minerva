@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package paas.metering.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/metering/v1;meteringv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/mcp/v1/annotations.proto";
+import "paas/metering/v1/metering.proto";
+
+// ADR-0123, metering-service-design.md 6.2. Usage queries for Operators and trusted system
+// services. Served only on the internal entryPoint and protected only by the is_operator claim
+// (ADR-0023: CheckPermission is not used, and trusted services are not let through either). It is a
+// service separate from the tenant-facing MeteringService so that only Operators can reach it.
+// Aggregates are built from rolled-up days (usage_daily). Day boundaries are UTC.
+service MeteringPlatformAdminService {
+  // GetOrganizationUsage returns the total per Organization with a breakdown per Project.
+  rpc GetOrganizationUsage(GetOrganizationUsageRequest) returns (GetOrganizationUsageResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Returns one Organization's usage totals per meter over a time window, plus a per-Project breakdown of the same totals. Totals are summed across services and clusters. A meter with no complete day in the window has no quantity (not zero), and incomplete_hours says how many hours were missing, so a low figure may be incomplete. The window is capped at 400 days. Read-only." };
+  }
+
+  // ListUsageAcrossProjects orders all Projects by usage, largest first, for one meter.
+  rpc ListUsageAcrossProjects(ListUsageAcrossProjectsRequest) returns (ListUsageAcrossProjectsResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Ranks every Project by its usage of one meter over a time window, highest usage first, so heavy users can be spotted. Each entry carries the Project, its Organization and the quantity; a Project with no complete day has no quantity and sorts last. Paginated via page_size/page_token. Read-only." };
+  }
+
+  // ExportUsage writes out the usage rows of a period as they are (server stream). Because it reads
+  // rows of all tenants, reason is required, and it is recorded in the audit log as
+  // metering.usage.export.
+  rpc ExportUsage(ExportUsageRequest) returns (stream ExportUsageResponse);
+
+  // GetCollectorStatus returns, per source, success or failure of collection over the last 7 days, the periods with missing data and the lag.
+  rpc GetCollectorStatus(GetCollectorStatusRequest) returns (GetCollectorStatusResponse) {
+    option (paas.mcp.v1.tool) = { operator_only: true, description: "Reports the health of usage collection per source over the last 7 days: the last period that succeeded and its lag, the periods that still fail with the latest error, and how many periods were closed as gaps. Use it to tell whether usage figures can be trusted. Read-only." };
+  }
+}
+
+message GetOrganizationUsageRequest {
+  string organization_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Organization to total." }];
+  // Period [start, end). Rounded down / up to UTC day boundaries. Maximum 400 days.
+  google.protobuf.Timestamp start_time = 2 [(paas.mcp.v1.field) = { description: "Window start (inclusive); rounded down to a UTC day boundary." }];
+  google.protobuf.Timestamp end_time = 3 [(paas.mcp.v1.field) = { description: "Window end (exclusive); rounded up to a UTC day boundary. The window may span at most 400 days." }];
+  // Target meters. All meters if empty.
+  repeated string meters = 4 [(paas.mcp.v1.field) = { description: "Meter names to total; omit for every meter (see ListMeters)." }];
+}
+
+// MeterTotal is the total of one meter within the period (services and clusters are summed).
+message MeterTotal {
+  string meter = 1;
+  string unit = 2;
+  // Decimal string. The sum of complete days; unset when there is no complete part (distinct from 0).
+  optional string quantity = 3;
+  // Total duration of missing data. If not 0, quantity is lower than the actual value.
+  int32 incomplete_hours = 4;
+}
+
+message ProjectUsage {
+  string project_id = 1;
+  repeated MeterTotal meters = 2;
+}
+
+message GetOrganizationUsageResponse {
+  // Per-meter totals for the whole Organization.
+  repeated MeterTotal totals = 1;
+  // Breakdown per Project. Ascending by project_id.
+  repeated ProjectUsage projects = 2;
+}
+
+message ListUsageAcrossProjectsRequest {
+  // Required. A meter name that appears in ListMeters.
+  string meter = 1 [(paas.mcp.v1.field) = { description: "Required. The meter to rank by, as listed by ListMeters." }];
+  google.protobuf.Timestamp start_time = 2 [(paas.mcp.v1.field) = { description: "Window start (inclusive); rounded down to a UTC day boundary." }];
+  google.protobuf.Timestamp end_time = 3 [(paas.mcp.v1.field) = { description: "Window end (exclusive); rounded up to a UTC day boundary." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of Projects to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response next_page_token; omit to fetch the first page." }];
+}
+
+message ProjectMeterUsage {
+  string project_id = 1;
+  string organization_id = 2;
+  optional string quantity = 3;
+  int32 incomplete_hours = 4;
+}
+
+message ListUsageAcrossProjectsResponse {
+  // Unit of meter.
+  string unit = 1;
+  // Descending by quantity (Projects without quantity come last), then ascending by project_id.
+  repeated ProjectMeterUsage projects = 2;
+  string next_page_token = 3;
+}
+
+message ExportUsageRequest {
+  // Period [start, end). Rounded down / up to UTC days for DAY and UTC hours for HOUR.
+  // The maximum is 732 days for DAY and 31 days for HOUR.
+  google.protobuf.Timestamp start_time = 1;
+  google.protobuf.Timestamp end_time = 2;
+  // GRANULARITY_HOUR or GRANULARITY_DAY.
+  Granularity granularity = 3;
+  // Optional filters.
+  string organization_id = 4;
+  string project_id = 5;
+  // Required (cannot be only whitespace). It is kept in the audit log.
+  string reason = 6;
+}
+
+message UsageRecord {
+  string project_id = 1;
+  string cluster_id = 2;
+  string service = 3;
+  string meter = 4;
+  // Start of the period (UTC).
+  google.protobuf.Timestamp period_start_time = 5;
+  string organization_id = 6;
+  // Unset for rows of missing data.
+  optional string quantity = 7;
+  string unit = 8;
+  bool complete = 9;
+  // Meaningful only for DAY. Number of hours of missing data.
+  int32 incomplete_hours = 10;
+}
+
+message ExportUsageResponse {
+  // Chunk of rows in primary key order.
+  repeated UsageRecord records = 1;
+}
+
+message GetCollectorStatusRequest {}
+
+message CollectorSourceStatus {
+  // Unit of collection. The source name, "<source>/cluster:<id>" per cluster, or "rollup:daily" for the daily rollup.
+  string source = 1;
+  // Start of the last period that became ok. Unset if there is no ok in the last 7 days.
+  google.protobuf.Timestamp last_ok_period_start_time = 2;
+  // Current time minus the end of the last period that became ok. Unset if there is no ok.
+  optional int64 lag_seconds = 3;
+  // Starts of the periods currently failed (oldest first, up to 100).
+  repeated google.protobuf.Timestamp failed_period_start_times = 4;
+  // Error of the most recent failed period.
+  string last_error = 5;
+  // Number of periods closed as missing (gap) because they fell out of the window.
+  int32 gap_periods = 6;
+}
+
+message GetCollectorStatusResponse {
+  // Ascending by source.
+  repeated CollectorSourceStatus sources = 1;
+}

@@ -1,0 +1,39 @@
+# Image is mirrored outside this chart; nothing has a default so a release can
+# never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# JetStream R3 streams need a 3-node quorum (ADR-0090); fewer is for throwaway
+# setups only.
+replicas: 3
+
+# preferred: replicas go to different nodes where there is room, so a one-node cluster still works.
+# required: two replicas never share a node, and one without a free node stays Pending. Use it in
+# production: a Pod keeps the node its volume is on, so replicas that once shared one can stay there
+# and are lost together with it. Needs at least as many schedulable nodes as replicas.
+podAntiAffinity: preferred
+
+storage:
+  size: ""
+  storageClassName: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Per-service credentials, Subject permissions and TLS (ADR-0090 Decision 7)
+# are not implemented: eventbus.Connect has no auth or TLS options yet, so the
+# client port is protected by the NetworkPolicy only.
+networkPolicy:
+  enabled: true
+  # NetworkPolicy "from" entries allowed to reach the client port (4222), e.g.
+  #   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: iam}}
+  #     podSelector: {matchLabels: {app: iam-admin}}
+  # Empty means no client can connect.
+  clientFrom: []
+  # Namespaces whose Prometheus may scrape the monitor port (8222).
+  monitorFrom: []

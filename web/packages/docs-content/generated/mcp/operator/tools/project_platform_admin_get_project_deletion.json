@@ -1,0 +1,14 @@
+{
+  "name": "project_platform_admin_get_project_deletion",
+  "description": "Shows the deletion of one Project that is pending, running or finished: its state, timestamps, every service cleanup task with its state, attempts and last error, and the dependency edges between those tasks. Read-only. Returns NOT_FOUND for an ACTIVE or unknown Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

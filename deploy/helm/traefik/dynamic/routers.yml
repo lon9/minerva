@@ -1,0 +1,545 @@
+# Traefik dynamic configuration (file provider) for Web Console's
+# same-origin routing decision (docs/design/web-console-design.md, 4.1章:
+# "Web Consoleの静的アセットとControl Plane APIを同一オリジンで配信する").
+#
+# The static-asset backend below is deploy/helm/web-console's Service
+# (web-console-implementation-todo.md Phase 5), assuming it's installed
+# into a "web" namespace - update this URL if that chart is ever installed
+# under a different namespace or Service name override.
+
+http:
+  routers:
+    # Connect procedure paths for IamAdminService specifically - not the
+    # broader "/paas.iam.v1." package prefix, which would also match
+    # IamAuthzService if it were ever mounted on this same origin (design
+    # doc 9章: browsers must never be able to call IamAuthzService
+    # directly, since that would let any authenticated user look up any
+    # other principal's permissions). The prefix matches
+    # iamv1connect.IamAdminServiceName ("paas.iam.v1.IamAdminService").
+    web-console-iam-admin-api:
+      rule: "PathPrefix(`/paas.iam.v1.IamAdminService/`)"
+      entryPoints:
+        - web
+      service: iam-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      # Must outrank the catch-all static router below regardless of
+      # Traefik's default rule-length priority heuristic - this is a
+      # security-relevant routing decision this repo does not want to
+      # leave implicit.
+      priority: 100
+
+    # Project Service's ProjectService (project-service-implementation-todo.md
+    # Phase 5) - same same-origin split as IamAdminService above: scoped to
+    # this service's own procedure-path prefix
+    # (projectv1connect.ProjectServiceName), routed through the same
+    # ForwardAuth chain, and outranking the static catch-all below.
+    web-console-project-admin-api:
+      rule: "PathPrefix(`/paas.project.v1.ProjectService/`)"
+      entryPoints:
+        - web
+      service: project-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Audit Log Service's tenant-facing AuditService (audit-log-design.md
+    # 3.4節; AUDIT_ADMIN_HTTP_ADDR's default :8086) - same same-origin split
+    # as IamAdminService/ProjectService above: scoped to this service's own
+    # procedure-path prefix (auditv1connect.AuditServiceName), routed
+    # through the same ForwardAuth chain, and outranking the static
+    # catch-all below. Audit Service's Operator-only platform-admin variant
+    # is never routed here - see audit-platform-routers.yml's own
+    # internal-only entryPoint.
+    web-console-audit-api:
+      rule: "PathPrefix(`/paas.audit.v1.AuditService/`)"
+      entryPoints:
+        - web
+      service: audit-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Notification Service's tenant-facing NotificationService
+    # (notification-service-design.md 7章) - same same-origin split as
+    # IamAdminService/ProjectService above: scoped to this service's own
+    # procedure-path prefix (notificationv1connect.NotificationServiceName),
+    # routed through the same ForwardAuth chain, and outranking the static
+    # catch-all below. Notification Service's Operator-only platform-admin
+    # variant is never routed here - see notification-platform-routers.yml's
+    # own internal-only entryPoint.
+    web-console-notification-admin-api:
+      rule: "PathPrefix(`/paas.notification.v1.NotificationService/`)"
+      entryPoints:
+        - web
+      service: notification-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Organization Service's tenant-facing OrganizationService
+    # (organization-service-design.md) - same same-origin split as
+    # IamAdminService/ProjectService/NotificationService above: scoped to
+    # this service's own procedure-path prefix
+    # (organizationv1connect.OrganizationServiceName), routed through the
+    # same ForwardAuth chain, and outranking the static catch-all below.
+    # OrganizationPlatformAdminService (internal-only, Project Service's
+    # own direct dial) is never routed here - see
+    # services/organization/platform_auth.go.
+    web-console-organization-admin-api:
+      rule: "PathPrefix(`/paas.organization.v1.OrganizationService/`)"
+      entryPoints:
+        - web
+      service: organization-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Application Service's tenant-facing ApplicationService
+    # (application-execution-design.md) - same same-origin/ForwardAuth split
+    # as the services above. The service's operator-facing RPCs are never
+    # routed here; they have their own Host-scoped router on the internal
+    # entryPoint (service-operator-routers.yml).
+    web-console-application-admin-api:
+      rule: "PathPrefix(`/paas.application.v1.ApplicationService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # JobService (ADR-0085) is served by the same application-admin process as
+    # ApplicationService, with the same ForwardAuth split.
+    web-console-application-admin-jobs-api:
+      rule: "PathPrefix(`/paas.application.v1.JobService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # VolumeService (ADR-0176) is served by the same application-admin process as
+    # ApplicationService, with the same ForwardAuth split.
+    web-console-application-admin-volumes-api:
+      rule: "PathPrefix(`/paas.application.v1.VolumeService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # GitCredentialService (ADR-0121) is served by the same application-admin
+    # process as ApplicationService, with the same ForwardAuth split.
+    web-console-application-admin-git-credentials-api:
+      rule: "PathPrefix(`/paas.application.v1.GitCredentialService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # GitHubAppService (ADR-0121): linking GitHub App installations to a Project.
+    web-console-application-admin-github-app-api:
+      rule: "PathPrefix(`/paas.application.v1.GitHubAppService/`)"
+      entryPoints:
+        - web
+      service: application-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Routing Service's tenant-facing RoutingService (custom domains,
+    # routing-service-design.md) - same same-origin/ForwardAuth split as the
+    # services above. Its operator-facing RPCs have their own internal-only
+    # routers (service-operator-routers.yml, routing-platform-routers.yml);
+    # they are never routed here.
+    web-console-routing-admin-api:
+      rule: "PathPrefix(`/paas.routing.v1.RoutingService/`)"
+      entryPoints:
+        - web
+      service: routing-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # AI Service's tenant-facing AiService (ai-service-design.md 5.1) - same same-origin/ForwardAuth
+    # split as above. The Operator-only service shares this listener but has its own
+    # internal-only router (ai-operator-routers.yml); it is never routed here.
+    web-console-ai-admin-api:
+      rule: "PathPrefix(`/paas.ai.v1.AiService/`)"
+      entryPoints:
+        - web
+      service: ai-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # PubSub Service's tenant-facing PubSubService (pubsub-service-design.md) -
+    # same same-origin/ForwardAuth split as above. Its operator-facing RPCs have
+    # their own internal-only routers (service-operator-routers.yml,
+    # pubsub-platform-routers.yml); they are never routed here.
+    web-console-pubsub-admin-api:
+      rule: "PathPrefix(`/paas.pubsub.v1.PubSubService/`)"
+      entryPoints:
+        - web
+      service: pubsub-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # FunctionService (function-admin main listener, FUNCTION_ADMIN_HTTP_ADDR default :8115) -
+    # same ForwardAuth split as above. The Function platform services are never routed here.
+    web-console-function-admin-api:
+      rule: "PathPrefix(`/paas.function.v1.FunctionService/`)"
+      entryPoints:
+        - web
+      service: function-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # MeteringService (metering-admin main listener, METERING_ADMIN_HTTP_ADDR default :8123) -
+    # same ForwardAuth split as above. UsageSourceService is never routed here.
+    web-console-metering-admin-api:
+      rule: "PathPrefix(`/paas.metering.v1.MeteringService/`)"
+      entryPoints:
+        - web
+      service: metering-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Database Service's tenant-facing DatabaseService (database-service-design.md)
+    # - same same-origin/ForwardAuth split as above. Its operator-facing RPCs have
+    # their own internal-only routers (service-operator-routers.yml,
+    # database-platform-routers.yml); they are never routed here.
+    web-console-database-admin-api:
+      rule: "PathPrefix(`/paas.database.v1.DatabaseService/`)"
+      entryPoints:
+        - web
+      service: database-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # KV Service's tenant-facing KVService (kv-service-design.md) - same same-origin/ForwardAuth
+    # split as above. Its operator-facing RPCs are never routed here.
+    web-console-kv-admin-api:
+      rule: "PathPrefix(`/paas.kv.v1.KVService/`)"
+      entryPoints:
+        - web
+      service: kv-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Workspace Service (ADR-0161); its operator-facing RPCs are never routed here.
+    web-console-workspace-admin-api:
+      rule: "PathPrefix(`/paas.workspace.v1.WorkspaceService/`)"
+      entryPoints:
+        - web
+      service: workspace-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Secret Service's tenant-facing SecretService (ADR-0153) - same same-origin/ForwardAuth split
+    # as above. Workloads read values through this route too, with their Workload Identity token.
+    web-console-secret-admin-api:
+      rule: "PathPrefix(`/paas.secret.v1.SecretService/`)"
+      entryPoints:
+        - web
+      service: secret-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # manifest-admin's tenant-facing ManifestService (ADR-0179), same split as above. It forwards
+    # the caller's token back through this entryPoint to the services it reads and writes.
+    web-console-manifest-admin-api:
+      rule: "PathPrefix(`/paas.manifest.v1.ManifestService/`)"
+      entryPoints:
+        - web
+      service: manifest-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Build Service's tenant-facing BuildService - same same-origin/ForwardAuth
+    # split as the services above. Its operator-facing RPCs have their own
+    # Host-scoped router on the internal entryPoint (service-operator-routers.yml).
+    web-console-build-admin-api:
+      rule: "PathPrefix(`/paas.build.v1.BuildService/`)"
+      entryPoints:
+        - web
+      service: build-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Release Service's tenant-facing ReleaseService - same same-origin/ForwardAuth
+    # split as the services above. Its operator-facing RPCs have their own
+    # Host-scoped router on the internal entryPoint (service-operator-routers.yml).
+    web-console-release-admin-api:
+      rule: "PathPrefix(`/paas.release.v1.ReleaseService/`)"
+      entryPoints:
+        - web
+      service: release-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Workload Observability's tenant-facing WorkloadObservabilityService - same
+    # same-origin/ForwardAuth split as the services above. GetWorkloadLogs is a
+    # server stream (follow). Its operator-facing RPCs have their own Host-scoped
+    # router on the internal entryPoint (service-operator-routers.yml).
+    web-console-workloadobs-admin-api:
+      rule: "PathPrefix(`/paas.workloadobs.v1.WorkloadObservabilityService/`)"
+      entryPoints:
+        - web
+      service: workloadobs-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Config Service's tenant-facing ConfigService (CONFIG_ADMIN_HTTP_ADDR's
+    # default :8106) - same same-origin/ForwardAuth split as the services above.
+    # Its operator-facing RPCs have their own Host-scoped router on the internal
+    # entryPoint (service-operator-routers.yml).
+    web-console-config-admin-api:
+      rule: "PathPrefix(`/paas.config.v1.ConfigService/`)"
+      entryPoints:
+        - web
+      service: config-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Storage Service's tenant-facing StorageService (STORAGE_ADMIN_HTTP_ADDR's
+    # default :8101) - same same-origin/ForwardAuth split as the services above,
+    # scoped to this service's own procedure-path prefix
+    # (storagev1connect.StorageServiceName), never the broader
+    # "paas.storage.v1." package, which would also match the Operator/trusted-
+    # service platform-admin variant (ADR-0092; storage-platform-routers.yml's
+    # internal-only entryPoint). Its operator-facing RPCs have their own
+    # Host-scoped router on the internal entryPoint (service-operator-routers.yml).
+    web-console-storage-admin-api:
+      rule: "PathPrefix(`/paas.storage.v1.StorageService/`)"
+      entryPoints:
+        - web
+      service: storage-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Container Registry's tenant-facing RegistryService (REGISTRY_ADMIN_API_HTTP_ADDR,
+    # :8105) - same same-origin/ForwardAuth split as the services above, scoped to
+    # this service's own procedure-path prefix (registryv1connect.RegistryServiceName),
+    # never the broader "paas.registry.v1." package. The token endpoint (:8103) is
+    # not routed here: docker clients authenticate against it directly.
+    web-console-registry-admin-api:
+      rule: "PathPrefix(`/paas.registry.v1.RegistryService/`)"
+      entryPoints:
+        - web
+      service: registry-admin
+      middlewares:
+        - minerva-forwardauth-chain
+      priority: 100
+
+    # Catch-all: everything not matched above is a static asset request,
+    # including SPA deep links (design doc 4.1章). The static server
+    # itself - not Traefik - is responsible for falling back unknown paths
+    # to index.html (web-console-implementation-todo.md Phase 5).
+    web-console-static:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      service: web-console-static
+      priority: 1
+
+  services:
+    # "h2c://", not "http://": Project Service's own CreateRoleBinding call
+    # to IAM Admin (ADR-0020) crosses this same router as a real HTTP/2 gRPC
+    # client (not Connect-JSON, which browsers use), and needs its
+    # trailers/framing kept intact end-to-end over the plaintext internal
+    # hop (ADR-0002) - see deploy/dev/traefik/local/routers.yml's longer
+    # version of this comment for the full story local dev surfaced.
+    iam-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://iam-admin.iam.svc.cluster.local"
+
+    # Project Service has its own independent Postgres instance and k8s
+    # namespace (project-service-design.md 6章), so it gets its own
+    # namespace-scoped cluster-DNS name rather than sharing IAM's.
+    project-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://project-admin.project.svc.cluster.local"
+
+    # audit-admin's own k8s namespace, same reasoning as project-admin
+    # above - and its main listener (AUDIT_ADMIN_HTTP_ADDR, not the
+    # dedicated AUDIT_ADMIN_PLATFORM_HTTP_ADDR listener
+    # audit-platform-routers.yml/service-operator-routers.yml point at).
+    audit-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://audit-admin.audit.svc.cluster.local"
+
+    # notification-admin's own k8s namespace, same reasoning as
+    # project-admin above - and its main listener (NOTIFICATION_ADMIN_HTTP_ADDR,
+    # not the dedicated NOTIFICATION_ADMIN_PLATFORM_HTTP_ADDR listener
+    # notification-platform-routers.yml points at).
+    notification-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://notification-admin.notification.svc.cluster.local"
+
+    # organization-admin's own k8s namespace, same reasoning as
+    # project-admin/notification-admin above.
+    organization-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://organization-admin.organization.svc.cluster.local"
+
+    # application-admin's own k8s namespace, same reasoning as
+    # organization-admin above.
+    application-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://application-admin.application.svc.cluster.local"
+
+    # routing-admin's own k8s namespace, same reasoning as application-admin
+    # above - and its main listener (ROUTING_ADMIN_HTTP_ADDR), not the
+    # dedicated internal-only listener (ROUTING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR).
+    routing-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://routing-admin.routing.svc.cluster.local:8111"
+
+    # ai-admin's main listener (:8125), not the internal-only service-operator listener (:8126).
+    ai-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://ai-admin.ai.svc.cluster.local:8125"
+
+    # pubsub-admin's main listener (deploy/helm/pubsub-admin service.httpPort),
+    # not the internal-only service-operator listener (:8114).
+    pubsub-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://pubsub-admin.pubsub.svc.cluster.local:8113"
+
+    # function-admin's main listener (deploy/helm/function service.httpPort), not the
+    # internal-only service-operator listener (:8116).
+    function-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://function-admin.function.svc.cluster.local:8115"
+
+    metering-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://metering-admin.metering.svc.cluster.local:8123"
+
+    # database-admin's main listener (deploy/helm/database-admin service.httpPort),
+    # not the internal-only service-operator listener (:8120).
+    database-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://database-admin.database.svc.cluster.local:8119"
+
+    # kv-admin's main listener (deploy/helm/kv-admin service.httpPort), not the internal-only
+    # operator listener (:8129).
+    kv-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://kv-admin.kv.svc.cluster.local:8128"
+
+    # workspace-admin's main listener (:8132), not the internal-only operator listener (:8133).
+    workspace-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://workspace-admin.workspace.svc.cluster.local:8132"
+
+    # secret-admin's main listener (:8130), not the internal-only operator listener (:8131).
+    secret-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://secret-admin.secret.svc.cluster.local:8130"
+    # manifest-admin's main listener (:8134), not the internal-only operator listener (:8135).
+    manifest-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://manifest-admin.manifest.svc.cluster.local:8134"
+
+    # build-admin's own k8s namespace, same reasoning as application-admin above.
+    build-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://build-admin.build.svc.cluster.local"
+
+    # release-admin's own k8s namespace, same reasoning as application-admin above.
+    release-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://release-admin.release.svc.cluster.local"
+
+    # workloadobs-admin's own k8s namespace, same reasoning as application-admin above.
+    workloadobs-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://workloadobs-admin.workloadobs.svc.cluster.local"
+
+    # config-admin's own k8s namespace, same reasoning as application-admin above.
+    config-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://config-admin.config.svc.cluster.local"
+
+    # deploy/helm/web-console's Service (values.yaml's service.name
+    # default, "web" namespace assumed - see the file-level comment above).
+    web-console-static:
+      loadBalancer:
+        servers:
+          - url: "http://web-console-static.web.svc.cluster.local"
+
+    # storage-admin's own k8s namespace, same reasoning as build-admin above -
+    # and its public listener (STORAGE_ADMIN_HTTP_ADDR), not the internal one
+    # (STORAGE_ADMIN_SERVICE_OPERATOR_HTTP_ADDR) that
+    # storage-platform-routers.yml/service-operator-routers.yml point at.
+    registry-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://registry-admin.registry.svc.cluster.local:8105"
+
+    storage-admin:
+      loadBalancer:
+        serversTransport: h2c-upstream
+        servers:
+          - url: "h2c://storage-admin.storage.svc.cluster.local"

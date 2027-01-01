@@ -1,0 +1,27 @@
+## minerva-operator domains blocklist list
+
+List blocked hostnames
+
+```
+minerva-operator domains blocklist list [flags]
+```
+
+### Options
+
+```
+  -h, --help        help for list
+      --limit int   maximum number of results (0 = unlimited)
+```
+
+### Options inherited from parent commands
+
+```
+  -o, --output string    Output format: table, json, or yaml (default table)
+      --profile string   profile to use for this invocation (default: config.yaml's default_profile)
+      --verbose          show the raw gRPC status alongside friendly error messages
+```
+
+### SEE ALSO
+
+* [minerva-operator domains blocklist](minerva-operator_domains_blocklist.md)	 - Manage hostnames that cannot be claimed as custom domains
+

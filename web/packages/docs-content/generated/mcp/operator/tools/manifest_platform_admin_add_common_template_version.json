@@ -1,0 +1,50 @@
+{
+  "name": "manifest_platform_admin_add_common_template_version",
+  "description": "Adds a new immutable version to a common template. It becomes the latest for every Project at once. The caller must re-confirm the template_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "manifest": {
+        "type": "string",
+        "description": "Manifest of the new version."
+      },
+      "parameters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "default_value": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "PARAMETER_TYPE_UNSPECIFIED",
+                "PARAMETER_TYPE_STRING",
+                "PARAMETER_TYPE_INTEGER",
+                "PARAMETER_TYPE_BOOLEAN"
+              ]
+            }
+          }
+        },
+        "description": "All parameters of the new version."
+      },
+      "template_id": {
+        "type": "string",
+        "description": "Id of the common template."
+      }
+    },
+    "required": [
+      "template_id",
+      "manifest"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

@@ -1,0 +1,73 @@
+# Traefik dynamic configuration (file provider) for the ForwardAuth setup
+# described in docs/design/iam-service-design.md, 3章
+# ("Gatewayでのアクセストークン検証（ForwardAuth）とaccess token戦略").
+#
+# Shipped as-is by deploy/helm/traefik/templates/dynamic-config.yaml; the
+# header-spoofing defense and ForwardAuth wiring are regression-tested
+# (see middlewares_test.go).
+
+http:
+  middlewares:
+    # Clears any X-Minerva-Principal-* headers a client sent directly,
+    # before ForwardAuth runs. Without this, a client could set these
+    # headers itself and, if the backend trusted them, impersonate any
+    # principal (design doc 3: "クライアントが直接送ってきた
+    # X-Minerva-Principal-*等のヘッダを必ず上書き・除去してから
+    # ForwardAuthの結果を載せる").
+    minerva-strip-forwarded-principal-headers:
+      headers:
+        customRequestHeaders:
+          X-Minerva-Principal-Type: ""
+          X-Minerva-Principal-Id: ""
+          X-Minerva-Principal-Operator: ""
+          X-Minerva-Principal-Trusted-System-Service: ""
+          X-Minerva-Principal-Service-Name: ""
+          X-Minerva-Principal-Service-Group: ""
+          X-Minerva-Principal-Client-Id: ""
+
+    # Calls IAM Authz's JWT verification endpoint (design doc 2/3: IAM
+    # Authz hosts ForwardAuth, not IAM Admin, so login/consent traffic and
+    # its external IdP dependencies can never block this hot path). On
+    # success, Traefik copies principal_type/principal_id from IAM Authz's
+    # response onto the request forwarded to the backend.
+    minerva-iam-forwardauth:
+      forwardAuth:
+        address: "http://iam-authz.iam.svc.cluster.local/forwardauth"
+        authResponseHeaders:
+          - X-Minerva-Principal-Type
+          - X-Minerva-Principal-Id
+          - X-Minerva-Principal-Operator
+          - X-Minerva-Principal-Trusted-System-Service
+          - X-Minerva-Principal-Service-Name
+          - X-Minerva-Principal-Service-Group
+          - X-Minerva-Principal-Client-Id
+        # Traefik must not trust an inbound X-Forwarded-* header as a
+        # substitute for actually calling IAM Authz.
+        trustForwardHeader: false
+        # IAM Authz answers with headers and a short error; without a cap Traefik reads an
+        # unbounded body (its default -1, which Traefik 3.8 warns about).
+        maxResponseBodySize: 65536
+
+    # Noisy-neighbor cap per verified principal, after ForwardAuth so the
+    # keying header is the one IAM Authz set (never client-supplied). Generous
+    # on purpose: a Console page fans out several RPCs, and trusted system
+    # services each get their own bucket. Counted per Traefik replica.
+    minerva-principal-ratelimit:
+      rateLimit:
+        average: 100
+        period: 1s
+        burst: 200
+        sourceCriterion:
+          requestHeaderName: X-Minerva-Principal-Id
+
+    # The order here is the security property itself: strip first (so a
+    # spoofed client header can never survive into the backend request),
+    # then ForwardAuth (whose authResponseHeaders overwrite the
+    # now-cleared headers with the verified principal). Routers should
+    # reference this chain rather than the two middlewares individually.
+    minerva-forwardauth-chain:
+      chain:
+        middlewares:
+          - minerva-strip-forwarded-principal-headers
+          - minerva-iam-forwardauth
+          - minerva-principal-ratelimit

@@ -1,0 +1,10 @@
+# The only IngressClass Traefik's kubernetesIngress provider serves
+# (providers.kubernetesIngress.ingressClass in values.yaml). cert-manager's
+# HTTP-01 solver Ingresses for custom domains use it (ADR-0105). The provider
+# ignores an Ingress whose class has no IngressClass object (spike S1).
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: acme-solver
+spec:
+  controller: traefik.io/ingress-controller

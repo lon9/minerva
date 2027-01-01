@@ -1,0 +1,183 @@
+syntax = "proto3";
+
+package paas.build.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/build/v1;buildv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// application-execution-design.md section 3.3 and chapter 6. Build has no database of its own; the
+// Build CRD in each Environment's Namespace is the source of truth (ADR-0082).
+// Execution (Buildpacks/BuildKit Pods) is handled by build-controller, a separate process; this
+// service only creates and reads the CRD. Every RPC takes project_id and environment_id, and
+// authorization is decided by project_id.
+
+service BuildService {
+  // ADR-0164. Local source without a git repository.
+  rpc CreateSourceUpload(CreateSourceUploadRequest) returns (SourceUpload) {
+    option (paas.mcp.v1.tool) = { requires_write: true, description: "Issues a temporary URL to upload local source code for a build, when the code is not in a git repository. In a shell: pack the directory with `tar -czf /tmp/src.tar.gz -C <dir> .` (leave out .git, node_modules and .env files), pass the file's size (`wc -c < /tmp/src.tar.gz`) and SHA-256 (`sha256sum /tmp/src.tar.gz`) here, then upload it with `curl --fail -X PUT --upload-file /tmp/src.tar.gz \"<upload_url>\"`. Then pass tarball_object_ref as source.tarball_object_ref to trigger_build or deploy_function of the same Project. At most 64 MiB compressed and 512 MiB unpacked. The upload is deleted after a day." };
+  }
+  rpc TriggerBuild(TriggerBuildRequest) returns (Build) {
+    option (paas.mcp.v1.tool) = { description: "Starts a Build in the Environment identified by environment_id under project_id and returns it with its newly assigned build_id, in phase PENDING (or empty until build-controller picks it up). The Build is immutable; to build again, trigger a new one. Exactly one source variant must be set. Fails with NOT_FOUND if the Environment does not exist in the Project." };
+  }
+  rpc GetBuild(GetBuildRequest) returns (Build) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Build identified by build_id in the given Environment, including its phase and, once it has succeeded, the image_ref digest. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc CancelBuild(CancelBuildRequest) returns (Build) {
+    option (paas.mcp.v1.tool) = { description: "Cancels the Build identified by build_id while it is still PENDING or RUNNING. The build Pod is stopped and the Build ends with status.phase STOPPED and reason Cancelled; this is not a failure and sends no failure notification. Cancelling is asynchronous: the returned Build may still show its earlier phase for a moment, so read it again with GetBuild. Asking again for a Build already cancelled succeeds. Fails with FAILED_PRECONDITION if the Build already succeeded or failed, and with NOT_FOUND if it does not exist in the Environment." };
+  }
+  rpc GetBuildLogs(GetBuildLogsRequest) returns (GetBuildLogsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Returns the archived log of a finished Build (init and main container output, each under a \"==> name <==\" heading, truncated per container at 4 MiB). The log is archived shortly after the Build ends, so this fails with FAILED_PRECONDITION while the Build is still running, when it has no Pod (existing_image source), or when archiving is off or has not succeeded yet; retry later or check the Build's LogsArchived condition." };
+  }
+  // Not an MCP tool: MCP returns one response per call (ADR-0138).
+  rpc FollowBuildLogs(FollowBuildLogsRequest) returns (stream FollowBuildLogsResponse);
+  rpc ListBuilds(ListBuildsRequest) returns (ListBuildsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Builds in the given Environment, paginated via page_size/page_token. Optionally restricted to one Application." };
+  }
+}
+
+enum Builder {
+  BUILDER_UNSPECIFIED = 0;
+  BUILDER_BUILDPACKS = 1;
+  BUILDER_BUILDKIT = 2;
+}
+
+
+message GitSource {
+  string url = 1 [(paas.mcp.v1.field) = { description: "Repository URL; https or ssh only. May be left empty when credential_ref is a GitHub App credential: the repository it selects is used." }];
+  string ref = 2 [(paas.mcp.v1.field) = { description: "Branch, tag or commit; empty means the remote's default branch." }];
+  string credential_ref = 3 [(paas.mcp.v1.field) = { description: "Optional id of a GitCredential for a private repository." }];
+  string context_dir = 4 [(paas.mcp.v1.field) = { description: "Optional directory inside the repository to build, e.g. \"services/api\" in a monorepo; empty means the repository root. A relative path without \"..\", leading \"/\" or backslash." }];
+  string dockerfile_path = 5 [(paas.mcp.v1.field) = { description: "Optional Dockerfile to build, as a path from the repository root (not from context_dir), e.g. \"deploy/Dockerfile.api\"; empty means <context_dir>/Dockerfile. Only the \"buildkit\" builder reads it. A relative path without \"..\", leading \"/\" or backslash." }];
+}
+
+message InlineFile {
+  string path = 1 [(paas.mcp.v1.field) = { description: "Relative path inside the source tree, e.g. \"index.js\" or \"lib/util.js\". No \"..\", leading \"/\" or backslash." }];
+  string content = 2 [(paas.mcp.v1.field) = { description: "File content, UTF-8 text." }];
+}
+
+// InlineSource carries the source files in the request itself (ADR-0114).
+// At most 16 files and 64 KiB in total; only DeployFunction accepts it.
+message InlineSource {
+  repeated InlineFile files = 1;
+}
+
+// BuildSource is the input of a Build. Exactly one variant is set.
+message BuildSource {
+  oneof source {
+    GitSource git = 1;
+    // The value CreateSourceUpload returned, for the same Project.
+    string tarball_object_ref = 2;
+    string existing_image = 3;
+    // Only DeployFunction accepts it; TriggerBuild rejects it (ADR-0114).
+    InlineSource inline = 4;
+  }
+}
+
+message BuildCondition {
+  string type = 1;
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+}
+
+message Build {
+  string build_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  string application_id = 4;
+  string destination_repository = 5;
+  BuildSource source = 6;
+  Builder builder = 7;
+  int32 timeout_seconds = 8;
+  // PENDING/RUNNING report IN_PROGRESS (reason Pending/Running), SUCCEEDED reports
+  // AVAILABLE, FAILED carries the failure reason (ADR-0136).
+  paas.common.v1.ResourceStatus status = 9;
+  // The image on success (pinned by digest).
+  string image_ref = 10;
+  string resolved_commit = 11;
+  string logs_ref = 12;
+  google.protobuf.Timestamp start_time = 13;
+  google.protobuf.Timestamp completion_time = 14;
+  repeated BuildCondition conditions = 15;
+  google.protobuf.Timestamp create_time = 16;
+}
+
+message CreateSourceUploadRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that will build the source.", required: true }];
+  int64 size_bytes = 2 [(paas.mcp.v1.field) = { description: "Exact size in bytes of the .tar.gz to upload; the URL accepts no other size.", required: true }];
+  string sha256 = 3 [(paas.mcp.v1.field) = { description: "SHA-256 of the .tar.gz as 64 lowercase hex characters; a build refuses any other content.", required: true }];
+}
+
+message SourceUpload {
+  // Pass as BuildSource.tarball_object_ref.
+  string tarball_object_ref = 1;
+  // HTTP PUT the file here. Anyone holding the URL can upload until expire_time.
+  string upload_url = 2;
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+message TriggerBuildRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to build in.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Optional id of the Application the image is built for; omit to build a standalone image." }];
+  string destination_repository = 4 [(paas.mcp.v1.field) = { description: "Repository name to push to inside the Project's registry namespace. Defaults to the application_id when an Application is given." }];
+  BuildSource source = 5 [(paas.mcp.v1.field) = { description: "Where to build from: a git repository, the tarball_object_ref returned by create_source_upload (for local code), or an existing image (which skips the build)." }];
+  Builder builder = 6 [(paas.mcp.v1.field) = { description: "BUILDPACKS or BUILDKIT; required unless the source is an existing image. BUILDPACKS is INVALID_ARGUMENT on an arm64 cluster (Environment.cluster_arch)." }];
+  int32 timeout_seconds = 7 [(paas.mcp.v1.field) = { description: "Optional build time limit in seconds; 0 uses the platform default." }];
+  string request_id = 8 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id, application_id and destination_repository returns the Build of the first call, whatever its phase, instead of starting another; the other fields of a retry are ignored. Use a fresh value (for example a UUID) per intended build." }];
+}
+
+message GetBuildRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Build lives in.", required: true }];
+  string build_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Build to fetch." }];
+}
+
+message CancelBuildRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Build lives in.", required: true }];
+  string build_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Build to cancel.", required: true }];
+}
+
+message GetBuildLogsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment the Build lives in.", required: true }];
+  string build_id = 3 [(paas.mcp.v1.field) = { description: "Id of the Build whose log to fetch." }];
+}
+
+message GetBuildLogsResponse {
+  // string, not bytes: MCP renders the response as JSON, where bytes would
+  // become base64 that a model cannot read. The server replaces invalid UTF-8
+  // sequences with U+FFFD, since container output is not guaranteed valid.
+  string content = 1;
+}
+
+// FollowBuildLogsRequest names the Build whose log to stream; it has the same fields as
+// GetBuildLogsRequest. The stream ends when the Build's containers have finished.
+message FollowBuildLogsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string build_id = 3;
+}
+
+message FollowBuildLogsResponse {
+  // A piece of the log in the order GetBuildLogs would return it, each container under a
+  // "==> name <==" heading. Pieces end on line boundaries.
+  string content = 1;
+}
+
+message ListBuildsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment whose Builds to list.", required: true }];
+  string application_id = 3 [(paas.mcp.v1.field) = { description: "Optional: only list Builds made for this Application." }];
+  int32 page_size = 4 [(paas.mcp.v1.field) = { description: "Maximum number of Builds to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 5 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListBuildsResponse {
+  repeated Build builds = 1;
+  string next_page_token = 2;
+}

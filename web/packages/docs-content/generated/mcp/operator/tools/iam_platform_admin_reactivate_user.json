@@ -1,0 +1,14 @@
+{
+  "name": "iam_platform_admin_reactivate_user",
+  "description": "Reactivates a deactivated user so they can log in again. Sessions revoked at deactivation do not come back; the user logs in again. Idempotent. Operator only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "user_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

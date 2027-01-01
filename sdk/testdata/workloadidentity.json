@@ -1,0 +1,142 @@
+{
+  "$comment": "Golden fixtures for the Workload Identity exchange and cache (docs/design/sdk-common-behavior.md section 5). Harness contract: the exchange endpoint is POST <base>/paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken with body {projectedToken}. The clock starts at an arbitrary instant. Each step, in order: advanceSeconds moves the clock first; tokenFile (absent: unchanged, null: the file is removed, string: written verbatim) sets the projected token file; response (status default 200, json is the body, absent json: empty body) answers every exchange made in this step; then token() is called once. expect.token is the returned access token, or expect.error is true with errorContains a substring of the message; expect.exchanged lists the (trimmed) projected tokens POSTed during this step, in order.",
+  "cases": [
+    {
+      "name": "the first call exchanges the projected token, trimmed of surrounding whitespace",
+      "steps": [
+        {
+          "tokenFile": "  p1\n",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        }
+      ]
+    },
+    {
+      "name": "the cached token is returned until 60 seconds before expiry without reading the file",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        },
+        { "advanceSeconds": 3000, "tokenFile": "p2", "expect": { "token": "a1", "exchanged": [] } },
+        { "advanceSeconds": 539, "expect": { "token": "a1", "exchanged": [] } }
+      ]
+    },
+    {
+      "name": "near expiry a rotated projected token is exchanged again",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        },
+        {
+          "advanceSeconds": 3560,
+          "tokenFile": "p2",
+          "response": { "json": { "accessToken": "a2", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a2", "exchanged": ["p2"] }
+        }
+      ]
+    },
+    {
+      "name": "near expiry the same projected token is not sent again while the cache is still valid",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        },
+        { "advanceSeconds": 3560, "expect": { "token": "a1", "exchanged": [] } }
+      ]
+    },
+    {
+      "name": "after expiry the same projected token fails as not rotated, and recovers once rotated",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        },
+        { "advanceSeconds": 3600, "expect": { "error": true, "errorContains": "not been rotated", "exchanged": [] } },
+        {
+          "tokenFile": "p2",
+          "response": { "json": { "accessToken": "a2", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a2", "exchanged": ["p2"] }
+        }
+      ]
+    },
+    {
+      "name": "a failed refresh serves the still-valid cache and is not retried for 10 seconds",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        },
+        {
+          "advanceSeconds": 3560,
+          "tokenFile": "p2",
+          "response": { "status": 503, "json": { "code": "unavailable", "message": "boom" } },
+          "expect": { "token": "a1", "exchanged": ["p2"] }
+        },
+        { "advanceSeconds": 5, "expect": { "token": "a1", "exchanged": [] } },
+        {
+          "advanceSeconds": 6,
+          "response": { "json": { "accessToken": "a2", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a2", "exchanged": ["p2"] }
+        }
+      ]
+    },
+    {
+      "name": "a failed refresh after expiry is an error",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": 3600 } },
+          "expect": { "token": "a1", "exchanged": ["p1"] }
+        },
+        {
+          "advanceSeconds": 3600,
+          "tokenFile": "p2",
+          "response": { "status": 503, "json": { "code": "unavailable", "message": "boom" } },
+          "expect": { "error": true, "errorContains": "unavailable: boom (http 503)", "exchanged": ["p2"] }
+        }
+      ]
+    },
+    {
+      "name": "a non-Connect error body is reported as the HTTP status only",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "status": 502 },
+          "expect": { "error": true, "errorContains": "http 502", "exchanged": ["p1"] }
+        }
+      ]
+    },
+    {
+      "name": "a response without an access token is malformed",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "expiresInSeconds": 3600 } },
+          "expect": { "error": true, "errorContains": "malformed response", "exchanged": ["p1"] }
+        }
+      ]
+    },
+    {
+      "name": "a response without a numeric expiry is malformed",
+      "steps": [
+        {
+          "tokenFile": "p1",
+          "response": { "json": { "accessToken": "a1", "expiresInSeconds": "soon" } },
+          "expect": { "error": true, "errorContains": "malformed response", "exchanged": ["p1"] }
+        }
+      ]
+    },
+    {
+      "name": "a missing token file is an error without an exchange",
+      "steps": [{ "tokenFile": null, "expect": { "error": true, "errorContains": "read projected token", "exchanged": [] } }]
+    }
+  ]
+}

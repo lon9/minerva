@@ -1,0 +1,17 @@
+{
+  "name": "manifest_platform_admin_list_common_templates",
+  "description": "Lists the common manifest templates, paginated via page_size/page_token. Read-only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "page_size": {
+        "type": "integer"
+      },
+      "page_token": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

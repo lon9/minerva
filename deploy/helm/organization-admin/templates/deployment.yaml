@@ -1,0 +1,149 @@
+{{- $c := .Values.config -}}
+{{- $h := .Values.hydra -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $j := .Values.jwt -}}
+{{- $a := .Values.audit -}}
+{{- $n := .Values.notification -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "jwt.jwksURL" $j.jwksURL "jwt.issuer" $j.issuer "jwt.audience" $j.audience -}}
+{{- include "organization-admin.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+{{- $i := .Values.iam -}}
+{{- $federated := or $a.writerAddr $n.workerAddr $i.platformAddr -}}
+{{- if $federated -}}
+{{- range $name, $value := dict "hydra.tokenURL" $h.tokenURL "hydra.clientID" $h.clientID "hydra.clientSecretRef.name" $h.clientSecretRef.name "hydra.clientSecretRef.key" $h.clientSecretRef.key -}}
+{{- include "organization-admin.requireNonEmpty" (dict "name" (printf "%s (audit, notification or iam.platformAddr is on)" $name) "value" $value) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: organization-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: organization-admin
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: organization-admin
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.listen.httpPort }}"
+      labels:
+        app: organization-admin
+        # audit-network-policies admits ingest senders by this label.
+        app.kubernetes.io/name: organization-admin
+    spec:
+      serviceAccountName: organization-admin
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: organization-admin
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: organization-admin
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+      # 10s preStop + 20s drain + 10s audit flush + 5s telemetry (.env.example) must fit
+      # before SIGKILL; the default 30s does not.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: organization-admin
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "organization-admin.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.listen.httpPort }}
+            - name: platform
+              containerPort: {{ .Values.listen.platformPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: ORGANIZATION_ADMIN_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.httpPort) | quote }}
+            - name: ORGANIZATION_ADMIN_PLATFORM_HTTP_ADDR
+              value: {{ printf ":%d" (int .Values.listen.platformPort) | quote }}
+            - name: ORGANIZATION_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.name | quote }}
+                  key: {{ $d.key | quote }}
+            - name: ORGANIZATION_ADMIN_JWKS_URL
+              value: {{ $j.jwksURL | quote }}
+            - name: ORGANIZATION_ADMIN_JWT_ISSUER
+              value: {{ $j.issuer | quote }}
+            - name: ORGANIZATION_ADMIN_JWT_AUDIENCE
+              value: {{ $j.audience | quote }}
+            {{- if $c.internalProjectID }}
+            - name: ORGANIZATION_ADMIN_INTERNAL_PROJECT_ID
+              value: {{ $c.internalProjectID | quote }}
+            {{- end }}
+            {{- if $c.databaseMaxConns }}
+            - name: ORGANIZATION_ADMIN_DATABASE_MAX_CONNS
+              value: {{ $c.databaseMaxConns | int | quote }}
+            {{- end }}
+            {{- if $c.shutdownTimeout }}
+            - name: ORGANIZATION_ADMIN_SHUTDOWN_TIMEOUT
+              value: {{ $c.shutdownTimeout | quote }}
+            {{- end }}
+            {{- if $i.platformAddr }}
+            - name: ORGANIZATION_ADMIN_IAM_PLATFORM_ADDR
+              value: {{ $i.platformAddr | quote }}
+            {{- end }}
+            {{- if $a.writerAddr }}
+            - name: ORGANIZATION_ADMIN_AUDIT_WRITER_ADDR
+              value: {{ $a.writerAddr | quote }}
+            {{- if $a.sourceService }}
+            - name: ORGANIZATION_ADMIN_AUDIT_SOURCE_SERVICE
+              value: {{ $a.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $n.workerAddr }}
+            - name: ORGANIZATION_ADMIN_NOTIFICATION_WORKER_ADDR
+              value: {{ $n.workerAddr | quote }}
+            {{- if $n.sourceService }}
+            - name: ORGANIZATION_ADMIN_NOTIFICATION_SOURCE_SERVICE
+              value: {{ $n.sourceService | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $federated }}
+            - name: ORGANIZATION_ADMIN_HYDRA_TOKEN_URL
+              value: {{ $h.tokenURL | quote }}
+            - name: ORGANIZATION_ADMIN_HYDRA_CLIENT_ID
+              value: {{ $h.clientID | quote }}
+            - name: ORGANIZATION_ADMIN_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $h.clientSecretRef.name | quote }}
+                  key: {{ $h.clientSecretRef.key | quote }}
+            {{- end }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}

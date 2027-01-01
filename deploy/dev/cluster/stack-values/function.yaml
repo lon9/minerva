@@ -1,0 +1,49 @@
+# function-admin (Function Service) and the trigger dispatcher (ADR-0108, ADR-0110).
+admin:
+  image:
+    repository: ghcr.io/minerva/function-admin
+    tag: 0.1.0
+  # Kind: one replica to fit the dev machine; production keeps 2.
+  replicas: 1
+  # The internal listeners re-verify bearer tokens; the audience is hydralogin.GatewayAudience.
+  jwt:
+    issuer: https://hydra-public.hydra.svc.cluster.local:4444/
+    jwksURL: http://hydra-public.hydra.svc.cluster.local:4444/.well-known/jwks.json
+    audience: minerva-gateway
+  config:
+    iamPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+    projectAddr: traefik.traefik.svc.cluster.local:8000
+    projectPlatformAdminAddr: traefik-internal.traefik.svc.cluster.local:8001
+    # Same registry build-admin pushes to; turns DeployFunction on.
+    registryHost: zot.registry.svc.cluster.local:5000
+    # InvokeFunction: the apps entryPoint, whose self-signed CA stack.sh copies here.
+    invokeAddr: traefik.traefik.svc.cluster.local:443
+    invokeCASecret: {name: function-invoke-ca}
+  hydra:
+    tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+    # Placeholder until bootstrap.sh creates the ServiceAccount.
+    clientID: bootstrap-placeholder
+    clientSecretRef: {name: function-admin-hydra-client, key: secret}
+  audit:
+    writerAddr: audit-writer.audit.svc.cluster.local:9096
+    sourceService: function
+authz:
+  fallbackAddr: iam-authz.iam.svc.cluster.local:9095
+# Single cluster: the in-cluster config serves the "default" cluster.
+kubeClusters:
+  tokenClusterIDs: []
+dispatcher:
+  enabled: true
+  image:
+    repository: ghcr.io/minerva/function-trigger-dispatcher
+    tag: 0.1.0
+  config:
+    pubsubAddr: traefik.traefik.svc.cluster.local:8000
+  hydra:
+    tokenURL: http://hydra-public.hydra.svc.cluster.local:4444/oauth2/token
+    clientID: bootstrap-placeholder
+    clientSecretRef: {name: function-trigger-dispatcher-hydra-client, key: secret}
+
+networkPolicy:
+  traefikNamespace: traefik
+  prometheusNamespace: monitoring

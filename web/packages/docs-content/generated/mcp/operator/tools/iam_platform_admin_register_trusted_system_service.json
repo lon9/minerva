@@ -1,0 +1,26 @@
+{
+  "name": "iam_platform_admin_register_trusted_system_service",
+  "description": "Registers a ServiceAccount as a trusted system service, which makes every trusted-system-service guard accept it and lets other services reach it at operator_endpoint. service_group names the group that GrantRoleToServiceGroup grants roles to. The registering Operator and the time are recorded by the server, not taken from the request. Operator only. The caller must re-confirm the service_account_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "operator_endpoint": {
+        "type": "string"
+      },
+      "service_account_id": {
+        "type": "string"
+      },
+      "service_group": {
+        "type": "string"
+      },
+      "service_name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "service_account_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

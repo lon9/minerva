@@ -1,0 +1,49 @@
+{
+  "$comment": "Golden fixtures for List pagination (docs/design/sdk-common-behavior.md section 7). pages maps the page_token requested to a page ({items,next}) or {error}. takeLimit stops consuming after that many items. expect.fetched is the page_token of every fetch, in order; expect.error is true when the iteration ends with an error (items yielded before it are still listed).",
+  "cases": [
+    {
+      "name": "single page",
+      "pages": { "": { "items": ["a", "b", "c"], "next": "" } },
+      "expect": { "items": ["a", "b", "c"], "fetched": [""], "error": false }
+    },
+    {
+      "name": "follows next_page_token until it is empty",
+      "pages": {
+        "": { "items": ["1", "2"], "next": "p2" },
+        "p2": { "items": ["3"], "next": "p3" },
+        "p3": { "items": ["4"], "next": "" }
+      },
+      "expect": { "items": ["1", "2", "3", "4"], "fetched": ["", "p2", "p3"], "error": false }
+    },
+    {
+      "name": "an empty page with a next token keeps going",
+      "pages": {
+        "": { "items": [], "next": "p2" },
+        "p2": { "items": ["x"], "next": "" }
+      },
+      "expect": { "items": ["x"], "fetched": ["", "p2"], "error": false }
+    },
+    {
+      "name": "no items at all",
+      "pages": { "": { "items": [], "next": "" } },
+      "expect": { "items": [], "fetched": [""], "error": false }
+    },
+    {
+      "name": "stops fetching when the consumer stops mid-page",
+      "pages": { "": { "items": ["1", "2"], "next": "more" }, "more": { "items": ["3"], "next": "" } },
+      "takeLimit": 1,
+      "expect": { "items": ["1"], "fetched": [""], "error": false }
+    },
+    {
+      "name": "does not fetch the next page when the consumer stops at a page end",
+      "pages": { "": { "items": ["1", "2"], "next": "more" }, "more": { "items": ["3"], "next": "" } },
+      "takeLimit": 2,
+      "expect": { "items": ["1", "2"], "fetched": [""], "error": false }
+    },
+    {
+      "name": "a fetch error ends the iteration after the items already yielded",
+      "pages": { "": { "items": ["1"], "next": "p2" }, "p2": { "error": "boom" } },
+      "expect": { "items": ["1"], "fetched": ["", "p2"], "error": true }
+    }
+  ]
+}

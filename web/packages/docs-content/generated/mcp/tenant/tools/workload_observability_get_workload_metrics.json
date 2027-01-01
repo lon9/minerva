@@ -1,0 +1,66 @@
+{
+  "name": "workload_observability_get_workload_metrics",
+  "description": "Returns one fixed metric series (request rate, error rate, latency percentile, CPU, memory or ready replicas) of a workload over a time range as timestamped values. The range and step are bounded by the server; arbitrary queries are not supported. Returns an empty series if the workload has produced no data in the range, and fails with NOT_FOUND if the Environment does not exist in the Project.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "end_time": {
+        "type": "string",
+        "description": "End of the range (RFC 3339); must be after start.",
+        "format": "date-time"
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the workload runs in."
+      },
+      "metric": {
+        "type": "string",
+        "description": "Which fixed series to return.",
+        "enum": [
+          "WORKLOAD_METRIC_UNSPECIFIED",
+          "WORKLOAD_METRIC_REQUEST_RATE",
+          "WORKLOAD_METRIC_ERROR_RATE",
+          "WORKLOAD_METRIC_LATENCY_P50",
+          "WORKLOAD_METRIC_LATENCY_P95",
+          "WORKLOAD_METRIC_LATENCY_P99",
+          "WORKLOAD_METRIC_CPU_USAGE",
+          "WORKLOAD_METRIC_MEMORY_USAGE",
+          "WORKLOAD_METRIC_READY_REPLICAS"
+        ]
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the workload."
+      },
+      "start_time": {
+        "type": "string",
+        "description": "Start of the range (RFC 3339). The range is at most 7 days.",
+        "format": "date-time"
+      },
+      "step_seconds": {
+        "type": "integer",
+        "description": "Seconds between samples; at least 15. 0 lets the server choose from the range."
+      },
+      "workload_id": {
+        "type": "string",
+        "description": "Id of the workload, the application_id or function_id."
+      },
+      "workload_kind": {
+        "type": "string",
+        "description": "Kind of the workload; WORKLOAD_KIND_APPLICATION or WORKLOAD_KIND_FUNCTION.",
+        "enum": [
+          "WORKLOAD_KIND_UNSPECIFIED",
+          "WORKLOAD_KIND_APPLICATION",
+          "WORKLOAD_KIND_FUNCTION",
+          "WORKLOAD_KIND_JOB"
+        ]
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

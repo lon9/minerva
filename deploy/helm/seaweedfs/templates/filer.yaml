@@ -1,0 +1,155 @@
+{{- $ns := .Release.Namespace -}}
+# The filer fronts the S3 gateway. -s3.config carries the admin identity
+# storage-controller uses; -s3.iam.config carries the STS role storage-admin
+# assumes (ADR-0066). Both come from the existing s3SecretName Secret.
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-s3
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ ternary "seaweedfs-s3-gateway" "seaweedfs-filer" .Values.s3Gateway.enabled }}
+  ports:
+    - {name: s3, port: 8333}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-filer
+  namespace: {{ $ns }}
+spec:
+  clusterIP: None
+  # The filer dials its own advertised name (-ip) before its S3 gateway starts,
+  # and the readiness probe waits for S3; without this the name never resolves
+  # and it deadlocks.
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: seaweedfs-filer
+  ports:
+    - {name: http, port: 8888}
+    - {name: grpc, port: 18888}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: seaweedfs-filer
+  namespace: {{ $ns }}
+spec:
+  serviceName: seaweedfs-filer
+  replicas: {{ int .Values.filer.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: seaweedfs-filer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seaweedfs-filer
+    spec:
+      affinity:
+        {{- include "seaweedfs.podAntiAffinity" (dict "mode" .Values.podAntiAffinity "labels" (dict "app.kubernetes.io/name" "seaweedfs-filer")) | nindent 8 }}
+      securityContext:
+        {{- include "seaweedfs.podSecurityContext" . | nindent 8 }}
+      {{- if eq .Values.filer.metadataStore.type "postgres" }}
+      {{- $proxy := .Values.filer.metadataStore.postgres.proxy }}
+      # A sidecar (restartPolicy: Always), so it is up before the filer, which exits without its store.
+      initContainers:
+        - name: metadata-proxy
+          image: {{ $proxy.image.repository }}:{{ $proxy.image.tag }}
+          command: [haproxy, -W, -db, -f, /etc/haproxy/haproxy.cfg]
+          restartPolicy: Always
+          startupProbe:
+            exec: {command: [nc, -z, 127.0.0.1, "5432"]}
+            periodSeconds: 1
+            failureThreshold: 60
+          resources:
+            {{- toYaml $proxy.resources | nindent 12 }}
+          securityContext:
+            {{- include "seaweedfs.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: metadata-proxy-config, mountPath: /etc/haproxy, readOnly: true}
+      {{- end }}
+      containers:
+        - name: filer
+          image: {{ include "seaweedfs.image" . }}
+          args:
+            - filer
+            - -port=8888
+            - -master={{ include "seaweedfs.masters" . }}
+            - -ip=$(POD_NAME).seaweedfs-filer.{{ $ns }}.svc
+            - -ip.bind=0.0.0.0
+            - -defaultStoreDir=/data
+            {{- if not .Values.s3Gateway.enabled }}
+            - -s3
+            - -s3.port=8333
+            - -s3.config=/etc/seaweedfs/s3.json
+            - -s3.iam.config=/etc/seaweedfs/iam.json
+            # CORS allow-list (default "*"): the Web Console origin only, since
+            # the browser calls S3 directly with STS session credentials
+            # (ADR-0101).
+            - -s3.allowedOrigins={{ .Values.allowedOrigin }}
+            {{- end }}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            {{- if eq .Values.filer.metadataStore.type "postgres" }}
+            - name: WEED_POSTGRES2_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.filer.metadataStore.postgres.passwordSecretName | quote }}
+                  key: {{ .Values.filer.metadataStore.postgres.passwordSecretKey | quote }}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8888}
+            - {name: grpc, containerPort: 18888}
+            {{- if not .Values.s3Gateway.enabled }}
+            - {name: s3, containerPort: 8333}
+            {{- end }}
+          readinessProbe:
+            tcpSocket: {port: {{ ternary "http" "s3" .Values.s3Gateway.enabled }}}
+          resources:
+            {{- toYaml .Values.filer.resources | nindent 12 }}
+          securityContext:
+            {{- include "seaweedfs.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            {{- if eq .Values.filer.metadataStore.type "postgres" }}
+            - {name: filer-config, mountPath: /etc/seaweedfs, readOnly: true}
+            {{- else if not .Values.s3Gateway.enabled }}
+            - {name: s3-config, mountPath: /etc/seaweedfs, readOnly: true}
+            {{- end }}
+      {{- if or (not .Values.s3Gateway.enabled) (eq .Values.filer.metadataStore.type "postgres") }}
+      volumes:
+        {{- if eq .Values.filer.metadataStore.type "postgres" }}
+        # One projected volume: /etc/seaweedfs is a single mount, and mounting
+        # a lone file into it cannot work on the read-only root filesystem.
+        - name: filer-config
+          projected:
+            sources:
+              {{- if not .Values.s3Gateway.enabled }}
+              - secret:
+                  name: {{ .Values.s3SecretName | quote }}
+                  items:
+                    - {key: s3.json, path: s3.json}
+                    - {key: iam.json, path: iam.json}
+              {{- end }}
+              - configMap:
+                  name: seaweedfs-filer-toml
+                  items:
+                    - {key: filer.toml, path: filer.toml}
+        - name: metadata-proxy-config
+          configMap:
+            name: seaweedfs-filer-toml
+            items:
+              - {key: haproxy.cfg, path: haproxy.cfg}
+        {{- else }}
+        - name: s3-config
+          secret:
+            secretName: {{ .Values.s3SecretName | quote }}
+            items:
+              - {key: s3.json, path: s3.json}
+              - {key: iam.json, path: iam.json}
+        {{- end }}
+      {{- end }}
+  volumeClaimTemplates:
+    {{- include "seaweedfs.claim" .Values.filer.storage | nindent 4 }}

@@ -1,0 +1,219 @@
+syntax = "proto3";
+
+package paas.kv.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/kv/v1;kvv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/api/v1/options.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// kv-service-design.md, ADR-0154. For KVStore, the KVStore CRD (in each Environment's Namespace) is
+// the source of truth, and it has no database of its own (the same approach as Database). Every RPC
+// takes project_id and environment_id, and authorization is decided by project_id. Create and update
+// return immediately, and progress is reported by the status of GetKVStore (ADR-0102).
+// v1 has no persistence: contents are lost on restart, stop, plan change and password rotation.
+
+service KVService {
+  rpc CreateKVStore(CreateKVStoreRequest) returns (KVStore) {
+    option (paas.mcp.v1.tool) = { description: "Creates a managed Valkey KVStore (in-memory, no persistence: its contents are lost on restart, stop or plan change) in the Environment identified by environment_id under project_id and returns it; provisioning is asynchronous, so follow it with GetKVStore until status.phase is AVAILABLE. Fails with ALREADY_EXISTS if name is taken in the Environment, RESOURCE_EXHAUSTED if a Project quota is used up, and UNAVAILABLE (safe to retry) while the Environment's Namespace is still being prepared." };
+  }
+  rpc GetKVStore(GetKVStoreRequest) returns (KVStore) {
+    option (paas.mcp.v1.tool) = { description: "Returns the KVStore identified by kv_store_id in the given Environment, including its plan, eviction policy, status.phase and reason, and the in-cluster endpoint. Never returns the password." };
+  }
+  rpc ListKVStores(ListKVStoresRequest) returns (ListKVStoresResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the KVStores in the given Environment, paginated via page_size/page_token. Set name to return only the KVStore with that name." };
+  }
+  // UpdateKVStore changes only the fields named in update_mask.
+  rpc UpdateKVStore(UpdateKVStoreRequest) returns (KVStore) {
+    option (paas.mcp.v1.tool) = { description: "Changes only the fields named in update_mask, taken from resource: displayName, plan, evictionPolicy or labels (paths are lowerCamelCase). A plan or evictionPolicy change recreates the Pod and EMPTIES the store. name cannot be changed (FAILED_PRECONDITION). resource.etag is required: the etag from the latest read of the KVStore. An update without it is refused (INVALID_ARGUMENT); if the KVStore changed since that read it fails with ABORTED, so read it again and retry. labels replaces the whole label set and accepts only the reserved key paas.dev/managed-by. Use StopKVStore and StartKVStore to change suspended." };
+  }
+  rpc DeleteKVStore(DeleteKVStoreRequest) returns (DeleteKVStoreResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "kv_store_id", description: "Permanently deletes the KVStore identified by kv_store_id with its contents. This cannot be undone; the caller must re-confirm the kv_store_id." };
+  }
+  // StopKVStore removes the Pod. With no persistence the store is empty when it is started again.
+  rpc StopKVStore(StopKVStoreRequest) returns (KVStore) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "kv_store_id", description: "Stops the KVStore: its Pod is removed and connections are refused. Its contents are LOST (nothing is persisted). Use StartKVStore to run it again (empty). The caller must re-confirm the kv_store_id." };
+  }
+  rpc StartKVStore(StartKVStoreRequest) returns (KVStore) {
+    option (paas.mcp.v1.tool) = { description: "Starts a stopped KVStore, empty. It is AVAILABLE again once its Pod is ready." };
+  }
+  // GetConnectionInfo returns how to reach the KVStore, without the password.
+  rpc GetConnectionInfo(GetConnectionInfoRequest) returns (ConnectionInfo) {
+    option (paas.mcp.v1.tool) = { description: "Returns how to reach the KVStore (host, port, user, CA certificate and a rediss:// URI) without the password. Connections are TLS only and the endpoint is reachable only from inside the Environment. Fails with FAILED_PRECONDITION until the KVStore has an endpoint. Use ReadKVCredentials for the password." };
+  }
+  // ReadKVCredentials returns the password in plaintext. Every call is audited.
+  rpc ReadKVCredentials(ReadKVCredentialsRequest) returns (KVCredentials) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "kv_store_id", description: "Returns the KVStore's password and a URI that embeds it, in plaintext. Every call is audited. The caller must re-confirm the kv_store_id." };
+  }
+  // RotateKVCredentials replaces the password and restarts the Pod, which EMPTIES the store.
+  rpc RotateKVCredentials(RotateKVCredentialsRequest) returns (RotateKVCredentialsResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "kv_store_id", description: "Replaces the KVStore's password and restarts its Pod so the new password takes effect; the store's contents are LOST. Clients holding the old password are refused until they reconnect with the new one. The caller must re-confirm the kv_store_id." };
+  }
+}
+
+// KVPlan is a fixed maxmemory/CPU/maxclients tuple (kv-service-design.md chapter 4).
+enum KVPlan {
+  KV_PLAN_UNSPECIFIED = 0;
+  KV_PLAN_NANO = 1;
+  KV_PLAN_SMALL = 2;
+  KV_PLAN_MEDIUM = 3;
+}
+
+// KVEvictionPolicy is Valkey's maxmemory-policy.
+enum KVEvictionPolicy {
+  KV_EVICTION_POLICY_UNSPECIFIED = 0;
+  KV_EVICTION_POLICY_ALLKEYS_LRU = 1;
+  KV_EVICTION_POLICY_VOLATILE_LRU = 2;
+  KV_EVICTION_POLICY_NOEVICTION = 3;
+}
+
+message KVEndpoint {
+  string host = 1;
+  int32 port = 2;
+}
+
+message KVStatus {
+  // PROVISIONING and UPDATING report IN_PROGRESS, READY AVAILABLE, a stopped store STOPPED
+  // (ADR-0136); reason says which.
+  paas.common.v1.ResourcePhase phase = 1;
+  // reason and message come from the Ready condition: Provisioning, Updating, Stopping,
+  // Starting, Stopped, DeploymentFailed or Deleting.
+  string reason = 2;
+  string message = 3;
+  // endpoint is the in-cluster Service; empty until it exists.
+  KVEndpoint endpoint = 4;
+}
+
+message KVStore {
+  string kv_store_id = 1;
+  string project_id = 2;
+  string environment_id = 3;
+  string display_name = 4;
+  KVPlan plan = 5;
+  KVEvictionPolicy eviction_policy = 6;
+  // suspended is true while the KVStore is (being) stopped.
+  bool suspended = 7;
+  KVStatus status = 8;
+  google.protobuf.Timestamp create_time = 9;
+  // Name unique within the Environment (DNS-1035 label, up to 40 characters). It cannot be changed after creation.
+  string name = 10 [(paas.api.v1.immutable) = true];
+  // Opaque version. When passed to UpdateKVStore, it fails with ABORTED if the resource changed since it was read. Required by UpdateKVStore.
+  string etag = 11;
+  map<string, string> labels = 12 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this KVStore. `apply --prune` deletes only KVStores that carry its own manager value." }];
+}
+
+message CreateKVStoreRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  // name is unique within the Environment: a DNS-1035 label of at most 40 characters. Cannot be
+  // changed later.
+  string name = 3;
+  // display_name is for people; 1-128 characters. Defaults to name when empty.
+  string display_name = 4;
+  KVPlan plan = 5;
+  // eviction_policy defaults to allkeys-lru when unspecified.
+  KVEvictionPolicy eviction_policy = 6;
+  map<string, string> labels = 7 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see KVStore.labels)." }];
+}
+
+message GetKVStoreRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+message ListKVStoresRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+  // name returns only the KVStore with this name; empty lists all.
+  string name = 5;
+}
+
+message ListKVStoresResponse {
+  repeated KVStore kv_stores = 1;
+  string next_page_token = 2;
+}
+
+// UpdateKVStoreRequest changes the fields named in update_mask, taken from resource. Updatable
+// paths: display_name, plan, eviction_policy, labels. suspended is changed with StopKVStore/StartKVStore.
+// name is immutable.
+message UpdateKVStoreRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+  KVStore resource = 4 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 5;
+}
+
+message DeleteKVStoreRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+message DeleteKVStoreResponse {
+  // referencing_config_revisions are the ConfigRevisions (names) whose kv_refs point at the
+  // deleted KVStore; Pods that pin them lose their connection. The delete is not refused.
+  repeated string referencing_config_revisions = 1;
+}
+
+message StopKVStoreRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+message StartKVStoreRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+message GetConnectionInfoRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+// ConnectionInfo never holds the password. It is reachable only from inside the Environment.
+message ConnectionInfo {
+  string host = 1;
+  int32 port = 2;
+  string user = 3;
+  // ca_cert is the PEM CA that signs the server certificate; clients verify it.
+  string ca_cert = 4;
+  // uri is rediss://user@host:port, with no password.
+  string uri = 5;
+}
+
+message ReadKVCredentialsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+// KVCredentials holds the plaintext password. Never log or store it.
+message KVCredentials {
+  string user = 1;
+  string password = 2;
+  // uri embeds the password.
+  string uri = 3;
+}
+
+message RotateKVCredentialsRequest {
+  string project_id = 1;
+  string environment_id = 2;
+  string kv_store_id = 3;
+}
+
+message RotateKVCredentialsResponse {
+  // referencing_config_revisions are the ConfigRevisions (names) that expose this KVStore's
+  // values through kv_refs. A running Pod keeps the password it started with until it restarts,
+  // and FunctionVersions stay on the old one until a new version is made.
+  repeated string referencing_config_revisions = 1;
+}

@@ -1,0 +1,42 @@
+{{- $hydraNamespace := required "networkPolicy.hydraNamespace is required: Hydra calls /iam/token-hook on every token request, and a policy that does not admit it breaks every login" .Values.networkPolicy.hydraNamespace }}
+{{- $traefikNamespace := required "networkPolicy.traefikNamespace is required: without it the service is reachable from every Pod in the cluster, and the service trusts the X-Minerva-Principal-* headers it receives" .Values.networkPolicy.traefikNamespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: iam-admin
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: iam-admin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $traefikNamespace | quote }}
+      ports:
+        - port: http
+        - port: platform
+    # Hydra's token hook (POST /iam/token-hook) goes straight to the service, not
+    # through Traefik. Only hydra-public issues tokens; the platform listener stays
+    # Traefik-only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $hydraNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app: hydra-public
+      ports:
+        - port: http
+    {{- if .Values.networkPolicy.prometheusNamespace }}
+    # /metrics is on the public listener only; the platform listener stays
+    # Traefik-only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.prometheusNamespace | quote }}
+      ports:
+        - port: http
+    {{- end }}

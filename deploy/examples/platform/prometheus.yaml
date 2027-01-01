@@ -1,0 +1,33 @@
+# The Platform's Prometheus and Alertmanager on a cluster that also runs workloads (OPS-04).
+clusterID: default
+persistence:
+  size: 50Gi
+  storageClassName: REPLACE_ME   # one Pod, one copy: a class whose volume survives losing a node
+cloudnativePG:
+  enabled: true
+  # The Platform Postgres and the filer metadata Postgres (seaweedfs-meta.yaml).
+  platformNamespaces: [postgres, paas-storage]
+knativeFunctions:
+  enabled: true
+orchestrator:
+  enabled: true
+  namespace: paas-system
+alertmanager:
+  # Straight to a chat, depending on nothing else of ours. The Secret (key webhook-url) is created
+  # out of band in this namespace.
+  receiver:
+    type: discord                # or slack
+    webhookSecret:
+      name: alertmanager-webhook
+  # The Watchdog also pings a monitor outside the cluster, which alerts when the pings stop (R-11).
+  # The Secret (key ping-url) is created out of band too; without it the Pod does not start.
+  heartbeat:
+    externalSecret:
+      name: alertmanager-heartbeat
+  # The same alerts as Operator notifications, through the alertmanager-bridge release.
+  bridge:
+    enabled: true
+    url: http://alertmanager-bridge.monitoring.svc.cluster.local:8095/alerts
+    tokenSecret: {name: alertmanager-bridge-token, key: token}
+# backupJobAlerts stays on (the default): an installation without etcd-snapshot or
+# backup-replicator must alert.

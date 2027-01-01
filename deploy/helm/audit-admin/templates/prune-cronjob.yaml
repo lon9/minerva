@@ -1,0 +1,64 @@
+{{- if .Values.pruneJob.enabled -}}
+{{- $p := .Values.pruneJob -}}
+{{- $pd := $p.clickhousePruneDsnSecretRef -}}
+{{- $d := .Values.database.urlSecretRef -}}
+{{- $r := .Values.clickhouse.runtimeDsnSecretRef -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "database.urlSecretRef.name" $d.name "database.urlSecretRef.key" $d.key "clickhouse.runtimeDsnSecretRef.name" $r.name "clickhouse.runtimeDsnSecretRef.key" $r.key "pruneJob.clickhousePruneDsnSecretRef.name" $pd.name "pruneJob.clickhousePruneDsnSecretRef.key" $pd.key -}}
+{{- include "audit-admin.requireNonEmpty" (dict "name" (printf "%s (pruneJob.enabled is true)" $name) "value" $value) -}}
+{{- end -}}
+# Drops expired ClickHouse partitions (`audit-admin prune`). The pruning user can
+# drop partitions and, as ClickHouse cannot restrict it further, delete rows, so
+# its DSN is given to this Job alone. It needs neither Storage nor the signing key.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: audit-admin-prune
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: audit-admin-prune
+spec:
+  schedule: {{ $p.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ $p.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $p.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ $p.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            app: audit-admin-prune
+        spec:
+          serviceAccountName: audit-admin
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+          containers:
+            - name: prune
+              image: "{{ include "audit-admin.image" . }}"
+              args: [prune]
+              securityContext:
+                {{- include "audit-admin.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml $p.resources | nindent 16 }}
+              env:
+                - name: AUDIT_ADMIN_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $d.name | quote }}
+                      key: {{ $d.key | quote }}
+                - name: AUDIT_CLICKHOUSE_DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $r.name | quote }}
+                      key: {{ $r.key | quote }}
+                - name: AUDIT_CLICKHOUSE_PRUNE_DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $pd.name | quote }}
+                      key: {{ $pd.key | quote }}
+                {{- if .Values.otlpEndpoint }}
+                - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                  value: {{ .Values.otlpEndpoint | quote }}
+                {{- end }}
+{{- end }}

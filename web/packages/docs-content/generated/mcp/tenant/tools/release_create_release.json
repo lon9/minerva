@@ -1,0 +1,186 @@
+{
+  "name": "release_create_release",
+  "description": "Creates an immutable Release for an Application from a succeeded Build, in the Environment identified by environment_id under project_id, and returns it with its newly assigned release_id. Creating a Release does not deploy it; call PromoteRelease to make it the Application's active Release. For a web Application the container port is required; for a worker Application it is optional (a worker with a port is reachable inside the cluster only, never exposed) and only the RollingUpdate strategy is allowed. Fails with NOT_FOUND if the Application or Build does not exist, and with FAILED_PRECONDITION if the Build has not succeeded.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Id of the Application this Release belongs to."
+      },
+      "build_id": {
+        "type": "string",
+        "description": "Id of a succeeded Build whose image the Release runs."
+      },
+      "config_ref": {
+        "type": "string",
+        "description": "Optional name of a ConfigRevision in the same Environment."
+      },
+      "container": {
+        "type": "object",
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Literal, non-secret environment variables. Secrets must not be placed here."
+          },
+          "liveness_probe": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command run in the container; required for EXEC probes."
+              },
+              "failure_threshold": {
+                "type": "integer"
+              },
+              "initial_delay_seconds": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string",
+                "description": "HTTP path on the container port; required for HTTP probes."
+              },
+              "period_seconds": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string",
+                "description": "HTTP, TCP or EXEC.",
+                "enum": [
+                  "PROBE_TYPE_UNSPECIFIED",
+                  "PROBE_TYPE_HTTP",
+                  "PROBE_TYPE_TCP",
+                  "PROBE_TYPE_EXEC"
+                ]
+              }
+            }
+          },
+          "port": {
+            "type": "integer",
+            "description": "Container port traffic is routed to (1-65535); required for a web Application; optional for a worker, which then gets a cluster-internal Service only."
+          },
+          "readiness_probe": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command run in the container; required for EXEC probes."
+              },
+              "failure_threshold": {
+                "type": "integer"
+              },
+              "initial_delay_seconds": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string",
+                "description": "HTTP path on the container port; required for HTTP probes."
+              },
+              "period_seconds": {
+                "type": "integer"
+              },
+              "type": {
+                "type": "string",
+                "description": "HTTP, TCP or EXEC.",
+                "enum": [
+                  "PROBE_TYPE_UNSPECIFIED",
+                  "PROBE_TYPE_HTTP",
+                  "PROBE_TYPE_TCP",
+                  "PROBE_TYPE_EXEC"
+                ]
+              }
+            },
+            "description": "Optional; defaults to a TCP check on the port for a web Application. For a worker it is a TCP check if a port is set, otherwise the Pod is considered ready once running; a worker cannot use HTTP probes."
+          }
+        }
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation."
+      },
+      "rollout_strategy": {
+        "type": "object",
+        "properties": {
+          "analysis": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "profile": {
+                "type": "string",
+                "description": "Name of a platform-defined analysis profile."
+              }
+            }
+          },
+          "canary_steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weight": {
+                  "type": "integer",
+                  "description": "Percentage of traffic (1-100) sent to the new Release at this step."
+                }
+              }
+            },
+            "description": "Traffic steps; required for CANARY and not allowed for ROLLING_UPDATE."
+          },
+          "type": {
+            "type": "string",
+            "description": "ROLLING_UPDATE (default) or CANARY.",
+            "enum": [
+              "ROLLOUT_TYPE_UNSPECIFIED",
+              "ROLLOUT_TYPE_ROLLING_UPDATE",
+              "ROLLOUT_TYPE_CANARY"
+            ]
+          }
+        },
+        "description": "Optional; defaults to ROLLING_UPDATE."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

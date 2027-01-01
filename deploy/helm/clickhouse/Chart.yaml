@@ -1,0 +1,10 @@
+apiVersion: v2
+name: clickhouse
+description: >-
+  ClickHouse for the Audit Log Service hot tier (ADR-0044): one shard of
+  replicas plus a 3-node ClickHouse Keeper ensemble, because Replicated tables
+  need Keeper. Users (with the append-only grants of audit-log-design.md 4.4)
+  come from an existing Secret.
+type: application
+version: 0.1.0
+appVersion: "26.9"

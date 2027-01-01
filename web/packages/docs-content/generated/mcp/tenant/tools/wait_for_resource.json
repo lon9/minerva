@@ -1,0 +1,51 @@
+{
+  "name": "wait_for_resource",
+  "description": "Waits until a resource stops changing. Use this instead of calling a get tool repeatedly, for example after starting a build or release or creating a database. Pass the get tool's name as tool and its arguments as arguments. The result holds the resource and an outcome: SETTLED (status.phase is AVAILABLE, FAILED, STOPPED or DELETED; read it), BLOCKED (it will not move on by itself: a release awaiting promotion, a new environment that waits for its first workload, a failing container, or a deletion that is refused or waits for an operator; read status.reason and status.message), GONE (deleted while waiting) or TIMED_OUT (still changing: call this again). A read that fails for a moment is repeated; an error means it kept failing until the time ran out, or cannot be repaired by reading again.",
+  "input_schema": {
+    "properties": {
+      "arguments": {
+        "description": "That get tool's arguments.",
+        "type": "object"
+      },
+      "timeout_seconds": {
+        "description": "How long to wait before returning TIMED_OUT. Defaults to 50.",
+        "maximum": 50,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "tool": {
+        "description": "The get tool that reads the resource.",
+        "enum": [
+          "ai_get_ai_run",
+          "application_get_application",
+          "build_get_build",
+          "database_get_database",
+          "function_get_function",
+          "function_get_function_version",
+          "job_get_job",
+          "k_v_get_k_v_store",
+          "project_get_environment",
+          "project_get_project",
+          "project_get_task",
+          "project_platform_admin_get_project_deletion",
+          "pub_sub_get_subscription",
+          "pub_sub_get_topic",
+          "release_get_release",
+          "routing_get_custom_domain",
+          "storage_get_bucket",
+          "volume_get_volume",
+          "workspace_get_exec",
+          "workspace_get_workspace"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool",
+      "arguments"
+    ],
+    "type": "object"
+  },
+  "destructive": false,
+  "operator_only": false
+}

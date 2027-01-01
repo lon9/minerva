@@ -1,0 +1,6 @@
+{
+  "fix": "4c757e40e",
+  "test": [
+    "./services/iam/authz"
+  ]
+}

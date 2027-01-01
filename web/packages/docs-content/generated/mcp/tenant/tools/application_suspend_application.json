@@ -1,0 +1,27 @@
+{
+  "name": "application_suspend_application",
+  "description": "Stops the Application: its Pods are removed and no autoscaling or rollout runs, but its Service, identity and the Release it points at are kept, so it can be started again. Requests to a suspended web Application are answered with 503. Idempotent. Use ResumeApplication to start it again.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Id of the Application to suspend."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

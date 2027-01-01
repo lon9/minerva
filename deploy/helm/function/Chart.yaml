@@ -1,0 +1,12 @@
+apiVersion: v2
+name: function
+description: >-
+  function-admin (Function RPCs, ADR-0108) and the function-trigger-dispatcher
+  (ADR-0110), each switched on its own. function-admin runs once in the
+  Platform cluster (ADR-0097) and reaches the workload clusters through the
+  kubeconfigs in kubeClusters.secretName; every workload cluster installs the
+  dispatcher alone (admin.enabled=false). ForwardAuth for IAM-authenticated
+  workloads is the separate workload-auth chart (ADR-0122).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: otel-collector
+description: >-
+  OTel Collector central Deployment/Service (ADR-0039: 2 replicas, not a
+  DaemonSet) that every minerva service and Traefik export OTLP traces to
+  (docs/design/observability-design.md), forwarding them onward to Jaeger
+  (ADR-0040) over OTLP.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

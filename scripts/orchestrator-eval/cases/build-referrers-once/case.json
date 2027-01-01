@@ -1,0 +1,6 @@
+{
+  "fix": "2ba0b0c59",
+  "test": [
+    "./services/build"
+  ]
+}

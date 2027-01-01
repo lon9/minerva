@@ -1,0 +1,153 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# The Converger takes row leases / guarded transitions, so replicas may run
+# side by side.
+replicas: 2
+
+# Required by the process at startup (cmd/pubsub-admin/config.go); no defaults.
+config:
+  # ProjectPlatformAdminService, asked whether the Task of a create is open
+  # (ADR-0157); empty refuses a task_id.
+  projectPlatformAdminAddr: ""
+  # Postgres DSN of the pubsub database. It carries a password, so it is read
+  # from an existing Secret, never a value.
+  databaseURLSecretRef:
+    name: ""
+    key: ""
+  # The Tenant NATS cluster pubsub-admin itself connects to.
+  natsURL: ""
+  # The endpoint returned with issued credentials (what Tenant clients dial).
+  publicNATSURL: ""
+  # Existing Secret holding the Tenant NATS system account user's .creds file
+  # (`scripts/pubsub-dev-nats -production` writes it under the key sys.creds).
+  systemCredsSecretRef:
+    name: ""
+    key: ""
+  # Namespace whose Secrets hold the NATS signing seeds; the chart's Role is
+  # created there. Empty keeps the release namespace.
+  keyNamespace: ""
+  # Name of the operator seed's Secret; empty keeps the process default
+  # ("operator").
+  operatorKeyRef: ""
+  # Provisional per-Project quota; 0 keeps the process defaults.
+  maxTopics: 0
+  maxSubscriptions: 0
+  # Storage quota of one Project (PUBSUB_ADMIN_ACCOUNT_MAX_DISK_BYTES, at least 64MiB times natsReplicas); 0 keeps
+  # the default 10GiB. It counts every replica of a Stream, so the sum of a Project's Topic
+  # max_bytes may be at most this divided by natsReplicas (3.3GiB with the defaults).
+  # CreateTopic, and an UpdateTopic that grows a Topic, answer resource_exhausted beyond that. The
+  # same total is the largest max_bytes of one Topic. Only pubsub-admin enforces it: the NATS Account has no disk
+  # limit, and NATS reserves just each Stream's max_bytes (64MiB by default).
+  accountMaxDiskBytes: 0
+  # Replicas of each Stream; 0 keeps the process default (3, for a 3-server Tenant
+  # NATS). A Stream cannot have more replicas than the cluster has servers, so set
+  # this to nats-tenant's replicas when it is smaller.
+  natsReplicas: 0
+  databaseMaxConns: 0
+  # Go duration such as "20s"; empty keeps the process default.
+  shutdownTimeout: ""
+
+# pubsub-admin's own trusted ServiceAccount (Client Credentials Grant); read
+# only when audit.writerAddr or notification.workerAddr is set.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Off unless writerAddr is set; sourceService empty keeps the default ("pubsub").
+audit:
+  writerAddr: ""
+  sourceService: ""
+notification:
+  workerAddr: ""
+  sourceService: ""
+
+otlpEndpoint: ""
+
+# `http` is the tenant-facing listener behind Traefik. `serviceOperator` serves
+# ServiceOperatorService and PubSubPlatformAdminService and must never sit
+# behind the public entryPoint.
+service:
+  httpPort: 8113
+  serviceOperatorPort: 8114
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# Required. Admits ingress to both listeners from the Traefik namespace only:
+# the service trusts the X-Minerva-Principal-* headers Traefik's ForwardAuth
+# sets, so no other Pod may reach its ports. Egress is left open.
+# prometheusNamespace additionally admits the /metrics scrape on the tenant port.
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+# Runs `pubsub-admin migrate` as a pre-install/pre-upgrade hook (ADR-0143).
+# databaseUrlSecretRef gives the Job a DDL-capable, session-mode URL of its own
+# (golang-migrate takes a session advisory lock, so it must not use a
+# transaction-mode Pooler); empty falls back to the runtime database Secret.
+migrationJob:
+  databaseUrlSecretRef:
+    name: ""
+    key: ""
+  # A failing migration fails the release; a few retries cover Postgres still
+  # starting, more would only delay the failure.
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

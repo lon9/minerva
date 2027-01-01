@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1220"/>
+      <stop offset="1" stop-color="#142A5C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="1000" cy="170" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4781F5" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#4781F5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+
+  <!-- scale-out node tree -->
+  <g stroke="#4781F5" stroke-width="2" stroke-opacity="0.55" fill="none">
+    <path d="M1000 170L880 280M1000 170L1000 280M1000 170L1120 280"/>
+    <path d="M880 280L840 400M880 280L920 400M1000 280L960 400M1000 280L1040 400M1120 280L1080 400M1120 280L1160 400"/>
+  </g>
+  <g fill="#4781F5" stroke="#fff" stroke-width="2">
+    <circle cx="880" cy="280" r="10"/>
+    <circle cx="1000" cy="280" r="10"/>
+    <circle cx="1120" cy="280" r="10"/>
+  </g>
+  <g fill="#4781F5" fill-opacity="0.8">
+    <circle cx="840" cy="400" r="7"/><circle cx="920" cy="400" r="7"/>
+    <circle cx="960" cy="400" r="7"/><circle cx="1040" cy="400" r="7"/>
+    <circle cx="1080" cy="400" r="7"/><circle cx="1160" cy="400" r="7"/>
+  </g>
+  <circle cx="1000" cy="170" r="22" fill="#fff"/>
+  <circle cx="1000" cy="171" r="9" fill="#4781F5"/>
+
+  <!-- logo -->
+  <g transform="translate(100,130) scale(4)">
+    <rect width="32" height="32" rx="7" fill="#4781F5"/>
+    <path d="M6 6l6 4H6zM26 6l-6 4h6z" fill="#fff"/>
+    <circle cx="11" cy="17" r="5.5" fill="#fff"/>
+    <circle cx="21" cy="17" r="5.5" fill="#fff"/>
+    <circle cx="11" cy="17.5" r="2.4" fill="#4781F5"/>
+    <circle cx="21" cy="17.5" r="2.4" fill="#4781F5"/>
+  </g>
+
+  <g font-family="DejaVu Sans, sans-serif" fill="#fff">
+    <text x="260" y="238" font-size="88" font-weight="700">minerva</text>
+    <text x="100" y="384" font-size="32">Lightweight, portable, AI-native</text>
+    <text x="100" y="430" font-size="32">cloud platform on Kubernetes</text>
+  </g>
+
+  <!-- agent entry points -->
+  <g font-family="DejaVu Sans Mono, monospace" font-size="22" fill="#fff" text-anchor="middle">
+    <g fill="none" stroke="#4781F5" stroke-width="2">
+      <rect x="100" y="506" width="96" height="44" rx="10"/>
+      <rect x="212" y="506" width="96" height="44" rx="10"/>
+      <rect x="324" y="506" width="96" height="44" rx="10"/>
+      <rect x="436" y="506" width="96" height="44" rx="10"/>
+    </g>
+    <text x="148" y="535">MCP</text>
+    <text x="260" y="535">CLI</text>
+    <text x="372" y="535">SDK</text>
+    <text x="484" y="535">gRPC</text>
+  </g>
+</svg>

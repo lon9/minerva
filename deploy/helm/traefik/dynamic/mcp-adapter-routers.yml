@@ -1,0 +1,32 @@
+# Traefik dynamic configuration (file provider) for the MCP Adapter
+# (ADR-0034 Decision 4): unlike every other router in this directory,
+# Traefik does *not* apply minerva-forwardauth-chain here. MCP Adapter is
+# its own OAuth 2.1 Resource Server (cmd/mcp-adapter/main.go) - it verifies
+# the Bearer token itself and returns the MCP-spec-mandated
+# 401 + WWW-Authenticate: Bearer resource_metadata=... response on failure.
+# ForwardAuth's model (Traefik verifies, injects trusted headers, backend
+# trusts them) doesn't produce that response shape, and layering it on top
+# would be redundant double-verification of the same JWT for no benefit.
+#
+# Traefik's only job for this router is TLS termination and reverse-proxying
+# to cmd/mcp-adapter's Streamable HTTP listener - the same "public web
+# entryPoint, pure passthrough" role platform-admin-routers.yml's comment
+# describes for a different reason.
+
+http:
+  routers:
+    mcp-adapter-api:
+      # Host-scoped like storage-s3-ingress-routers.yml: a Host-less
+      # PathPrefix(`/`) outranks the web-console SPA fallback and answers
+      # every path on the web entryPoint with the adapter's 401.
+      rule: "Host(`mcp.minerva.example`)"
+      entryPoints:
+        - web
+      service: mcp-adapter
+      # No middlewares: see the file-level comment above.
+
+  services:
+    mcp-adapter:
+      loadBalancer:
+        servers:
+          - url: "http://mcp-adapter.mcp-adapter.svc.cluster.local:8443"

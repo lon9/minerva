@@ -1,0 +1,10 @@
+{
+  "name": "application_platform_admin_list_orphaned_resources",
+  "description": "Lists Application Service resources (Environment, Application, Build, Release, ConfigRevision, Job, Database, Function, KVStore, Volume, Workspace, CustomDomain CRDs) whose Project or Environment no longer exists or is deleted in Project Service, across every workload cluster. Takes no parameters. Returns each orphan's kind, name, cluster, namespace, project and environment ids and which owner is missing, plus complete per-kind totals; the list is capped, and truncated says when it is. The check runs fresh on every call and can take a while. A failed check is an error, never an empty list; if some clusters could not be reached they are named in unreachable_cluster_ids and the result covers only the others, so an empty result with no unreachable clusters really means no orphans. Read-only: it never deletes anything, and cleanup stays a manual operator decision.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

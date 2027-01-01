@@ -1,0 +1,18 @@
+{
+  "name": "audit_get_retention_policy",
+  "description": "Fetches the audit log retention policy (retention_class, archive_enabled) currently configured for project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project whose retention policy to fetch."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

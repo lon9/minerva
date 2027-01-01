@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_leave_service_group",
+  "description": "Removes a ServiceAccount from the service's group, so it loses the roles bound to the group at once. Idempotent: a ServiceAccount that is not a member succeeds. Operator only. The caller must re-confirm the service_account_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "service": {
+        "type": "string"
+      },
+      "service_account_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "service_account_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

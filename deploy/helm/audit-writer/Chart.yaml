@@ -1,0 +1,12 @@
+apiVersion: v2
+name: audit-writer
+description: >-
+  audit-writer (Audit Log Service ingest process, ADR-0048) for the Platform
+  cluster: the AuditIngestService gRPC listener that batch-inserts events into
+  ClickHouse, and a metrics listener. Callers are authenticated by locally verified
+  ingest-only tokens (ADR-0050). Ingress is restricted to the trusted senders by
+  deploy/helm/audit-network-policies, not by this chart. The schema is applied by
+  audit-admin's migrate Job, so this chart has none.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

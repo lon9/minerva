@@ -1,0 +1,126 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: every call reads or writes Bucket CRDs and Namespaces in the
+# cluster, so two replicas only add API capacity and survive one node drain.
+replicas: 2
+
+# `http` is the tenant-facing listener behind Traefik (it also serves /metrics,
+# scraped by deploy/helm/prometheus). `serviceOperator` serves
+# ServiceOperatorService (ADR-0029) and StoragePlatformAdminService (ADR-0092)
+# and must never sit behind the public entryPoint.
+service:
+  httpPort: 80
+  serviceOperatorPort: 8102
+
+# Container ports the process binds. The Service maps onto these; its http
+# port is 80 because deploy/helm/traefik/dynamic/routers.yml dials the bare host.
+listen:
+  httpPort: 8101
+  serviceOperatorPort: 8102
+
+# storage-admin's own trusted ServiceAccount (Client Credentials Grant). The
+# process needs it only when audit recording or notification sending is on:
+# both dial their worker as this same identity. The secret is read from an
+# existing Secret, never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# The internal listener (ServiceOperatorService, StoragePlatformAdminService)
+# re-verifies the caller's bearer token instead of trusting ForwardAuth's
+# headers alone (ADR-0141 Decision 3). All three are required; audience is the
+# gateway audience (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct IAM
+# Authz address used when the socket is unreachable; empty keeps the process
+# default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Audit recording and notification sending. Each is off unless its worker
+# address is set; the source service names keep the process default
+# ("storage") when empty.
+audit:
+  writerAddr: ""
+  sourceService: ""
+notification:
+  workerAddr: ""
+  sourceService: ""
+
+# The SeaweedFS STS gateway, its keys, the role ARN and the public S3 URL are not values here:
+# storage-admin reads the StorageCell resources (deploy/helm/storage-cell) and the Secrets they
+# name through the Kubernetes API (workload-rbac grants the reads), and returns the cell's
+# publicS3Endpoint with GetStorageCredentials. Without a cell the credentials RPCs fail.
+
+# Process defaults apply when empty. maxBucketsPerProject is written into each
+# new project Namespace's ResourceQuota (ADR-0072); durations are Go durations.
+config:
+  # ProjectPlatformAdminService, asked whether the Task of a create is open
+  # (ADR-0157); empty refuses a task_id.
+  projectPlatformAdminAddr: ""
+  maxBucketsPerProject: ""
+  shutdownTimeout: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# Required. The Traefik namespace is admitted on both listeners (every tenant and
+# operator call comes through Traefik). prometheusNamespace admits the scrape on
+# the tenant port. platformAdminNamespaces admits callers that dial
+# StoragePlatformAdminService directly rather than through Traefik, on the
+# internal port only (deploy/helm/zot's registry-s3-credentials sidecar,
+# database-backup-credentials' storagePlatformAdminAddr). Without
+# traefikNamespace the render fails: a policy missing Traefik would cut the
+# public entryPoint off. Egress is left open (IAM, Hydra, audit, SeaweedFS and
+# the Kubernetes API).
+networkPolicy:
+  traefikNamespace: ""
+  prometheusNamespace: ""
+  platformAdminNamespaces: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false

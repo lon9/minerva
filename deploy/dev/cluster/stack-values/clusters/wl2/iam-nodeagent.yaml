@@ -1,0 +1,9 @@
+# wl2 runs its own node agent (the production shape). Its upstream is the Platform's iam-authz through
+# the Traefik workload entryPoint's mutual-TLS gRPC route (NodePort 30802 in platform-expose.yaml), with
+# the client certificate stack.sh puts in iam-nodeagent-backend-tls. serverName is the route's host
+# name: it is the SNI, the name the entryPoint certificate is verified for, and the :authority the
+# iam-authz router matches, so the address needs no DNS entry for it.
+backendAddr: minerva-dev-control-plane:30802
+backendTLS:
+  secretName: iam-nodeagent-backend-tls
+  serverName: iam-authz.minerva.example

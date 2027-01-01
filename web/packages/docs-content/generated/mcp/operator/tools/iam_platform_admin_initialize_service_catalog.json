@@ -1,0 +1,17 @@
+{
+  "name": "iam_platform_admin_initialize_service_catalog",
+  "description": "Calls the named service's own ServiceOperatorService.DescribeCatalog and registers every permission key and predefined role it declares in IAM, the same data RegisterPermission and RegisterPredefinedRole take one at a time. A predefined role that already exists is overwritten with the declared permission set, which changes the effective permissions of every binding of that role at once. The target is the operator_endpoint registered for service_name, so the service must be a registered trusted system service. Idempotent. Also callable by a trusted system service. The caller must re-confirm the service_name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "service_name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "service_name"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

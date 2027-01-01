@@ -1,0 +1,7 @@
+# Traefik with 3 replicas and a disruption budget (OPS-01). Chart default: 1 replica, no budget.
+traefik:
+  deployment:
+    replicas: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1

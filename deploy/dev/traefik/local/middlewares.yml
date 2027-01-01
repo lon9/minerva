@@ -1,0 +1,58 @@
+# Local-dev-only copy of ../middlewares.yml's ForwardAuth chain, with
+# iam-authz's ForwardAuth address rewritten from the production k8s DNS name
+# to localhost:8080 (IAM_AUTHZ_HTTP_ADDR's default). Traefik itself runs as
+# a host process here too (see the Procfile), in the same network namespace
+# as iam-authz/iam-admin - not as a container reaching them through
+# host.docker.internal, which added an unreliable extra hop under Docker
+# Desktop's WSL2 integration for zero benefit in a single-host dev setup
+# (see AGENTS.md's Docker/WSL2 caveat).
+#
+# Everything else - strip-then-forwardauth ordering, trustForwardHeader:
+# false - is identical to production; see ../middlewares.yml for the
+# header-spoofing rationale.
+
+http:
+  middlewares:
+    minerva-strip-forwarded-principal-headers:
+      headers:
+        customRequestHeaders:
+          X-Minerva-Principal-Type: ""
+          X-Minerva-Principal-Id: ""
+          X-Minerva-Principal-Operator: ""
+          X-Minerva-Principal-Trusted-System-Service: ""
+          X-Minerva-Principal-Service-Name: ""
+          X-Minerva-Principal-Service-Group: ""
+          X-Minerva-Principal-Client-Id: ""
+
+    minerva-iam-forwardauth:
+      forwardAuth:
+        address: "http://localhost:8080/forwardauth"
+        authResponseHeaders:
+          - X-Minerva-Principal-Type
+          - X-Minerva-Principal-Id
+          - X-Minerva-Principal-Operator
+          - X-Minerva-Principal-Trusted-System-Service
+          - X-Minerva-Principal-Service-Name
+          - X-Minerva-Principal-Service-Group
+          - X-Minerva-Principal-Client-Id
+        trustForwardHeader: false
+        maxResponseBodySize: 65536
+
+    # Noisy-neighbor cap per verified principal, after ForwardAuth so the
+    # keying header is the one IAM Authz set (never client-supplied). Generous
+    # on purpose: a Console page fans out several RPCs, and trusted system
+    # services each get their own bucket. Counted per Traefik replica.
+    minerva-principal-ratelimit:
+      rateLimit:
+        average: 100
+        period: 1s
+        burst: 200
+        sourceCriterion:
+          requestHeaderName: X-Minerva-Principal-Id
+
+    minerva-forwardauth-chain:
+      chain:
+        middlewares:
+          - minerva-strip-forwarded-principal-headers
+          - minerva-iam-forwardauth
+          - minerva-principal-ratelimit

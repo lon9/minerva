@@ -1,0 +1,4 @@
+# nats, nats-tenant and clickhouse: never two replicas on one node (the default only prefers it).
+# Pass with -f to each of the three. Their default replica counts (3, 3, and 2 with 3 Keepers)
+# already need 3 nodes. seaweedfs.yaml sets the same value itself.
+podAntiAffinity: required

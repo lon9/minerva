@@ -1,0 +1,20 @@
+{
+  "name": "iam_platform_admin_grant_role_to_project_agent",
+  "description": "Grants the predefined role role_name on project_id to that Project's own Project agent (project-agent:\u003cproject_id\u003e, never a request field). role_name must be one the calling service declared as grantable in its catalog. ALREADY_EXISTS means it is already granted; an unregistered role is FAILED_PRECONDITION. Requires a trusted system service credential: the server refuses a human Operator's credential. The caller must re-confirm the project_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      },
+      "role_name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

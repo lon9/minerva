@@ -1,0 +1,40 @@
+# Local dev OTel Collector config for docker-compose's `observability`
+# profile (docs/design/observability-design.md, 12章). Off by default - only loaded
+# when `docker compose --profile observability up otel-collector` runs.
+# Receives OTLP from every minerva service's OTEL_EXPORTER_OTLP_ENDPOINT and
+# from Traefik (deploy/dev/traefik/local/traefik-static.yml's tracing/metrics
+# blocks), and forwards traces to Jaeger, which accepts OTLP natively as of
+# Jaeger v2 (ADR-0040) - no deprecated `jaeger` exporter needed. Metrics stay
+# pull-based via each service's /metrics endpoint (Phase 3); the metrics
+# pipeline here only exists so Traefik's OTLP metrics push has somewhere to
+# land, and isn't persisted anywhere beyond the debug exporter yet (a real
+# metrics backend for this path is Phase 8's concern, not local dev's).
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  debug:
+    verbosity: detailed
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/jaeger, debug]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

@@ -1,0 +1,23 @@
+# release chart namespace [feature] — installed top to bottom by `../stack.sh workload` onto a
+# workload-only cluster (docs/todo/multi-cluster-helm-implementation-todo.md, ADR-0097). A subset of
+# releases.tsv in the same order (TestWorkloadReleasesAreASubsetOfTheStackInTheSameOrder). The
+# optional 4th column names a feature (only database) that WORKLOAD_FEATURES must enable.
+cloudnative-pg cloudnative-pg cnpg-system database
+plugin-barman-cloud plugin-barman-cloud cnpg-system database
+iam-nodeagent iam-nodeagent iam
+workload-rbac workload-rbac paas-system
+paas-crds paas-crds paas-system
+traefik traefik traefik
+kube-state-metrics kube-state-metrics kube-system
+prometheus prometheus monitoring
+flagger flagger flagger-system
+victorialogs victorialogs monitoring
+log-collector log-collector monitoring
+workload-auth workload-auth paas-system
+orchestrator orchestrator paas-system
+build-controller build-controller build
+database-backup-credentials database-backup-credentials database database
+# function-admin stays on the Platform: here the release is the trigger dispatcher alone (ADR-0110,
+# clusters/<id>/function.yaml).
+function function function
+routing-controller routing-controller routing

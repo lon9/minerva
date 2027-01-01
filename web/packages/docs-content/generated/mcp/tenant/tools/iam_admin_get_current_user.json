@@ -1,0 +1,10 @@
+{
+  "name": "iam_admin_get_current_user",
+  "description": "Returns the profile (id, email, create_time) of the currently authenticated caller. Takes no parameters and always resolves to the caller identified by the request's own credentials - it cannot look up another user; use ListUsers for that.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": false
+}

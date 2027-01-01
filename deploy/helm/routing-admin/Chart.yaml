@@ -1,0 +1,10 @@
+apiVersion: v2
+name: routing-admin
+description: >-
+  routing-admin (custom domain claims, DNS verification, platform admin RPCs)
+  for the Platform cluster. ADR-0097 runs admin-tier processes once, in the
+  Platform cluster; the CustomDomain CRDs it writes live in the workload
+  clusters reached through the kubeconfigs in kubeClusters.secretName.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

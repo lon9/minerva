@@ -1,0 +1,27 @@
+{
+  "name": "application_resume_application",
+  "description": "Starts a suspended Application again by redeploying its active Release in one step, without a canary analysis. Idempotent.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "application_id": {
+        "type": "string",
+        "description": "Id of the Application to resume."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the Application lives in."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

@@ -1,0 +1,97 @@
+{{- $c := .Values.config -}}
+{{- range $name, $value := dict "image.repository" .Values.image.repository "image.tag" .Values.image.tag "config.selfURL" $c.selfURL "config.controlPlaneEndpoint" $c.controlPlaneEndpoint "config.jwksURL" $c.jwksURL "config.jwtIssuer" $c.jwtIssuer "config.operatorSelfURL" $c.operatorSelfURL "config.platformAdminEndpoint" $c.platformAdminEndpoint -}}
+{{- include "mcp-adapter.requireNonEmpty" (dict "name" $name "value" $value) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-adapter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: mcp-adapter
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: mcp-adapter
+  template:
+    metadata:
+      annotations:
+        paas.dev/scrape: "true"
+        paas.dev/scrape-port: "{{ .Values.service.metricsPort }}"
+      labels:
+        app: mcp-adapter
+        app.kubernetes.io/name: mcp-adapter
+    spec:
+      serviceAccountName: mcp-adapter
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: mcp-adapter
+        {{- if .Values.topologySpread.zones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app: mcp-adapter
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+      # The preStop wait and the drain must fit before SIGKILL; the default 30s does not hold them.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: mcp-adapter
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Keeps serving until Traefik and the nodes drop this Pod (drain_test.go).
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          securityContext:
+            {{- include "mcp-adapter.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+            - name: operator
+              containerPort: {{ .Values.service.operatorPort }}
+            - name: metrics
+              containerPort: {{ .Values.service.metricsPort }}
+          # The process has no health endpoint; an open port is the only signal.
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: MCP_ADAPTER_LISTEN_ADDR
+              value: {{ printf ":%d" (int .Values.service.httpPort) | quote }}
+            - name: MCP_ADAPTER_OPERATOR_LISTEN_ADDR
+              value: {{ printf ":%d" (int .Values.service.operatorPort) | quote }}
+            - name: MCP_ADAPTER_METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.service.metricsPort) | quote }}
+            - name: MCP_ADAPTER_SELF_URL
+              value: {{ $c.selfURL | quote }}
+            - name: MCP_ADAPTER_CONTROL_PLANE_ENDPOINT
+              value: {{ $c.controlPlaneEndpoint | quote }}
+            - name: MCP_ADAPTER_JWKS_URL
+              value: {{ $c.jwksURL | quote }}
+            - name: MCP_ADAPTER_JWT_ISSUER
+              value: {{ $c.jwtIssuer | quote }}
+            - name: MCP_ADAPTER_OPERATOR_SELF_URL
+              value: {{ $c.operatorSelfURL | quote }}
+            - name: MCP_ADAPTER_PLATFORM_ADMIN_ENDPOINT
+              value: {{ $c.platformAdminEndpoint | quote }}
+            {{- if .Values.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otlpEndpoint | quote }}
+            {{- end }}

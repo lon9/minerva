@@ -1,0 +1,14 @@
+{
+  "name": "iam_platform_admin_get_applied_project_services",
+  "description": "Returns the version of a Project's enabled services that authorization has applied. Project Service reads it to report whether an enablement is active. Trusted system services only.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

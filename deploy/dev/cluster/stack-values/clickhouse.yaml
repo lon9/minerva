@@ -1,0 +1,32 @@
+# Kind: one replica and a single Keeper to fit the dev machine; production runs
+# 2 replicas and 3 Keepers (ADR-0044).
+image:
+  repository: clickhouse/clickhouse-server
+  tag: 26.9-alpine
+keeper:
+  image:
+    repository: clickhouse/clickhouse-keeper
+    tag: 26.9-alpine
+  replicas: 1
+  storage: {size: 1Gi, storageClassName: standard}
+replicas: 1
+storage: {size: 5Gi, storageClassName: standard}
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  limits: {memory: 2Gi}
+usersSecretName: clickhouse-users
+distributedDDL:
+  user: audit_migrate
+  passwordSecretRef: {name: clickhouse-ddl, key: password}
+networkPolicy:
+  clientFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+      podSelector: {matchLabels: {app: audit-writer}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+      podSelector: {matchLabels: {app: audit-admin}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+      podSelector: {matchLabels: {app: audit-admin-migrate}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+      podSelector: {matchLabels: {app: audit-admin-archive}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: audit}}
+      podSelector: {matchLabels: {app: audit-admin-prune}}

@@ -1,0 +1,18 @@
+{
+  "name": "iam_admin_delete_group",
+  "description": "Permanently deletes the Group identified by group_id and its membership list. This cannot be undone; the caller must re-confirm the group_id. Any RoleBinding granted to this group is left dangling, not automatically revoked.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "group_id": {
+        "type": "string",
+        "description": "Id of the Group to permanently delete. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "group_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

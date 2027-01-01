@@ -1,0 +1,59 @@
+{
+  "name": "manifest_create_template",
+  "description": "Registers a manifest template in project_id as version 1. Others in the Project can apply it, with their own permissions. A parameter is referred to in a string value as a dollar sign followed by its name in braces; write two dollar signs for a literal one. A template cannot set metadata.project or use YAML aliases, and must not contain secret values. Fails with ALREADY_EXISTS if the name is taken.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "description": {
+        "type": "string",
+        "description": "What the template creates and what has to be prepared first."
+      },
+      "manifest": {
+        "type": "string",
+        "description": "Multi-document YAML manifest."
+      },
+      "name": {
+        "type": "string",
+        "description": "Lowercase letters, digits and hyphens, unique in the Project."
+      },
+      "parameters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "default_value": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "PARAMETER_TYPE_UNSPECIFIED",
+                "PARAMETER_TYPE_STRING",
+                "PARAMETER_TYPE_INTEGER",
+                "PARAMETER_TYPE_BOOLEAN"
+              ]
+            }
+          }
+        },
+        "description": "Parameters the manifest refers to."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the template."
+      }
+    },
+    "required": [
+      "project_id",
+      "name",
+      "manifest"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

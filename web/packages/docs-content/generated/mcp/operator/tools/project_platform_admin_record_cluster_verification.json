@@ -1,0 +1,20 @@
+{
+  "name": "project_platform_admin_record_cluster_verification",
+  "description": "Records that a workload cluster passed its acceptance check, which allows it to become ACTIVE. The Platform does not run or re-check anything: only call this after the checks were really run and passed against this cluster. connection_fingerprint is the value ListClusters showed when the checks ran; if the connection settings changed since, FAILED_PRECONDITION. Audited. The caller must re-confirm the cluster_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "cluster_id": {
+        "type": "string"
+      },
+      "connection_fingerprint": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "cluster_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

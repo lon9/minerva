@@ -1,0 +1,23 @@
+{
+  "name": "organization_list_members",
+  "description": "Lists the members of the Organization identified by organization_id, including each member's role (\"owner\" or \"member\"), paginated via page_size/page_token.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string",
+        "description": "Id of the Organization whose members to list."
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Maximum number of members to return in this page; the server may apply its own smaller cap."
+      },
+      "page_token": {
+        "type": "string",
+        "description": "Opaque cursor from a previous response's next_page_token; omit to fetch the first page."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}

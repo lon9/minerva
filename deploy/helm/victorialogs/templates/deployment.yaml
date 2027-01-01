@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.service.name }}
+  labels:
+    app: {{ .Values.service.name }}
+spec:
+  # Fixed at 1, not values-driven: see values.yaml's persistence comment.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ .Values.service.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.service.name }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.runAsUser }}
+        runAsGroup: {{ .Values.runAsUser }}
+        fsGroup: {{ .Values.runAsUser }}
+      containers:
+        - name: {{ .Values.service.name }}
+          image: "{{ .Values.image.repository }}:{{ required "image.tag is required: pin the VictoriaLogs version explicitly" .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+          args:
+            - -httpListenAddr=:{{ .Values.service.port }}
+            - -storageDataPath=/victoria-logs-data
+            - -retentionPeriod={{ .Values.retentionPeriod }}
+            {{- if .Values.maxDiskSpaceUsageBytes }}
+            - -retention.maxDiskSpaceUsageBytes={{ .Values.maxDiskSpaceUsageBytes }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /victoria-logs-data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.service.name }}-data

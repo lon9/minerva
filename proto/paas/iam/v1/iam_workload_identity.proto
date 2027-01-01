@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package paas.iam.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/iam/v1;iamv1";
+
+// IamWorkloadIdentityService is the service through which tenant workloads exchange a K8s
+// projected ServiceAccountToken for a Minerva platform access token
+// (ADR-0063, ADR-0067). The caller has no Bearer token, and the projected token in the request is
+// itself the credential, so it is exposed on a dedicated route that does not go through Traefik's
+// authentication middleware.
+service IamWorkloadIdentityService {
+  // Verifies the projected token, obtains from Hydra (RFC 7523 JWT Bearer grant) an access token as
+  // the ServiceAccount bound by the corresponding WorkloadIdentityBinding, and returns it. IAM does
+  // not sign anything itself.
+  //
+  // An invalid token, a missing binding and an audience mismatch return an indistinguishable
+  // UNAUTHENTICATED, so that the existence of a binding cannot be probed.
+  // Upstream failures such as Hydra are UNAVAILABLE, distinct from authentication failure.
+  rpc ExchangeWorkloadIdentityToken(ExchangeWorkloadIdentityTokenRequest) returns (ExchangeWorkloadIdentityTokenResponse);
+}
+
+message ExchangeWorkloadIdentityTokenRequest {
+  // Projected ServiceAccountToken (JWT) mounted in the Pod.
+  string projected_token = 1;
+}
+
+message ExchangeWorkloadIdentityTokenResponse {
+  string access_token = 1;
+  int64 expires_in_seconds = 2;
+}

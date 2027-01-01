@@ -1,0 +1,28 @@
+{
+  "name": "config_delete_config_revision",
+  "description": "Permanently deletes one config revision and the secret values copied for it. Fails with FAILED_PRECONDITION while any Release still references it through config_ref. This cannot be undone; the caller must re-confirm the revision name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "config_revision_name": {
+        "type": "string",
+        "description": "Revision name, \u003cconfig_name\u003e-\u003crevision\u003e; must be re-confirmed by the caller."
+      },
+      "environment_id": {
+        "type": "string",
+        "description": "Id of the Environment the config belongs to."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Id of the Project that owns the Environment."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "config_revision_name"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

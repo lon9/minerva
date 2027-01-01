@@ -1,0 +1,132 @@
+# Workload cluster capacity, from the Platform's reservation data (ADR-0146,
+# docs/design/cluster-autoscaling-design.md 5). project-admin exports the gauges,
+# the settings included (PROJECT_ADMIN_CAPACITY_*), so only the Platform's
+# Prometheus loads this file (values.platformAlerts): a workload-only
+# cluster has no project-admin and ClusterCapacityMetricsMissing would never stop.
+#
+# Every replica of project-admin reports the same values, so each series is read
+# through max before anything is added up.
+#
+# The forecast is the room new Projects can still be placed on (the ACTIVE
+# clusters below their placement lines plus the verified STANDBY ones) divided by
+# the daily growth of the reserved quota over the last 7 days, for units and for
+# Functions; the shorter one counts. It needs 3 days of data, and growth of zero
+# or less forecasts nothing. Prometheus's retention (15 days by default) must stay
+# longer than the 7-day window.
+groups:
+  - name: cluster-capacity-recording
+    rules:
+      - record: minerva:project_reserved:sum
+        expr: sum(max by (cluster) (minerva_project_cluster_reserved_units))
+        labels:
+          dimension: units
+      - record: minerva:project_reserved:sum
+        expr: sum(max by (cluster) (minerva_project_cluster_reserved_functions))
+        labels:
+          dimension: functions
+      - record: minerva:project_capacity_placeable:sum
+        expr: sum by (dimension) (max by (dimension, source) (minerva_project_capacity_placeable))
+      - record: minerva:project_reserved_growth:per_day
+        expr: deriv(minerva:project_reserved:sum[7d]) * 86400 and (minerva:project_reserved:sum offset 3d)
+      - record: minerva:project_capacity_days_to_full
+        expr: minerva:project_capacity_placeable:sum / on (dimension) (minerva:project_reserved_growth:per_day > 0)
+  - name: cluster-capacity
+    rules:
+      # The two conditions of "prepare the next standby", told apart by reason.
+      - alert: ClusterStandbyNeeded
+        expr: |
+          max(minerva_project_clusters{state="STANDBY", verified="true"})
+            < max(minerva_project_capacity_setting{setting="standby_target"})
+        for: 15m
+        labels:
+          severity: warning
+          reason: below_target
+        annotations:
+          summary: "Prepare the next standby cluster: {{ $value }} verified spare(s)"
+          description: "Fewer verified STANDBY clusters ({{ $value }}) than the target. Prepare the next one. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      - alert: ClusterStandbyNeeded
+        expr: |
+          min(minerva:project_capacity_days_to_full)
+            < max(minerva_project_capacity_setting{setting="standby_lead_days"})
+              + max(minerva_project_capacity_setting{setting="margin_days"})
+        for: 1h
+        labels:
+          severity: warning
+          reason: growth
+        annotations:
+          summary: "Prepare the next standby cluster: placeable room lasts {{ $value | humanize }} days"
+          description: "At the last 7 days of growth, the room new Projects can be placed on lasts {{ $value | humanize }} days, less than the standby lead time plus the margin. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      - alert: ClusterHardwareNeeded
+        expr: |
+          min(minerva:project_capacity_days_to_full)
+            < max(minerva_project_capacity_setting{setting="hardware_lead_days"})
+              + max(minerva_project_capacity_setting{setting="margin_days"})
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Procure machines: placeable room lasts {{ $value | humanize }} days"
+          description: "At the last 7 days of growth, the room new Projects can be placed on lasts {{ $value | humanize }} days, less than the hardware lead time plus the margin. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      # A sudden jump outruns any forecast, so a fixed floor stands beside it.
+      - alert: ClusterCapacityLow
+        expr: |
+          minerva:project_capacity_placeable:sum{dimension="units"}
+            < on () group_left () max(minerva_project_capacity_setting{setting="min_remaining_units"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Only {{ $value | humanize }} {{ $labels.dimension }} can still be placed"
+          description: "Only {{ $value | humanize }} {{ $labels.dimension }} can still be placed, below the fixed threshold. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      - alert: ClusterCapacityLow
+        expr: |
+          minerva:project_capacity_placeable:sum{dimension="functions"}
+            < on () group_left () max(minerva_project_capacity_setting{setting="min_remaining_functions"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Only {{ $value | humanize }} {{ $labels.dimension }} can still be placed"
+          description: "Only {{ $value | humanize }} {{ $labels.dimension }} can still be placed, below the fixed threshold. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      # project-admin activates a verified STANDBY cluster by itself during a
+      # shortage (ADR-0146). The notice reads when it did from the gauge, so a
+      # restart or a second replica does not lose or repeat it.
+      - alert: ClusterAutoActivated
+        expr: time() - max by (cluster) (minerva_project_cluster_auto_activated_timestamp) < 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "Standby cluster {{ $labels.cluster }} was activated automatically"
+          description: "project-admin made the STANDBY cluster {{ $labels.cluster }} ACTIVE because the ACTIVE clusters ran short of room. Check that a spare remains. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      # A switch ends the shortage within a minute or two, so one that lasts means
+      # there was nothing to switch to, or the switch is off or failing.
+      - alert: ClusterActivationNeeded
+        expr: |
+          max by (dimension) (minerva_project_capacity_placeable{dimension="units", source="active"})
+            < on () group_left () max(minerva_project_capacity_setting{setting="auto_activate_below_units"})
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The ACTIVE clusters can only take {{ $value | humanize }} more {{ $labels.dimension }} and no spare was activated"
+          description: "The ACTIVE clusters can only take {{ $value | humanize }} more {{ $labels.dimension }}, below the activation threshold, for 10 minutes. There is no usable spare, automatic activation is off, or it fails (project-admin logs). See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      - alert: ClusterActivationNeeded
+        expr: |
+          max by (dimension) (minerva_project_capacity_placeable{dimension="functions", source="active"})
+            < on () group_left () max(minerva_project_capacity_setting{setting="auto_activate_below_functions"})
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The ACTIVE clusters can only take {{ $value | humanize }} more {{ $labels.dimension }} and no spare was activated"
+          description: "The ACTIVE clusters can only take {{ $value | humanize }} more {{ $labels.dimension }}, below the activation threshold, for 10 minutes. There is no usable spare, automatic activation is off, or it fails (project-admin logs). See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."
+      # project-admin reports nothing rather than zeros when it cannot read its
+      # database. A Prometheus that has stopped is what the Watchdog heartbeat is for.
+      - alert: ClusterCapacityMetricsMissing
+        expr: absent(minerva_project_capacity_placeable)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No cluster capacity metrics"
+          description: "project-admin reports no cluster capacity, so no capacity alert can fire. It is down, not scraped, or cannot read its database. See \"Workload cluster capacity alerts\" in docs/guides/RUNBOOK.md."

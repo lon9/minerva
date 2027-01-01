@@ -1,0 +1,14 @@
+{
+  "name": "iam_platform_admin_get_trusted_system_service_by_name",
+  "description": "Returns the trusted system service registered under service_name, including its ServiceAccount id, operator_endpoint, service_group and OPERATOR-notification flag. Returns NOT_FOUND when no service with that name is registered. Read-only. Also callable by a trusted system service, which uses it to find another service's endpoint.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "service_name": {
+        "type": "string"
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": true
+}

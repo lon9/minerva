@@ -1,0 +1,110 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless: each Pod batches its own inserts, so more replicas add ingest
+# capacity. Two also keeps ingest up while one Pod is replaced.
+replicas: 2
+
+# After a 10s preStop wait, audit-writer drains in-flight ingest batches for config.shutdownTimeout (20s by
+# default), then flushes telemetry for 5s. A SIGKILL inside that window drops
+# unflushed audit events, so the grace period must cover both. Raise it before
+# raising config.shutdownTimeout.
+terminationGracePeriodSeconds: 60
+
+# ClickHouse, as the writer's runtime user: INSERT and SELECT on
+# audit.audit_events only (audit-log-design.md 4.4節). The DSN carries a password
+# and is read from an existing Secret, never a value.
+clickhouse:
+  runtimeDsnSecretRef:
+    name: ""
+    key: ""
+  # Required and has no default: the writer's value must match the cluster's
+  # replica count. 2 for the 1 shard x 2 replica layout (audit-log-design.md 7章).
+  # ClickHouse fails an insert whose quorum exceeds the live replicas
+  # (TOO_FEW_LIVE_REPLICAS), so 2 on a single replica drops every batch. 1 is
+  # only for a single-replica ClickHouse.
+  insertQuorum: ""
+
+# Postgres metadata database the writer reads retention policies from to pick
+# each event's retention class (audit-log-design.md 4.2節). It needs SELECT on
+# audit_retention_policies only. The URL carries a password and is read from an
+# existing Secret, never a value.
+database:
+  urlSecretRef:
+    name: ""
+    key: ""
+
+# Local verification of the senders' ingest tokens (ADR-0050). The writer never
+# asks IAM whether a token is good, so an IAM outage cannot stop ingest. jwksURL
+# and issuer are required. audience defaults to minerva-audit-ingest and must
+# never be the tenant gateway's audience: a token minted for the tenant API must
+# not be accepted here.
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""
+
+# Process settings (cmd/audit-writer/config.go). Empty keeps the process default.
+# The defaults are tuned by the Phase 2 benchmark and the per-source rate limit is
+# provisional (audit-log-design.md 6章); change them only with a benchmark.
+config:
+  # The platform-scope Project whose events are pinned to the longest retention
+  # class. Must equal audit-admin's config.internalProjectID.
+  internalProjectID: ""
+  grpcMaxConnectionAge: ""
+  shutdownTimeout: ""
+  maxBatchEvents: ""
+  batchMaxWait: ""
+  maxEventsPerRequest: ""
+  rateLimitEventsPerSecond: ""
+  rateLimitBurst: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `grpc` is the ingest listener that the trusted senders reach. It is not behind
+# Traefik. Senders reach it by the Service's DNS name, so ingress must be limited
+# to them with deploy/helm/audit-network-policies (the ingest token alone crosses
+# plaintext gRPC). `metrics` serves /metrics for deploy/helm/prometheus.
+#
+# This chart renders no NetworkPolicy on purpose: a second policy on these Pods
+# would either repeat the sender list (and drift from it) or isolate ingest from
+# every sender.
+service:
+  grpcPort: 9096
+  metricsPort: 8087
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false

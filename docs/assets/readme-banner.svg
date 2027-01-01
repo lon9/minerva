@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="240" viewBox="0 0 900 240">
+  <style>
+    .bg{fill:#0C52DF} .eye{fill:#fff} .pupil{fill:#0C52DF}
+    .title{fill:#0B1220} .sub{fill:#374151}
+    .node{fill:#0C52DF} .edge{stroke:#0C52DF}
+    .chip{stroke:#0C52DF} .chip-text{fill:#0C52DF}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#4781F5} .pupil{fill:#4781F5}
+      .title{fill:#fff} .sub{fill:#D1D5DB}
+      .node{fill:#4781F5} .edge{stroke:#4781F5}
+      .chip{stroke:#4781F5} .chip-text{fill:#4781F5}
+    }
+  </style>
+
+  <!-- scale-out node tree -->
+  <g class="edge" stroke-width="2" stroke-opacity="0.5" fill="none">
+    <path d="M740 50L680 110M740 50L740 110M740 50L800 110"/>
+    <path d="M680 110L650 175M680 110L710 175M740 110L720 175M740 110L760 175M800 110L770 175M800 110L830 175"/>
+  </g>
+  <g class="node">
+    <circle cx="680" cy="110" r="7"/><circle cx="740" cy="110" r="7"/><circle cx="800" cy="110" r="7"/>
+    <circle cx="650" cy="175" r="5" fill-opacity="0.75"/><circle cx="710" cy="175" r="5" fill-opacity="0.75"/>
+    <circle cx="720" cy="175" r="5" fill-opacity="0.75"/><circle cx="760" cy="175" r="5" fill-opacity="0.75"/>
+    <circle cx="770" cy="175" r="5" fill-opacity="0.75"/><circle cx="830" cy="175" r="5" fill-opacity="0.75"/>
+    <circle cx="740" cy="50" r="14"/>
+  </g>
+  <circle class="eye" cx="740" cy="50" r="9"/>
+  <circle class="pupil" cx="740" cy="51" r="4"/>
+
+  <!-- logo -->
+  <g transform="translate(20,30) scale(3)">
+    <rect class="bg" width="32" height="32" rx="7"/>
+    <path class="eye" d="M6 6l6 4H6zM26 6l-6 4h6z"/>
+    <circle class="eye" cx="11" cy="17" r="5.5"/>
+    <circle class="eye" cx="21" cy="17" r="5.5"/>
+    <circle class="pupil" cx="11" cy="17.5" r="2.4"/>
+    <circle class="pupil" cx="21" cy="17.5" r="2.4"/>
+  </g>
+
+  <g font-family="DejaVu Sans, sans-serif">
+    <text class="title" x="140" y="92" font-size="64" font-weight="700">minerva</text>
+    <text class="sub" x="20" y="162" font-size="24">Lightweight, portable, AI-native PaaS</text>
+  </g>
+
+  <g font-family="DejaVu Sans Mono, monospace" font-size="16" text-anchor="middle">
+    <g class="chip" fill="none" stroke-width="1.5">
+      <rect x="20" y="186" width="72" height="32" rx="8"/>
+      <rect x="104" y="186" width="72" height="32" rx="8"/>
+      <rect x="188" y="186" width="72" height="32" rx="8"/>
+      <rect x="272" y="186" width="72" height="32" rx="8"/>
+    </g>
+    <g class="chip-text">
+      <text x="56" y="207">MCP</text><text x="140" y="207">CLI</text>
+      <text x="224" y="207">SDK</text><text x="308" y="207">gRPC</text>
+    </g>
+  </g>
+</svg>

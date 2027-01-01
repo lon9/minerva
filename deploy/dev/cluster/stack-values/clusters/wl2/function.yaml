@@ -1,0 +1,13 @@
+# wl2 runs the trigger dispatcher only: function-admin is the Platform's. It reaches PubSub's tenant
+# API and Hydra on the Platform's NodePorts (platform-expose.yaml; plaintext on Kind). Production uses
+# the workload entryPoint with the private CA (deploy/infra/vultr/wire/lib.sh).
+admin:
+  enabled: false
+dispatcher:
+  # workload-rbac runs wl2 with serviceAccounts.create, so it owns the ServiceAccount.
+  serviceAccount:
+    create: false
+  config:
+    pubsubAddr: minerva-dev-control-plane:30802
+  hydra:
+    tokenURL: http://minerva-dev-control-plane:30444/oauth2/token

@@ -1,0 +1,22 @@
+# Local-dev-only copy of ../routing-platform-routers.yml, with
+# RoutingPlatformAdminService's backend rewritten to localhost:8112
+# (ROUTING_ADMIN_SERVICE_OPERATOR_HTTP_ADDR's default). Loaded on the
+# "internal" entryPoint, never "web": Operator-only callers must go through
+# ForwardAuth locally too, or the trusted-system-service guard has no
+# X-Minerva-Principal-* headers to read.
+
+http:
+  routers:
+    routing-platform-api:
+      rule: "PathPrefix(`/paas.routing.v1.RoutingPlatformAdminService/`)"
+      entryPoints:
+        - internal
+      service: routing-platform
+      middlewares:
+        - minerva-forwardauth-chain
+
+  services:
+    routing-platform:
+      loadBalancer:
+        servers:
+          - url: "h2c://localhost:8112"

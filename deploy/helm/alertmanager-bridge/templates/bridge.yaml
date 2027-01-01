@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager-bridge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: alertmanager-bridge
+spec:
+  # One instance is enough: Alertmanager retries on a 5xx, and each alert is one event either way.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager-bridge
+  template:
+    metadata:
+      labels:
+        app: alertmanager-bridge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: alertmanager-bridge
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          env:
+            - name: ALERTMANAGER_BRIDGE_LISTEN_ADDR
+              value: {{ printf ":%d" (int .Values.port) | quote }}
+            - name: ALERTMANAGER_BRIDGE_NOTIFICATION_PLATFORM_ADMIN_ADDR
+              value: {{ required "notificationPlatformAdminAddr is required" .Values.notificationPlatformAdminAddr | quote }}
+            - name: ALERTMANAGER_BRIDGE_HYDRA_TOKEN_URL
+              value: {{ required "hydra.tokenURL is required" .Values.hydra.tokenURL | quote }}
+            - name: ALERTMANAGER_BRIDGE_HYDRA_CLIENT_ID
+              value: {{ required "hydra.clientID is required" .Values.hydra.clientID | quote }}
+            - name: ALERTMANAGER_BRIDGE_HYDRA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "hydra.clientSecretRef.name is required" .Values.hydra.clientSecretRef.name | quote }}
+                  key: {{ required "hydra.clientSecretRef.key is required" .Values.hydra.clientSecretRef.key | quote }}
+            - name: ALERTMANAGER_BRIDGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "token.secretRef.name is required" .Values.token.secretRef.name | quote }}
+                  key: {{ required "token.secretRef.key is required" .Values.token.secretRef.key | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-bridge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: alertmanager-bridge
+spec:
+  selector:
+    app: alertmanager-bridge
+  ports:
+    - name: http
+      port: {{ .Values.port }}
+      targetPort: http
+---
+# Not exposed through Traefik, and closed to every pod but Alertmanager's: the bearer token is
+# the second layer, this is the first.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager-bridge
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: alertmanager-bridge
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ .Values.alertmanagerPodLabel | quote }}
+      ports:
+        - port: {{ .Values.port }}

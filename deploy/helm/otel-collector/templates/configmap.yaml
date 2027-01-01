@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  labels:
+    app: otel-collector
+data:
+  config.yaml: |
+    # Mirrors deploy/dev/compose/otel-collector/local-config.yaml's receiver/processor
+    # shape (Phase 7) so dev/prod pipelines stay comparable. The production
+    # differences: the exporter endpoint is values.jaeger.endpoint (a k8s
+    # Service DNS name, not docker-compose's "jaeger" hostname), and there
+    # is no `debug` exporter - that's a local-dev-only troubleshooting aid,
+    # not something worth spending CPU/log volume on for every span here.
+    # A metrics pipeline is intentionally omitted too: nothing pushes OTLP
+    # metrics to the Collector in production yet (Traefik's prod
+    # Helm/IngressRoute reflection is still open - Phase 6 item 2 in
+    # docs/todo/observability-implementation-todo.md), and defining one with
+    # nowhere real to send it would be the same debug-only busywork.
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:{{ .Values.service.otlpGrpcPort }}
+          http:
+            endpoint: 0.0.0.0:{{ .Values.service.otlpHttpPort }}
+
+    processors:
+      batch:
+
+    exporters:
+      otlp/jaeger:
+        endpoint: {{ .Values.jaeger.endpoint | quote }}
+        tls:
+          insecure: true
+
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlp/jaeger]

@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-admin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: registry-admin
+spec:
+  selector:
+    app: registry-admin
+  ports:
+    - name: token
+      port: {{ .Values.service.tokenPort }}
+      targetPort: token
+    - name: api
+      port: {{ .Values.service.apiPort }}
+      targetPort: api
+    # Port names are capped at 15 characters by the API server.
+    - name: operator
+      port: {{ .Values.service.operatorPort }}
+      targetPort: operator

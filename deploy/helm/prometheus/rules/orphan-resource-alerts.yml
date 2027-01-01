@@ -1,0 +1,21 @@
+# ADR-0082: application-admin's OrphanReporter (and storage-admin's, for kind Bucket) exports
+# paas_orphan_resources{kind}: how many CRDs of each kind (orphanKinds in
+# services/application/orphan_report.go) point at a Project or Environment that Project Service no longer
+# has. Nothing deletes them automatically, so a persistent non-zero count is
+# a leak an operator has to look at.
+#
+# The reporter runs hourly (APPLICATION_ADMIN_ORPHAN_REPORT_INTERVAL) and
+# holds the last value when a check fails, so `for: 2h` waits out one full
+# re-check before firing and a transient orphan (a delete racing the report)
+# does not page.
+groups:
+  - name: paas-orphan-resources
+    rules:
+      - alert: PaasOrphanResources
+        expr: max by (kind) (paas_orphan_resources) > 0
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.kind }} CRDs reference a deleted Project or Environment"
+          description: "{{ $value }} {{ $labels.kind }} resources are orphaned (ADR-0082). Inspect the application-admin WARN log (storage-admin for Bucket) for the IDs; they are not deleted automatically."

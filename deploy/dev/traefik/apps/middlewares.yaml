@@ -1,0 +1,53 @@
+# Default middlewares for the tenant "apps" entryPoint (ADR-0080), applied via
+# ports.apps.http.middlewares in values.yaml. Values are the platform default;
+# tune per deployment. Per-IP limiting uses the connecting address, so the
+# Service in front of Traefik must preserve the client IP.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-ratelimit
+  namespace: traefik
+spec:
+  rateLimit:
+    average: 100
+    period: 1s
+    burst: 200
+---
+# Caps each tenant host as a whole, across all of its clients (noisy neighbor):
+# the per-IP limit above does not bound an app that has many clients. One
+# bucket per Host header, so default hostnames and custom domains alike.
+# Counted per Traefik replica, so the effective cap scales with the replica count.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-ratelimit-host
+  namespace: traefik
+spec:
+  rateLimit:
+    average: 1000
+    period: 1s
+    burst: 2000
+    sourceCriterion:
+      requestHost: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-body-limit
+  namespace: traefik
+spec:
+  buffering:
+    maxRequestBodyBytes: 10485760 # 10 MiB
+    memRequestBodyBytes: 1048576 # 1 MiB buffered in memory, rest spills to disk
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: apps-default
+  namespace: traefik
+spec:
+  chain:
+    middlewares:
+      - name: apps-ratelimit
+      - name: apps-ratelimit-host
+      - name: apps-body-limit

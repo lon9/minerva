@@ -1,0 +1,55 @@
+# Cilium-only companion to platform-expose.yaml. A workload cluster's node reaches a NodePort on a
+# Platform node that does not host the backend Pod: the Platform node SNATs the connection to its
+# cilium_host address and forwards it through the tunnel, where the packet carries the "world"
+# identity. A standard NetworkPolicy ipBlock never matches that (the CIDR identity is derived from
+# the source IP only for traffic that does not come through the tunnel), so the Services below need
+# an explicit fromEntities rule. kind-only: production fronts these with Traefik / a load balancer
+# (ADR-0097), where the source is the load balancer. Applied and removed together with
+# platform-expose.yaml (stack.sh expose_platform).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: platform-expose-s3, namespace: paas-storage}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: seaweedfs-filer}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "8333", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: platform-expose-zot, namespace: registry}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: zot}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: platform-expose-registry-token, namespace: registry}
+spec:
+  endpointSelector: {matchLabels: {app: registry-admin}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "8103", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: platform-expose-nats-tenant, namespace: nats-tenant}
+spec:
+  endpointSelector: {matchLabels: {app: nats-tenant}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "4222", protocol: TCP}]}]
+---
+# iam-authz has a NetworkPolicy (IMP-03) that admits Platform Namespaces and Traefik only, so the
+# NodePort a workload-only cluster's workload-auth dials for pkg/authz's fallback needs the same
+# fromEntities rule as the Services above.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: platform-expose-iam-authz, namespace: iam}
+spec:
+  endpointSelector: {matchLabels: {app: iam-authz}}
+  ingress:
+    - fromEntities: [world]
+      toPorts: [{ports: [{port: "9095", protocol: TCP}]}]

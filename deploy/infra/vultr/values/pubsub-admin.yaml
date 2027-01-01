@@ -1,0 +1,6 @@
+# One name, which the certificate covers: inside the Platform CoreDNS points it at the nats-tenant
+# Service, so pubsub-admin verifies it like any other client. The workload clusters' trigger
+# dispatchers get the same URL and reach it through the Platform's Traefik (TLS first, for SNI).
+config:
+  natsURL: tls://nats.__PLATFORM_DOMAIN__:4222
+  publicNATSURL: tls://nats.__PLATFORM_DOMAIN__:4222

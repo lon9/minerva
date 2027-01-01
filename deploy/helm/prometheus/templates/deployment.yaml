@@ -1,0 +1,134 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  labels:
+    app: prometheus
+spec:
+  # Fixed at 1, not values-driven - see values.yaml's persistence comment:
+  # Prometheus's local TSDB is a single-process store, same
+  # non-horizontally-scalable constraint as Jaeger's Badger (ADR-0040).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+      annotations:
+        # Prometheus reads prometheus.yml only at start; a changed config must roll the Pod.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: prometheus
+      securityContext:
+        runAsNonRoot: true
+        # The image's user is the name "nobody", which the kubelet cannot verify as non-root,
+        # so the numeric id (nobody) is required; fsGroup makes the PVC writable by it.
+        runAsUser: 65534
+        fsGroup: 65534
+      containers:
+        - name: prometheus
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/project-usage-rules.yml
+              subPath: project-usage-rules.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/orphan-resource-alerts.yml
+              subPath: orphan-resource-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/routing-alerts.yml
+              subPath: routing-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/target-down-alerts.yml
+              subPath: target-down-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/function-revision-alerts.yml
+              subPath: function-revision-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/etcd-quota-alerts.yml
+              subPath: etcd-quota-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/victorialogs-disk-alerts.yml
+              subPath: victorialogs-disk-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/seaweedfs-disk-alerts.yml
+              subPath: seaweedfs-disk-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/tenant-nats-storage-alerts.yml
+              subPath: tenant-nats-storage-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/alertmanager-alerts.yml
+              subPath: alertmanager-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/platform-health-alerts.yml
+              subPath: platform-health-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/cluster-physical-alerts.yml
+              subPath: cluster-physical-alerts.yml
+              readOnly: true
+            {{- if .Values.clusterAutoscaler.enabled }}
+            - name: config
+              mountPath: /etc/prometheus/rules/cluster-autoscaler-alerts.yml
+              subPath: cluster-autoscaler-alerts.yml
+              readOnly: true
+            {{- end }}
+            {{- if .Values.backupJobAlerts.etcdSnapshot }}
+            - name: config
+              mountPath: /etc/prometheus/rules/etcd-snapshot-missing-alerts.yml
+              subPath: etcd-snapshot-missing-alerts.yml
+              readOnly: true
+            {{- end }}
+            {{- if and .Values.platformAlerts.enabled .Values.backupJobAlerts.replicator }}
+            - name: config
+              mountPath: /etc/prometheus/rules/backup-replicator-missing-alerts.yml
+              subPath: backup-replicator-missing-alerts.yml
+              readOnly: true
+            {{- end }}
+            {{- if .Values.platformAlerts.enabled }}
+            - name: config
+              mountPath: /etc/prometheus/rules/metering-alerts.yml
+              subPath: metering-alerts.yml
+              readOnly: true
+            - name: config
+              mountPath: /etc/prometheus/rules/cluster-capacity-alerts.yml
+              subPath: cluster-capacity-alerts.yml
+              readOnly: true
+            {{- end }}
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: prometheus-data

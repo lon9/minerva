@@ -1,0 +1,11 @@
+storage:
+  storageClassName: local-path
+# A publicly certified certificate for nats.__PLATFORM_DOMAIN__ (wire/prereqs.sh), which tenant
+# applications trust without configuration. Platform clients reach the same name through CoreDNS.
+tls:
+  secretName: nats-tenant-tls
+  allowInsecure: false
+networkPolicy:
+  clientFrom:
+    # The workload clusters' trigger dispatchers arrive through Traefik too.
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}

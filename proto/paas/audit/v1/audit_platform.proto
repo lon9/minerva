@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package paas.audit.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/audit/v1;auditv1";
+
+import "google/protobuf/timestamp.proto";
+import "paas/audit/v1/audit.proto";
+
+// audit-log-design.md section 3.4 and chapter 5. Queries for Operators and trusted system services
+// (the same pattern as IamPlatformAdminService of ADR-0023). Exposed by cmd/audit-admin, but only
+// on an internal route that is not reachable externally (ForwardAuth with AuthN only). The guard is
+// the is_operator claim of the access token (ADR-0049) or the trusted system service claim; without
+// either, the result is PermissionDenied.
+//
+// It takes no project_id argument. It covers only platform-scope events under the fixed ID of the
+// internal Project (logins, Operator permission management, internal SAs), and there is no path
+// through which tenant data can be retrieved.
+service AuditPlatformAdminService {
+  rpc ListPlatformAuditEvents(ListPlatformAuditEventsRequest) returns (ListPlatformAuditEventsResponse);
+  rpc GetPlatformAuditEvent(GetPlatformAuditEventRequest) returns (AuditEvent);
+  // List of (project_id, archive destination bucket name) for Projects that have archiving enabled.
+  // The off-cluster replication Job (OPS-03, ADR-0137) uses it to enumerate the tenant buckets to
+  // replicate. It returns neither bucket contents nor credentials (Storage issues read credentials
+  // per bucket, which keeps the ADR-0051 property that audit itself cannot read the archive).
+  // The number of entries is bounded by the number of Projects with archiving enabled, so there is no paging.
+  rpc ListArchiveBuckets(ListArchiveBucketsRequest) returns (ListArchiveBucketsResponse);
+}
+
+message ListArchiveBucketsRequest {}
+
+message ArchiveBucket {
+  string project_id = 1;
+  // Logical name on Storage (RetentionPolicy.archive_bucket).
+  string bucket_name = 2;
+}
+
+message ListArchiveBucketsResponse {
+  repeated ArchiveBucket buckets = 1;
+}
+
+message ListPlatformAuditEventsRequest {
+  google.protobuf.Timestamp start_time = 1;
+  google.protobuf.Timestamp end_time = 2;
+  string actor_id = 3;
+  ActorType actor_type = 4;
+  string action = 5;
+  string resource_type = 6;
+  string resource_id = 7;
+  Outcome outcome = 8;
+  int32 page_size = 9;
+  string page_token = 10;
+}
+
+message ListPlatformAuditEventsResponse {
+  repeated AuditEvent events = 1;
+  string next_page_token = 2;
+}
+
+message GetPlatformAuditEventRequest {
+  string audit_event_id = 1;
+}

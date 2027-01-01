@@ -1,0 +1,68 @@
+# Postgres grants CONNECT and TEMPORARY on a new database to PUBLIC, so every
+# role could open every service's database (ADR-0158). CloudNativePG's Database
+# resource cannot declare database privileges; each owner revokes its own here.
+# Idempotent, and it waits for the operator to create the databases.
+{{- if and .Values.statementTimeout (not (regexMatch "^[0-9]+(ms|s|min)$" .Values.statementTimeout)) }}
+{{- fail "statementTimeout: a number and ms, s or min, such as 60s" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "postgres.grantsName" . }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: {{ .Values.revokePublicConnect.timeoutSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "postgres.grantsName" . }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # The postgres user of the CloudNativePG image.
+        runAsUser: 26
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: revoke
+          image: {{ .Values.imageName | quote }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              i=0
+              for db in $DATABASES; do
+                eval "password=\$PASSWORD_$i"
+                until PGPASSWORD="$password" psql "host=$PGHOST user=$db dbname=$db sslmode=require connect_timeout=5" \
+                    -v ON_ERROR_STOP=1 -c "REVOKE CONNECT, TEMPORARY ON DATABASE \"$db\" FROM PUBLIC"
+                    {{- if .Values.statementTimeout }} \
+                    -c "ALTER DATABASE \"$db\" SET statement_timeout = '{{ .Values.statementTimeout }}'"
+                    {{- end }}; do
+                  sleep 5
+                done
+                i=$((i+1))
+              done
+          env:
+            - name: PGHOST
+              value: {{ printf "%s-rw" .Values.clusterName | quote }}
+            - name: DATABASES
+              value: {{ $names := list }}{{ range .Values.databases }}{{ $names = append $names .name }}{{ end }}{{ join " " $names | quote }}
+            {{- range $i, $db := .Values.databases }}
+            - name: PASSWORD_{{ $i }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s%s" $.Values.passwordSecretPrefix $db.name }}
+                  key: password
+            {{- end }}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

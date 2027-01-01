@@ -1,0 +1,874 @@
+[
+  {
+    "name": "ai_analyze_failure",
+    "operator_only": false
+  },
+  {
+    "name": "ai_design_architecture",
+    "operator_only": false
+  },
+  {
+    "name": "ai_get_ai_run",
+    "operator_only": false
+  },
+  {
+    "name": "ai_get_ai_usage",
+    "operator_only": false
+  },
+  {
+    "name": "ai_get_effective_ai_credential",
+    "operator_only": false
+  },
+  {
+    "name": "application_create_application",
+    "operator_only": false
+  },
+  {
+    "name": "application_delete_application",
+    "operator_only": false
+  },
+  {
+    "name": "application_get_application",
+    "operator_only": false
+  },
+  {
+    "name": "application_get_auto_activate",
+    "operator_only": false
+  },
+  {
+    "name": "application_list_applications",
+    "operator_only": false
+  },
+  {
+    "name": "application_resume_application",
+    "operator_only": false
+  },
+  {
+    "name": "application_set_auto_activate",
+    "operator_only": false
+  },
+  {
+    "name": "application_suspend_application",
+    "operator_only": false
+  },
+  {
+    "name": "application_update_application",
+    "operator_only": false
+  },
+  {
+    "name": "audit_get_archive_signing_keys",
+    "operator_only": false
+  },
+  {
+    "name": "audit_get_audit_event",
+    "operator_only": false
+  },
+  {
+    "name": "audit_get_retention_policy",
+    "operator_only": false
+  },
+  {
+    "name": "audit_list_audit_events",
+    "operator_only": false
+  },
+  {
+    "name": "audit_update_retention_policy",
+    "operator_only": false
+  },
+  {
+    "name": "build_cancel_build",
+    "operator_only": false
+  },
+  {
+    "name": "build_create_source_upload",
+    "operator_only": false
+  },
+  {
+    "name": "build_get_build",
+    "operator_only": false
+  },
+  {
+    "name": "build_get_build_logs",
+    "operator_only": false
+  },
+  {
+    "name": "build_list_builds",
+    "operator_only": false
+  },
+  {
+    "name": "build_trigger_build",
+    "operator_only": false
+  },
+  {
+    "name": "config_create_config_revision",
+    "operator_only": false
+  },
+  {
+    "name": "config_delete_config_revision",
+    "operator_only": false
+  },
+  {
+    "name": "config_get_config_revision",
+    "operator_only": false
+  },
+  {
+    "name": "config_list_config_revisions",
+    "operator_only": false
+  },
+  {
+    "name": "database_create_database",
+    "operator_only": false
+  },
+  {
+    "name": "database_delete_database",
+    "operator_only": false
+  },
+  {
+    "name": "database_get_connection_info",
+    "operator_only": false
+  },
+  {
+    "name": "database_get_database",
+    "operator_only": false
+  },
+  {
+    "name": "database_get_limits",
+    "operator_only": false
+  },
+  {
+    "name": "database_get_usage",
+    "operator_only": false
+  },
+  {
+    "name": "database_list_backups",
+    "operator_only": false
+  },
+  {
+    "name": "database_list_databases",
+    "operator_only": false
+  },
+  {
+    "name": "database_list_restore_points",
+    "operator_only": false
+  },
+  {
+    "name": "database_read_database_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "database_rotate_database_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "database_start_database",
+    "operator_only": false
+  },
+  {
+    "name": "database_stop_database",
+    "operator_only": false
+  },
+  {
+    "name": "database_trigger_backup",
+    "operator_only": false
+  },
+  {
+    "name": "database_update_database",
+    "operator_only": false
+  },
+  {
+    "name": "function_activate_function_version",
+    "operator_only": false
+  },
+  {
+    "name": "function_create_function",
+    "operator_only": false
+  },
+  {
+    "name": "function_create_function_version",
+    "operator_only": false
+  },
+  {
+    "name": "function_delete_function",
+    "operator_only": false
+  },
+  {
+    "name": "function_deploy_function",
+    "operator_only": false
+  },
+  {
+    "name": "function_get_function",
+    "operator_only": false
+  },
+  {
+    "name": "function_get_function_source",
+    "operator_only": false
+  },
+  {
+    "name": "function_get_function_version",
+    "operator_only": false
+  },
+  {
+    "name": "function_invoke_function",
+    "operator_only": false
+  },
+  {
+    "name": "function_list_function_versions",
+    "operator_only": false
+  },
+  {
+    "name": "function_list_functions",
+    "operator_only": false
+  },
+  {
+    "name": "function_update_function",
+    "operator_only": false
+  },
+  {
+    "name": "git_credential_create_git_credential",
+    "operator_only": false
+  },
+  {
+    "name": "git_credential_delete_git_credential",
+    "operator_only": false
+  },
+  {
+    "name": "git_credential_get_git_credential",
+    "operator_only": false
+  },
+  {
+    "name": "git_credential_list_git_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "git_hub_app_complete_git_hub_installation",
+    "operator_only": false
+  },
+  {
+    "name": "git_hub_app_delete_git_hub_installation",
+    "operator_only": false
+  },
+  {
+    "name": "git_hub_app_get_git_hub_install_url",
+    "operator_only": false
+  },
+  {
+    "name": "git_hub_app_list_git_hub_installations",
+    "operator_only": false
+  },
+  {
+    "name": "git_hub_app_list_git_hub_repositories",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_create_custom_role",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_create_group",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_create_service_account",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_delete_custom_role",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_delete_group",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_delete_role_binding",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_delete_service_account",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_delete_workload_identity_binding",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_get_current_user",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_get_group",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_get_role",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_get_service_account",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_access_requests",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_group_members",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_groups",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_permissions",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_role_bindings",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_roles",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_service_account_permissions",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_service_accounts",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_users",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_list_workload_identity_bindings",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_reject_access_request",
+    "operator_only": false
+  },
+  {
+    "name": "iam_admin_remove_group_member",
+    "operator_only": false
+  },
+  {
+    "name": "job_create_job",
+    "operator_only": false
+  },
+  {
+    "name": "job_delete_job",
+    "operator_only": false
+  },
+  {
+    "name": "job_get_job",
+    "operator_only": false
+  },
+  {
+    "name": "job_list_job_runs",
+    "operator_only": false
+  },
+  {
+    "name": "job_list_jobs",
+    "operator_only": false
+  },
+  {
+    "name": "job_run_job",
+    "operator_only": false
+  },
+  {
+    "name": "job_update_job",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_create_k_v_store",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_delete_k_v_store",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_get_connection_info",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_get_k_v_store",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_list_k_v_stores",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_read_k_v_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_rotate_k_v_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_start_k_v_store",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_stop_k_v_store",
+    "operator_only": false
+  },
+  {
+    "name": "k_v_update_k_v_store",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_add_template_version",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_apply_manifest",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_create_template",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_delete_template",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_get_template",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_list_templates",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_plan_manifest",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_publish_template",
+    "operator_only": false
+  },
+  {
+    "name": "manifest_unpublish_template",
+    "operator_only": false
+  },
+  {
+    "name": "metering_get_organization_project_usage",
+    "operator_only": false
+  },
+  {
+    "name": "metering_get_project_usage",
+    "operator_only": false
+  },
+  {
+    "name": "metering_list_meters",
+    "operator_only": false
+  },
+  {
+    "name": "notification_get_unread_count",
+    "operator_only": false
+  },
+  {
+    "name": "notification_list_notifications",
+    "operator_only": false
+  },
+  {
+    "name": "notification_mark_all_as_read",
+    "operator_only": false
+  },
+  {
+    "name": "notification_mark_as_read",
+    "operator_only": false
+  },
+  {
+    "name": "organization_create_organization",
+    "operator_only": false
+  },
+  {
+    "name": "organization_get_organization",
+    "operator_only": false
+  },
+  {
+    "name": "organization_list_members",
+    "operator_only": false
+  },
+  {
+    "name": "organization_list_organizations",
+    "operator_only": false
+  },
+  {
+    "name": "organization_remove_member",
+    "operator_only": false
+  },
+  {
+    "name": "project_close_task",
+    "operator_only": false
+  },
+  {
+    "name": "project_create_environment",
+    "operator_only": false
+  },
+  {
+    "name": "project_create_project",
+    "operator_only": false
+  },
+  {
+    "name": "project_create_task",
+    "operator_only": false
+  },
+  {
+    "name": "project_delete_environment",
+    "operator_only": false
+  },
+  {
+    "name": "project_delete_project",
+    "operator_only": false
+  },
+  {
+    "name": "project_disable_service",
+    "operator_only": false
+  },
+  {
+    "name": "project_enable_service",
+    "operator_only": false
+  },
+  {
+    "name": "project_extend_task",
+    "operator_only": false
+  },
+  {
+    "name": "project_get_environment",
+    "operator_only": false
+  },
+  {
+    "name": "project_get_project",
+    "operator_only": false
+  },
+  {
+    "name": "project_get_task",
+    "operator_only": false
+  },
+  {
+    "name": "project_list_available_services",
+    "operator_only": false
+  },
+  {
+    "name": "project_list_enabled_services",
+    "operator_only": false
+  },
+  {
+    "name": "project_list_environments",
+    "operator_only": false
+  },
+  {
+    "name": "project_list_projects",
+    "operator_only": false
+  },
+  {
+    "name": "project_list_tasks",
+    "operator_only": false
+  },
+  {
+    "name": "project_undelete_project",
+    "operator_only": false
+  },
+  {
+    "name": "project_update_environment",
+    "operator_only": false
+  },
+  {
+    "name": "project_update_project",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_create_subscription",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_create_topic",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_delete_subscription",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_delete_topic",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_get_limits",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_get_subscription",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_get_topic",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_get_usage",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_issue_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_list_subscriptions",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_list_topics",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_peek_messages",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_publish_message",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_revoke_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_update_subscription",
+    "operator_only": false
+  },
+  {
+    "name": "pub_sub_update_topic",
+    "operator_only": false
+  },
+  {
+    "name": "registry_delete_repository",
+    "operator_only": false
+  },
+  {
+    "name": "registry_delete_tag",
+    "operator_only": false
+  },
+  {
+    "name": "registry_list_repositories",
+    "operator_only": false
+  },
+  {
+    "name": "registry_list_tags",
+    "operator_only": false
+  },
+  {
+    "name": "release_create_release",
+    "operator_only": false
+  },
+  {
+    "name": "release_get_release",
+    "operator_only": false
+  },
+  {
+    "name": "release_list_releases",
+    "operator_only": false
+  },
+  {
+    "name": "release_promote_release",
+    "operator_only": false
+  },
+  {
+    "name": "release_rollback_release",
+    "operator_only": false
+  },
+  {
+    "name": "routing_create_custom_domain",
+    "operator_only": false
+  },
+  {
+    "name": "routing_delete_custom_domain",
+    "operator_only": false
+  },
+  {
+    "name": "routing_get_custom_domain",
+    "operator_only": false
+  },
+  {
+    "name": "routing_get_limits",
+    "operator_only": false
+  },
+  {
+    "name": "routing_list_custom_domains",
+    "operator_only": false
+  },
+  {
+    "name": "routing_update_custom_domain",
+    "operator_only": false
+  },
+  {
+    "name": "routing_verify_custom_domain",
+    "operator_only": false
+  },
+  {
+    "name": "secret_create_secret",
+    "operator_only": false
+  },
+  {
+    "name": "secret_delete_secret",
+    "operator_only": false
+  },
+  {
+    "name": "secret_destroy_secret_version",
+    "operator_only": false
+  },
+  {
+    "name": "secret_disable_secret_version",
+    "operator_only": false
+  },
+  {
+    "name": "secret_enable_secret_version",
+    "operator_only": false
+  },
+  {
+    "name": "secret_get_secret",
+    "operator_only": false
+  },
+  {
+    "name": "secret_list_secret_versions",
+    "operator_only": false
+  },
+  {
+    "name": "secret_list_secrets",
+    "operator_only": false
+  },
+  {
+    "name": "secret_restore_secret",
+    "operator_only": false
+  },
+  {
+    "name": "secret_update_secret",
+    "operator_only": false
+  },
+  {
+    "name": "storage_create_bucket",
+    "operator_only": false
+  },
+  {
+    "name": "storage_delete_bucket",
+    "operator_only": false
+  },
+  {
+    "name": "storage_get_bucket",
+    "operator_only": false
+  },
+  {
+    "name": "storage_get_limits",
+    "operator_only": false
+  },
+  {
+    "name": "storage_get_object",
+    "operator_only": false
+  },
+  {
+    "name": "storage_get_storage_credentials",
+    "operator_only": false
+  },
+  {
+    "name": "storage_list_buckets",
+    "operator_only": false
+  },
+  {
+    "name": "storage_list_objects",
+    "operator_only": false
+  },
+  {
+    "name": "storage_put_object",
+    "operator_only": false
+  },
+  {
+    "name": "storage_restore_bucket",
+    "operator_only": false
+  },
+  {
+    "name": "storage_update_bucket",
+    "operator_only": false
+  },
+  {
+    "name": "volume_create_volume",
+    "operator_only": false
+  },
+  {
+    "name": "volume_delete_volume",
+    "operator_only": false
+  },
+  {
+    "name": "volume_get_volume",
+    "operator_only": false
+  },
+  {
+    "name": "volume_list_volumes",
+    "operator_only": false
+  },
+  {
+    "name": "volume_update_volume",
+    "operator_only": false
+  },
+  {
+    "name": "wait_for_resource",
+    "operator_only": false
+  },
+  {
+    "name": "workload_observability_get_workload_metrics",
+    "operator_only": false
+  },
+  {
+    "name": "workload_observability_query_workload_logs",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_create_workspace",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_delete_workspace",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_exec_command",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_get_exec",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_get_workspace",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_list_workspace_images",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_list_workspaces",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_read_file",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_start_exec",
+    "operator_only": false
+  },
+  {
+    "name": "workspace_write_file",
+    "operator_only": false
+  }
+]

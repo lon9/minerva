@@ -1,0 +1,375 @@
+syntax = "proto3";
+
+package paas.project.v1;
+
+option go_package = "github.com/lon9/minerva/proto/paas/project/v1;projectv1";
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "paas/common/v1/status.proto";
+import "paas/mcp/v1/annotations.proto";
+
+// project-service-design.md chapter 5. Project Service is a single process, so ProjectService is
+// defined in the single file project.proto (it is not split like IAM's common/admin/authz).
+
+service ProjectService {
+  rpc CreateProject(CreateProjectRequest) returns (Project) {
+    option (paas.mcp.v1.tool) = { description: "Creates a new Project with the given name under organization_id and returns it, including its newly assigned project_id. A Project is the top-level scope for environments, IAM RoleBindings, and enabled services, and always belongs to exactly one Organization (the caller must be a member of organization_id)." };
+  }
+  rpc GetProject(GetProjectRequest) returns (Project) {
+    option (paas.mcp.v1.tool) = { description: "Fetches a single Project by project_id. Returns an error if the caller lacks read access or no such project exists. Read status.phase (IN_PROGRESS, AVAILABLE, STOPPED, FAILED, DELETING, DELETED) and status.reason/message to tell whether it is done, still working or needs the user; FAILED and a reason the user has to fix (for example NonRootRequired) will not resolve by waiting." };
+  }
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Projects belonging to any Organization the caller is a member of, paginated via page_size/page_token. If organization_id is set, narrows the result to that single Organization (the caller must be a member of it). Authorization for acting on an individual project is enforced separately when acting on it, not at listing time." };
+  }
+  rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, recoverable: true, confirm_field: "project_id", description: "Schedules the Project identified by project_id for deletion: it moves to DELETE_REQUESTED and returns immediately, and nothing is removed during the grace period (30 days by default), which UndeleteProject can cancel. After the grace period every service cleans up its data, including Volumes and Databases with deletion protection on, and the Project becomes DELETED; that cannot be undone. The caller must re-confirm the project_id." };
+  }
+  rpc UndeleteProject(UndeleteProjectRequest) returns (Project) {
+    option (paas.mcp.v1.tool) = { description: "Cancels a pending deletion: restores the Project identified by project_id from DELETE_REQUESTED to ACTIVE and returns it. Fails with FAILED_PRECONDITION if the Project is not DELETE_REQUESTED, in particular once the grace period has ended and cleanup has started." };
+  }
+  rpc UpdateProject(UpdateProjectRequest) returns (Project) {
+    option (paas.mcp.v1.tool) = { description: "resource.etag is required: the etag from the latest read of the Project. An update without it is refused (INVALID_ARGUMENT); if the Project changed since that read it fails with ABORTED, so read it again and retry. Renames the Project identified by project_id and returns it. Only name can change: organization_id and cluster_id are fixed at creation. Fails with FAILED_PRECONDITION if the Project is not ACTIVE (a Project pending deletion cannot be renamed), INVALID_ARGUMENT if name is empty, and NOT_FOUND if no such Project exists." };
+  }
+
+  rpc CreateEnvironment(CreateEnvironmentRequest) returns (Environment) {
+    option (paas.mcp.v1.tool) = { description: "Creates a new Environment (e.g. staging, production) under project_id and returns it, including its newly assigned environment_id." };
+  }
+  rpc GetEnvironment(GetEnvironmentRequest) returns (Environment) {
+    option (paas.mcp.v1.tool) = { description: "Returns the Environment identified by environment_id under project_id. Fails with NOT_FOUND if the Environment does not exist or belongs to a different Project." };
+  }
+  rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Environments under project_id, paginated via page_size/page_token." };
+  }
+  rpc UpdateEnvironment(UpdateEnvironmentRequest) returns (Environment) {
+    option (paas.mcp.v1.tool) = { description: "resource.etag is required: the etag from the latest read of the Environment. An update without it is refused (INVALID_ARGUMENT); if the Environment changed since that read it fails with ABORTED, so read it again and retry. Renames the Environment identified by environment_id under project_id and returns it. Only name can change; the environment_id and the env-<environment_id> Namespace are untouched. Fails with ALREADY_EXISTS if another Environment of the Project already has that name, INVALID_ARGUMENT if name is empty, and NOT_FOUND if the Environment does not exist or belongs to a different Project." };
+  }
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "environment_id", description: "Permanently deletes the Environment identified by environment_id. This cannot be undone; the caller must re-confirm the environment_id. Does not delete the parent Project." };
+  }
+
+  // --- Task (unit of work, ADR-0157). The Environments owned by a Task are deleted at its deadline or by CloseTask. ---
+
+  rpc CreateTask(CreateTaskRequest) returns (Task) {
+    option (paas.mcp.v1.tool) = { description: "Creates a Task in project_id: a unit of temporary work that cleans up after itself. Create the Environments for the work with this task_id (create_environment), and pass it too when creating a Bucket, Secret, Topic, Subscription or CustomDomain that only this work needs (this also needs permission to delete it). When the Task expires, or close_task is called, the Environments are permanently deleted with everything in them, including Databases and KV data, and so are those resources, without asking anyone (Buckets and Secrets stay restorable for their grace period). Keep data that must survive out of the Task. The Task expires ttl_seconds from now (24 hours by default, between 5 minutes and 7 days; a child Task never outlives its parent)." };
+  }
+  rpc GetTask(GetTaskRequest) returns (Task) {
+    option (paas.mcp.v1.tool) = { description: "Returns a Task. status is AVAILABLE/Active while it is open, DELETING/Closing while its Environments are being deleted (DELETING/DeletionBlocked if something such as a protected Database refuses; status.message says what) and DELETED/Closed afterwards. A closed Task is removed after 90 days." };
+  }
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Tasks of project_id, newest first, paginated via page_size/page_token." };
+  }
+  rpc ExtendTask(ExtendTaskRequest) returns (Task) {
+    option (paas.mcp.v1.tool) = { description: "Moves the expiry of an open Task later, to ttl_seconds from now. It never moves it earlier, and no Task lives longer than 7 days from its creation (or past its parent)." };
+  }
+  rpc CloseTask(CloseTaskRequest) returns (Task) {
+    option (paas.mcp.v1.tool) = { destructive: true, confirm_field: "task_id", description: "Closes a Task and its child Tasks now: their Environments and everything in them, including Databases and KV data, are permanently deleted, and so are the Buckets, Secrets, Topics, Subscriptions and CustomDomains created with their task_id. Returns at once with status DELETING; wait for DELETED with wait_for_resource. If the wait returns BLOCKED, something refuses the deletion: report status.message. If you cannot confirm this, leave the Task open: it is closed when it expires." };
+  }
+
+  // --- Enabling / disabling services (ADR-0030, equivalent to enabling APIs in Google Cloud) ---
+
+  // Calls ServiceOperatorService.OnProjectServiceEnabled of the target service to prompt the service
+  // to obtain its own self-declared RoleBinding. On failure, the enablement record is removed as
+  // compensation (the same "grant immediately, roll back on failure" pattern as CreateProject in
+  // project_service.go).
+  rpc EnableService(EnableServiceRequest) returns (EnableServiceResponse) {
+    option (paas.mcp.v1.tool) = { description: "Enables a Control Plane service (e.g. notification, audit) for project_id, similar to enabling an API in Google Cloud. Triggers the target service to self-register the RoleBinding it needs; this RPC is not itself destructive, but a failed enablement is rolled back automatically." };
+  }
+  // Only deletes the enablement record. Granted RoleBindings are not revoked automatically
+  // (compatible with Google Cloud). It is a destructive operation, but not an irreversible deletion
+  // of data (the RoleBinding remains), so unlike other Delete operations it is not marked destructive.
+  rpc DisableService(DisableServiceRequest) returns (DisableServiceResponse) {
+    option (paas.mcp.v1.tool) = { description: "Disables a previously-enabled Control Plane service for project_id by removing its enablement record. Does not revoke any RoleBinding the service was granted - those remain until removed separately via IAM." };
+  }
+  rpc ListEnabledServices(ListEnabledServicesRequest) returns (ListEnabledServicesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Control Plane services currently enabled for project_id." };
+  }
+  // Returns the registered services that a Project can enable by itself (OPT_IN), with each
+  // service's self-declaration (description and dependencies) as it is. A tenant-facing filtered view
+  // based on IAM's registry (which is for Operators); it does not include internal endpoints and the like.
+  rpc ListAvailableServices(ListAvailableServicesRequest) returns (ListAvailableServicesResponse) {
+    option (paas.mcp.v1.tool) = { description: "Lists the Control Plane services that project_id can enable with EnableService, with each service's description and the other enableable services it depends on." };
+  }
+}
+
+message Project {
+  string project_id = 1;
+  string name = 2;
+  string created_by = 3;
+  google.protobuf.Timestamp create_time = 4;
+  google.protobuf.Timestamp update_time = 5;
+  // organization_id is the Organization this Project belongs to (required,
+  // immutable - ADR-0058 Decision 3/4). Set on creation via
+  // CreateProjectRequest.organization_id.
+  string organization_id = 6;
+  // state is the lifecycle state (ADR-0074 Decision 1). delete_request_time is
+  // set from DELETE_REQUESTED onward.
+  ProjectState state = 7;
+  google.protobuf.Timestamp delete_request_time = 8;
+  // grace_period_expire_time is when a DELETE_REQUESTED Project stops being
+  // restorable and its cleanup cascade starts (delete_request_time plus the
+  // grace period). Unset in every other state.
+  google.protobuf.Timestamp grace_period_expire_time = 9;
+  // cluster_id is the workload cluster every Environment and Application of
+  // this Project runs on (ADR-0097). Assigned once at creation (fill-first)
+  // and never changed.
+  string cluster_id = 10;
+  // status is the common view of state (ADR-0136); state stays because IAM
+  // authorization and ProjectStateChanged consumers decide from it. ACTIVE is
+  // AVAILABLE (IN_PROGRESS/Provisioning while the creator still sets it up),
+  // DELETE_REQUESTED is DELETING/DeleteRequested (restorable until
+  // grace_period_expire_time), DELETING is DELETING/Deleting - or
+  // DELETING/AwaitingOperator once the cascade has stalled - and DELETED is DELETED.
+  paas.common.v1.ResourceStatus status = 11;
+  // cluster_arch is the CPU architecture of that cluster, "amd64" or "arm64"
+  // (ADR-0144). Output only. Buildpacks builds, and so Function deployment
+  // from source, are not available on arm64.
+  string cluster_arch = 12;
+  // Opaque string. Required in resource.etag of UpdateProject, which fails with ABORTED if a changeable field has changed since it was read.
+  string etag = 13;
+}
+
+enum ProjectState {
+  PROJECT_STATE_UNSPECIFIED = 0;
+  // ACTIVE: normal operation.
+  PROJECT_STATE_ACTIVE = 1;
+  // DELETE_REQUESTED: DeleteProject was called; in the grace period, restorable
+  // with UndeleteProject.
+  PROJECT_STATE_DELETE_REQUESTED = 2;
+  // DELETING: the grace period ended and the cleanup cascade is running; not restorable.
+  PROJECT_STATE_DELETING = 3;
+  // DELETED: cleanup finished; a tombstone that keeps the Project ID from being reused.
+  PROJECT_STATE_DELETED = 4;
+}
+
+message UndeleteProjectRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the DELETE_REQUESTED Project to restore.", required: true }];
+}
+
+message CreateProjectRequest {
+  string name = 1 [(paas.mcp.v1.field) = { description: "Human-readable name for the new Project." }];
+  // organization_id is the Organization the new Project will belong to
+  // (required). The caller must be a member of this Organization -
+  // Project Service verifies this via
+  // OrganizationPlatformAdminService.CheckMembership before creating the
+  // Project (ADR-0058 Decision 4).
+  string organization_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Organization that will own the new Project. Required - the caller must already be a member of this Organization." }];
+}
+
+message UpdateProjectRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the ACTIVE Project to rename.", required: true }];
+  Project resource = 2 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 3 [(paas.mcp.v1.field) = { description: "Paths of the fields to change. Only \"name\" can be changed: the new name must not be empty." }];
+}
+
+message GetProjectRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to fetch.", required: true }];
+}
+
+// ADR-0058 Decision 5: filtered to the Projects belonging to any
+// Organization the caller (resolved from ForwardAuth headers, not a request
+// field) is a member of - replacing the former unconditional "return
+// everything" YAGNI placeholder (project-service-design.md chapters 5/8).
+message ListProjectsRequest {
+  int32 page_size = 1 [(paas.mcp.v1.field) = { description: "Maximum number of Projects to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 2 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  // organization_id, if set, narrows the result to Projects belonging to
+  // this single Organization instead of every Organization the caller is a
+  // member of. The caller must be a member of organization_id.
+  string organization_id = 3 [(paas.mcp.v1.field) = { description: "If set, narrows the result to Projects belonging to this single Organization instead of every Organization the caller is a member of. The caller must be a member of this Organization." }];
+}
+
+message ListProjectsResponse {
+  repeated Project projects = 1;
+  string next_page_token = 2;
+}
+
+message DeleteProjectRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to schedule for deletion. Must be re-supplied as the confirmation value.", required: true }];
+}
+
+message DeleteProjectResponse {}
+
+message Environment {
+  string environment_id = 1;
+  string project_id = 2;
+  string name = 3;
+  google.protobuf.Timestamp create_time = 4;
+  // cluster_id is the owning Project's workload cluster (ADR-0097), so a
+  // service holding only the Environment can pick the cluster to talk to.
+  string cluster_id = 5;
+  // Opaque string. Required in resource.etag of UpdateEnvironment, which fails with ABORTED if the resource changed since it was read.
+  string etag = 6;
+  // Provisioning state of the Environment (ADR-0136, DES-17). Output only. Filled in only by
+  // CreateEnvironment, GetEnvironment and ListEnvironments.
+  // Determined from the CRD conditions recorded by the Orchestrator. The CRD does not exist until a
+  // workload is created, and in the meantime it is IN_PROGRESS/AwaitingProvisioning. Empty (unknown)
+  // if the cluster is unreachable.
+  paas.common.v1.ResourceStatus status = 7;
+  // labels records who manages the Environment (ADR-0130 decision 16). Only the
+  // reserved key "paas.dev/managed-by" is accepted; `minerva apply --prune`
+  // deletes only resources carrying its own manager value.
+  map<string, string> labels = 8 [(paas.mcp.v1.field) = { description: "Only the reserved key \"paas.dev/managed-by\" is accepted: the identifier of the `minerva apply` manager that owns this Environment. `apply --prune` deletes only Environments that carry its own manager value." }];
+  // cluster_arch is the CPU architecture of that cluster, "amd64" or "arm64"
+  // (ADR-0144). Output only. Buildpacks builds, and so Function deployment
+  // from source, are not available on arm64.
+  string cluster_arch = 9;
+  // task_id is the Task that owns the Environment (ADR-0157): it is deleted when
+  // the Task expires or is closed. Empty for an Environment no Task owns. Output only.
+  string task_id = 10;
+}
+
+message CreateEnvironmentRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that will own the new Environment.", required: true }];
+  string name = 2 [(paas.mcp.v1.field) = { description: "Human-readable name for the new Environment, unique within the project." }];
+  map<string, string> labels = 3 [(paas.mcp.v1.field) = { description: "Optional. Only the reserved key \"paas.dev/managed-by\" is accepted (see Environment.labels)." }];
+  // task_id makes the new Environment owned by that open Task of the same
+  // Project (ADR-0157). Ownership is fixed at creation. Needs the permission to
+  // delete Environments too.
+  string task_id = 4 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of this Project that will own the Environment. The Environment and everything in it is permanently deleted when the Task expires or is closed. Ownership cannot be changed later." }];
+}
+
+message UpdateEnvironmentRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to update.", required: true }];
+  Environment resource = 3 [(paas.mcp.v1.field) = { description: "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected." }];
+  google.protobuf.FieldMask update_mask = 4 [(paas.mcp.v1.field) = { description: "Paths of the fields to change. Only \"name\" and \"labels\" can be changed: a new name must be unique within the project and not empty; labels replaces the whole label set (see Environment.labels)." }];
+}
+
+message GetEnvironmentRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to fetch.", required: true }];
+}
+
+message ListEnvironmentsRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose Environments to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Environments to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+  string name = 4 [(paas.mcp.v1.field) = { description: "Optional: only the Environment with exactly this name (names are unique within the project)." }];
+}
+
+message ListEnvironmentsResponse {
+  repeated Environment environments = 1;
+  string next_page_token = 2;
+}
+
+message DeleteEnvironmentRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Environment.", required: true }];
+  string environment_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Environment to permanently delete. Must be re-supplied as the confirmation value.", required: true }];
+}
+
+message DeleteEnvironmentResponse {}
+
+message EnabledService {
+  string project_id = 1;
+  string service_name = 2;
+  google.protobuf.Timestamp enable_time = 3;
+  string enabled_by = 4;
+  // Output only. Enablement is reflected into authorization asynchronously. While
+  // IN_PROGRESS(reason=Enabling), operations of that service may be rejected with
+  // FAILED_PRECONDITION. Wait until ListEnabledServices shows AVAILABLE.
+  // Do not call the target service to check while waiting (the rejection is cached for a few seconds).
+  paas.common.v1.ResourceStatus status = 5;
+}
+
+message EnableServiceRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to enable the service for.", required: true }];
+  string service_name = 2 [(paas.mcp.v1.field) = { description: "Name of the platform service to enable (e.g. \"notification\", \"audit\")." }];
+}
+
+message EnableServiceResponse {
+  EnabledService enabled_service = 1;
+}
+
+message DisableServiceRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project to disable the service for.", required: true }];
+  string service_name = 2 [(paas.mcp.v1.field) = { description: "Name of the platform service to disable. This removes the enablement record only; any RoleBindings the service granted are left in place." }];
+}
+
+message DisableServiceResponse {}
+
+message ListEnabledServicesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose enabled services to list.", required: true }];
+}
+
+message ListEnabledServicesResponse {
+  repeated EnabledService enabled_services = 1;
+}
+
+// AvailableService is one service a Project can enable.
+message AvailableService {
+  string service_name = 1;
+  string description = 2;
+  // required_services are the enableable services this one hard-depends on;
+  // EnableService enables them automatically. Services that are always on
+  // (e.g. iam) are omitted.
+  repeated string required_services = 3;
+  // optional_services are the enableable services this one soft-depends on:
+  // it works without them but gains features with them.
+  repeated string optional_services = 4;
+}
+
+message ListAvailableServicesRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose enableable services to list.", required: true }];
+}
+
+message ListAvailableServicesResponse {
+  repeated AvailableService services = 1;
+  // always_on_services names the registered services every Project has without
+  // EnableService, so a client can tell whether this installation has one.
+  repeated string always_on_services = 2;
+}
+
+// Task is a unit of temporary work (ADR-0157). It owns the Environments created
+// with its task_id and deletes them when it expires or is closed.
+message Task {
+  string task_id = 1;
+  string project_id = 2;
+  // parent_task_id is set on a child Task: closing the parent closes it too.
+  string parent_task_id = 3;
+  string description = 4;
+  // created_by is the principal that created the Task; client_id is the OAuth
+  // client it used, if any.
+  string created_by = 5;
+  string client_id = 6;
+  google.protobuf.Timestamp create_time = 7;
+  google.protobuf.Timestamp expire_time = 8;
+  // status is AVAILABLE/Active while open, DELETING/Closing or
+  // DELETING/DeletionBlocked while being cleaned up and DELETED/Closed afterwards.
+  paas.common.v1.ResourceStatus status = 9;
+  google.protobuf.Timestamp close_time = 10;
+}
+
+message CreateTaskRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project.", required: true }];
+  string description = 2 [(paas.mcp.v1.field) = { description: "Short description of the purpose of the work, shown to the people supervising it. Never put a secret in it: it is kept until 90 days after the Task closes.", required: true }];
+  string parent_task_id = 3 [(paas.mcp.v1.field) = { description: "Optional: id of an open Task of the same Project that this Task is part of." }];
+  int32 ttl_seconds = 4 [(paas.mcp.v1.field) = { description: "Optional: seconds until the Task expires, 300 to 604800 (7 days). Defaults to 86400 (24 hours)." }];
+  string request_id = 5 [(paas.mcp.v1.field) = { description: "Optional idempotency key, at most 128 characters. Retrying the call with the same request_id returns what the first call created instead of creating another. Use a fresh value (for example a UUID) per intended creation." }];
+}
+
+message GetTaskRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Task.", required: true }];
+  string task_id = 2 [(paas.mcp.v1.field) = { description: "Id of the Task.", required: true }];
+}
+
+message ListTasksRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project whose Tasks to list.", required: true }];
+  int32 page_size = 2 [(paas.mcp.v1.field) = { description: "Maximum number of Tasks to return in this page; the server may apply its own smaller cap." }];
+  string page_token = 3 [(paas.mcp.v1.field) = { description: "Opaque cursor from a previous response's next_page_token; omit to fetch the first page." }];
+}
+
+message ListTasksResponse {
+  repeated Task tasks = 1;
+  string next_page_token = 2;
+}
+
+message ExtendTaskRequest {
+  string project_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Project that owns the Task.", required: true }];
+  string task_id = 2 [(paas.mcp.v1.field) = { description: "Id of the open Task.", required: true }];
+  int32 ttl_seconds = 3 [(paas.mcp.v1.field) = { description: "The Task will expire this many seconds from now.", required: true }];
+}
+
+message CloseTaskRequest {
+  string task_id = 1 [(paas.mcp.v1.field) = { description: "Id of the Task to close. Must be re-supplied as the confirmation value.", required: true }];
+}

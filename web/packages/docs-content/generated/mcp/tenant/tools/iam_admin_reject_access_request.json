@@ -1,0 +1,18 @@
+{
+  "name": "iam_admin_reject_access_request",
+  "description": "Rejects an access request. No RoleBinding is created, and the caller is recorded as the decider. Requires the role binding create permission on the request's Project. The caller must re-confirm the access_request_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "access_request_id": {
+        "type": "string",
+        "description": "Id of the pending access request to reject. Must be re-supplied as the confirmation value."
+      }
+    },
+    "required": [
+      "access_request_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": false
+}

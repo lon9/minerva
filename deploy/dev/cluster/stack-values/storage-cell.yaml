@@ -1,0 +1,6 @@
+# The default StorageCell: the one SeaweedFS (installed by up.sh in paas-storage). Its in-cluster
+# endpoints come from _global.yaml (global.storage.internalS3Endpoint).
+# Traefik's local S3 ingress host (same as deploy/dev/cluster/storage.sh).
+publicS3Endpoint: http://s3.localtest.me:8000
+# stack.sh creates this Secret (s3-*/sts-* keys) from the SeaweedFS admin identity.
+credentialsSecretRef: {name: storage-cell-default, namespace: storage}

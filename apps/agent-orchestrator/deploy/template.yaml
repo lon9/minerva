@@ -1,0 +1,98 @@
+# manifest.yaml as a template (README.md says how to register and apply it). It names no
+# Project and no Environment: those chosen when it is applied are used.
+apiVersion: minerva.dev/v1
+kind: Volume
+metadata: {name: repo}
+spec:
+  sizeGb: 5
+  accessMode: VOLUME_ACCESS_MODE_READ_WRITE_MANY
+---
+# Keeps the work, so that it survives a restart. The issues are in it for 90 days.
+apiVersion: minerva.dev/v1
+kind: Database
+metadata: {name: agent-orchestrator}
+spec:
+  plan: DATABASE_PLAN_NANO
+  storageGb: 1
+---
+# Values are stored when the template is applied, never here.
+apiVersion: minerva.dev/v1
+kind: Secret
+metadata: {name: llm-api-key}
+---
+apiVersion: minerva.dev/v1
+kind: Secret
+metadata: {name: github-token}
+---
+apiVersion: minerva.dev/v1
+kind: Config
+metadata: {name: agent-orchestrator}
+spec:
+  data:
+    VOLUME_NAME: repo
+    WORKSPACE_IMAGE: ${workspace_image}
+    WORKSPACE_PLAN: ${workspace_plan}
+    LLM_BASE_URL: ${llm_base_url}
+    LLM_MODEL: ${llm_model}
+    GITHUB_REPOSITORY: ${repository}
+  databaseRefs:
+    - {name: DATABASE_URL, databaseId: agent-orchestrator, key: uri}
+    - {name: DATABASE_CA_CERT, databaseId: agent-orchestrator, key: ca.crt}
+  secretRefs:
+    - name: LLM_API_KEY
+      secret: llm-api-key
+      version: ${llm_key_version}
+    - name: GITHUB_TOKEN
+      secret: github-token
+      version: ${github_token_version}
+---
+apiVersion: minerva.dev/v1
+kind: Application
+metadata: {name: agent-orchestrator}
+spec:
+  # IAM is the default access: a caller needs application.applications.invoke.
+  # Measured on a small repository: 45 MiB and half a CPU at the peak. git needs more for
+  # a large one. The claude engine needs more too (README.md).
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  volumes:
+    - {volumeId: repo, mountPath: /repo}
+release:
+  image: ${app_image}
+  configRef: agent-orchestrator
+  container:
+    port: 8080
+    # Fails when the worker is stuck, and not when the database, GitHub or the LLM is away.
+    livenessProbe: {type: PROBE_TYPE_HTTP, path: /healthz, initialDelaySeconds: 60, periodSeconds: 30, failureThreshold: 4}
+---
+# The identity the Application acts as, with exactly the permissions it needs. It gets no
+# client secret. Whoever applies this must hold every permission below.
+apiVersion: minerva.dev/v1
+kind: ServiceAccount
+metadata: {name: agent-orchestrator}
+---
+apiVersion: minerva.dev/v1
+kind: Role
+metadata: {name: agent-orchestrator}
+spec:
+  permissionKeys:
+    - application.volumes.read
+    - project.environments.delete
+    - project.tasks.create
+    - project.tasks.delete
+    - workspace.workspaces.create
+    - workspace.workspaces.delete
+    - workspace.workspaces.exec
+    - workspace.workspaces.read
+    - workspace.workspaces.mountVolume
+---
+apiVersion: minerva.dev/v1
+kind: RoleBinding
+metadata: {name: agent-orchestrator}
+refs: {serviceAccount: agent-orchestrator, role: agent-orchestrator}
+---
+apiVersion: minerva.dev/v1
+kind: WorkloadIdentityBinding
+metadata: {name: agent-orchestrator}
+refs: {serviceAccount: agent-orchestrator, application: agent-orchestrator}

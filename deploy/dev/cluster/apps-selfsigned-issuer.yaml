@@ -1,0 +1,9 @@
+# Dev-only issuer for the tenant wildcard certificate. Production uses the
+# DNS-01 ACME issuer in deploy/cluster/cert-manager/apps-clusterissuer.yaml; a kind
+# cluster has no public DNS zone to solve against.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: apps-selfsigned
+spec:
+  selfSigned: {}

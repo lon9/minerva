@@ -1,0 +1,129 @@
+# Image is built and pushed outside this chart; nothing has a default so a
+# release can never silently run an unintended build.
+image:
+  repository: ""
+  tag: ""
+
+# Stateless (state lives in the workload clusters' CRDs), so it scales
+# horizontally behind Traefik.
+replicas: 2
+
+# Required by the process at startup (cmd/kv-admin/config.go); there are
+# no defaults.
+config:
+  # IamPlatformAdminService, used to self-grant project.environments.reader.
+  iamPlatformAdminAddr: ""
+  # Project Service's tenant API (the Traefik public entryPoint in production).
+  projectAddr: ""
+  # Optional; empty turns the KV quota (ADR-0097) off.
+  projectPlatformAdminAddr: ""
+  # Per-Project ceilings; 0 keeps the process defaults (10 KVStores, 2048 MiB of maxmemory in total).
+  maxKVStores: 0
+  maxTotalMaxmemoryMiB: 0
+  # Go duration such as "30s"; empty keeps the process default.
+  shutdownTimeout: ""
+
+# kv-admin's own trusted ServiceAccount (Client Credentials Grant). The
+# secret is read from an existing Secret, never a value.
+hydra:
+  tokenURL: ""
+  clientID: ""
+  clientSecretRef:
+    name: ""
+    key: ""
+
+# pkg/authz dials the node agent's socket first (ADR-0012); the directory is
+# iam-nodeagent's socketDir, mounted read-only. fallbackAddr is the direct
+# IAM Authz address used when the socket is unreachable; empty keeps the
+# process default.
+authz:
+  socketDir: /var/run/minerva
+  # GID of the socket file iam-nodeagent creates (its socketGID).
+  socketGID: 2000
+  fallbackAddr: ""
+
+# Audit recording. Off unless writerAddr is set; sourceService empty keeps the
+# process default ("kv").
+audit:
+  writerAddr: ""
+  sourceService: ""
+
+# The workload clusters this process reaches (ADR-0097). Leave `secretName` empty
+# for a single-cluster setup: the in-cluster config then serves the "default"
+# cluster. Otherwise `secretName` names an existing Secret holding one
+# "<cluster id>.kubeconfig" key per cluster. The Secret is mounted as a
+# directory and read again while the process runs, so a cluster that is added,
+# changed or removed there is served without a restart. The kubeconfigs must
+# reference their credentials with `tokenFile`, not embed them.
+kubeClusters:
+  secretName: ""
+  # Cluster IDs to mount a token for, declared before the cluster exists: a cluster added later with
+  # a listed ID needs no new Pod definition. Listing an ID needs `secretName`.
+  tokenClusterIDs: []
+  # Non-empty mounts one projected ServiceAccount token (kubelet renews it) for each cluster of
+  # `tokenClusterIDs` except "default", with the audience <prefix>-<cluster id>, at
+  # /var/run/secrets/minerva-workload/<cluster id>/token. A cluster's kubeconfig points `tokenFile`
+  # at its own path. Each workload apiserver trusts this cluster's issuer and only its own audience,
+  # so a token one cluster receives is not accepted by another (ADR-0097, ADR-0147); its
+  # workload-rbac binds this ServiceAccount as a User. Empty mounts nothing (the kubeconfig brings
+  # its own token).
+  tokenAudiencePrefix: ""
+  tokenExpirationSeconds: 3600
+
+# Required: admits ingress to both listeners from the Traefik namespace only,
+# since every caller (Console, CLI, Project Service, IAM) comes through
+# Traefik. Egress is left open (IAM, Project, Hydra, every workload cluster).
+networkPolicy:
+  traefikNamespace: ""
+  # Admits the /metrics scrape on the tenant port from Prometheus. No effect without traefikNamespace.
+  prometheusNamespace: ""
+
+# Per-cluster Collector (ADR-0099); empty leaves OTLP export to the SDK default.
+otlpEndpoint: ""
+
+# `http` is the tenant-facing listener behind Traefik. `serviceOperator` serves
+# ServiceOperatorService (ADR-0029) and must never sit behind the public entryPoint.
+service:
+  httpPort: 8128
+  serviceOperatorPort: 8129
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Horizontal scaling (docs/architecture/scalability-design.md 4.1). With autoscaling on the
+# Deployment omits `replicas` and the HPA owns the count; resources.requests.cpu
+# is the HPA's denominator. Off by default so a small install stays fixed-size.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  # Extra HPA metrics (autoscaling/v2 entries) for clusters that run a metrics adapter
+  # (prometheus-adapter, KEDA), e.g. a Pods metric for in-flight requests.
+  extraMetrics: []
+
+# minAvailable: 1. Rendered only when more than one replica can exist, since a
+# PDB on a single replica would block every node drain.
+podDisruptionBudget:
+  enabled: true
+
+# Soft spread (ScheduleAnyway) across nodes and zones: never blocks scheduling
+# on a one-node kind cluster, but separates replicas where there is room.
+topologySpread:
+  enabled: true
+  # Also over topology.kubernetes.io/zone. Only where every node has that label: without it the
+  # scheduler ignores the node, and the replicas are spread over nothing.
+  zones: false
+
+# The internal listeners (ServiceOperatorService and the Platform services) re-verify
+# the caller's bearer token instead of trusting ForwardAuth's headers alone
+# (ADR-0141 Decision 3). All three are required; audience is the gateway audience
+# (hydralogin.GatewayAudience, "minerva-gateway").
+jwt:
+  jwksURL: ""
+  issuer: ""
+  audience: ""

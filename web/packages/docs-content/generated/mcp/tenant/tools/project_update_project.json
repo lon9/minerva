@@ -1,0 +1,98 @@
+{
+  "name": "project_update_project",
+  "description": "resource.etag is required: the etag from the latest read of the Project. An update without it is refused (INVALID_ARGUMENT); if the Project changed since that read it fails with ABORTED, so read it again and retry. Renames the Project identified by project_id and returns it. Only name can change: organization_id and cluster_id are fixed at creation. Fails with FAILED_PRECONDITION if the Project is not ACTIVE (a Project pending deletion cannot be renamed), INVALID_ARGUMENT if name is empty, and NOT_FOUND if no such Project exists.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "Id of the ACTIVE Project to rename."
+      },
+      "resource": {
+        "type": "object",
+        "properties": {
+          "cluster_arch": {
+            "type": "string"
+          },
+          "cluster_id": {
+            "type": "string"
+          },
+          "create_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "delete_request_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "grace_period_expire_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PROJECT_STATE_UNSPECIFIED",
+              "PROJECT_STATE_ACTIVE",
+              "PROJECT_STATE_DELETE_REQUESTED",
+              "PROJECT_STATE_DELETING",
+              "PROJECT_STATE_DELETED"
+            ]
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "RESOURCE_PHASE_UNSPECIFIED",
+                  "RESOURCE_PHASE_IN_PROGRESS",
+                  "RESOURCE_PHASE_AVAILABLE",
+                  "RESOURCE_PHASE_FAILED",
+                  "RESOURCE_PHASE_STOPPED",
+                  "RESOURCE_PHASE_DELETING",
+                  "RESOURCE_PHASE_DELETED"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "update_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The new values of the fields named in update_mask; other fields are ignored. resource.etag is required: set it to the last read value, so a concurrent change is detected."
+      },
+      "update_mask": {
+        "type": "string",
+        "description": "Paths of the fields to change. Only \"name\" can be changed: the new name must not be empty."
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "destructive": false,
+  "operator_only": false
+}

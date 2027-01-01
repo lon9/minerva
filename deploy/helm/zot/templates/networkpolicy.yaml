@@ -1,0 +1,41 @@
+{{- if .Values.networkPolicy.allowedNamespaces }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zot
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: zot
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range .Values.networkPolicy.allowedNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+        {{- if .Values.networkPolicy.admitTenantBuildPods }}
+        # Build Pods push the image they built (ADR-0083). Namespace and Pod
+        # selectors in one peer are ANDed: only Build Pods of Environment
+        # namespaces, never the tenants' workloads.
+        - namespaceSelector:
+            matchExpressions:
+              - {key: paas.dev/project-id, operator: Exists}
+          podSelector:
+            matchExpressions:
+              - {key: paas.dev/build-id, operator: Exists}
+        {{- end }}
+        {{- if gt (int .Values.replicas) 1 }}
+        # A member proxies a request to the instance that owns the repository.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: zot
+        {{- end }}
+        {{- range .Values.networkPolicy.pullClientCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        - port: http
+{{- end }}

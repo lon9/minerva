@@ -1,0 +1,10 @@
+apiVersion: v2
+name: registry-cache
+description: >-
+  Pull-through cache zot for a workload cluster (ADR-0151, docs/design/zot-pull-through-cache-design.md).
+  zot's sync extension fetches an image from the Platform's zot on first request (onDemand) and
+  serves it from a local PVC afterwards. Release into the `registry-cache` namespace, which `clusters join`
+  creates together with the Secret that holds the sync credentials.
+type: application
+version: 0.1.0
+appVersion: "2.1.21"

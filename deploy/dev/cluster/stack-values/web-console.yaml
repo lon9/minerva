@@ -1,0 +1,23 @@
+image:
+  repository: ghcr.io/minerva/web-console
+  tag: 0.1.0
+# The SPA runs in the browser: these URLs are the host-side ones (port-forwards
+# of Hydra public :4444 and Traefik web :8000), not in-cluster names.
+config:
+  hydraPublicUrl: http://localhost:4444
+  # Hydra's issuer is the cluster-internal https name (iam-authz verifies the same string).
+  hydraIssuer: https://hydra-public.hydra.svc.cluster.local:4444/
+  hydraClientId: web-console
+  redirectUri: http://localhost:8000/auth/callback
+  # Same origin as the Console (Traefik routes /iam, /project, ... next to the SPA).
+  apiBaseUrl: ""
+  # Workloads (*.apps.localtest.me) are reached through the 8443 forward in stack.sh.
+  appsPublicPort: "8443"
+  # The public S3 endpoint storage-admin hands out (storage-admin.yaml publicS3Endpoint)
+  # is another origin from the Console; the enforced CSP must allow the browser to
+  # reach it when browsing a bucket (console_csp_test.go keeps the two in step).
+  cspConnectSrcExtra:
+    - http://s3.localtest.me:8000
+# IMP-03: the SPA is served through Traefik only.
+networkPolicy:
+  traefikNamespace: traefik

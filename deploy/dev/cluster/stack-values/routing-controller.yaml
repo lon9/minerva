@@ -1,0 +1,6 @@
+image:
+  repository: ghcr.io/minerva/routing-controller
+  tag: 0.1.0
+# routing.sh creates this ClusterIssuer with Pebble as the CA (the production issuer's name
+# and shape, deploy/cluster/cert-manager/custom-domains-clusterissuer.yaml).
+issuerName: custom-domains-acme-http01

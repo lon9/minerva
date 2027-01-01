@@ -1,0 +1,26 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clickhouse
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [clickhouse, clickhouse-keeper]}
+  policyTypes: [Ingress]
+  ingress:
+    # Replicas and Keepers talk to each other on every port (replication,
+    # Keeper client, Raft); nothing else reaches the interserver or Keeper ports.
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [clickhouse, clickhouse-keeper]}
+    {{- with .Values.networkPolicy.clientFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - {port: 9000}
+        - {port: 8123}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,1205 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # ready_for_review: the heavy jobs (go-integration, go-e2e, web-e2e) skip
+    # draft PRs, so they must run when a PR leaves draft.
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.5"
+  NODE_VERSION: "26"
+  PNPM_VERSION: "12.30.1"
+  BUF_VERSION: "1.72.0"
+  HELM_VERSION: "4.3.3"
+  # Matches the controller-runtime version in go.mod (mk/test.mk).
+  SETUP_ENVTEST_VERSION: "v0.25.1"
+  # Package test binaries of one `go test` run share one Ryuk reaper, which
+  # exits when none is connected; a package starting just then fails with
+  # 'unexpected container status "removing"'. Runners are thrown away after
+  # the job and the tests terminate their own containers, so Ryuk adds nothing.
+  TESTCONTAINERS_RYUK_DISABLED: "true"
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # dorny/paths-filter falls back to the GitHub API to list changed files
+    # (actions/checkout's default fetch-depth: 1 leaves no local history for
+    # git diff), which needs pull-requests: read beyond the workflow-wide
+    # contents: read.
+    permissions:
+      contents: read
+      pull-requests: read
+    # Every output is also forced to 'true' on push (to main): path filtering
+    # only trims PR runs, main always runs the full suite as a safety net for
+    # anything a filter misses.
+    outputs:
+      go: ${{ github.event_name == 'push' || steps.filter.outputs.go == 'true' }}
+      web: ${{ github.event_name == 'push' || steps.filter.outputs.web == 'true' }}
+      sdk_typescript: ${{ github.event_name == 'push' || steps.filter.outputs.sdk_typescript == 'true' }}
+      sdk_python: ${{ github.event_name == 'push' || steps.filter.outputs.sdk_python == 'true' }}
+      proto: ${{ github.event_name == 'push' || steps.filter.outputs.proto == 'true' }}
+      e2e_go: ${{ github.event_name == 'push' || steps.filter.outputs.e2e_go == 'true' }}
+      go_docker: ${{ github.event_name == 'push' || steps.filter.outputs.go_docker == 'true' }}
+      go_envtest: ${{ github.event_name == 'push' || steps.filter.outputs.go_envtest == 'true' }}
+      go_envtest_crds: ${{ github.event_name == 'push' || steps.filter.outputs.go_envtest_crds == 'true' }}
+      docs_drift: ${{ github.event_name == 'push' || steps.filter.outputs.docs_drift == 'true' }}
+      helm: ${{ github.event_name == 'push' || steps.filter.outputs.helm == 'true' }}
+      images: ${{ github.event_name == 'push' || steps.filter.outputs.images == 'true' }}
+      db_matrix: ${{ steps.db.outputs.matrix }}
+      db_any: ${{ steps.db.outputs.any }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          # Each filter lists only what its job's `go list -deps -test` closure
+          # (or generator inputs) actually reaches, so unrelated services
+          # (orchestrator, build, release, registry, application, mcp-adapter,
+          # cmd/, cli/, ...) do not trigger the heavy Docker-backed jobs.
+          # Re-check with `go list -deps -test <pkgs>` when a job gains a new
+          # internal dependency. A change to this workflow re-runs everything.
+          filters: |
+            # Inputs of the images-multiarch job: everything a platform binary
+            # is compiled from, and the image build and check files.
+            images:
+              - 'apis/**'
+              - 'cmd/**'
+              - 'db/**'
+              - 'pkg/**'
+              - 'proto/paas/**'
+              - 'sdk/go/**'
+              - 'services/**'
+              - 'deploy/images/**'
+              - 'mk/image.mk'
+              - 'Makefile'
+              - '.dockerignore'
+              - 'scripts/check-image-arch/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            # `scripts/ci-go-packages.sh unit` (go-unit). Beyond **/*.go it
+            # lists the non-Go files those packages embed.
+            go:
+              - '**/*.go'
+              - 'db/migrations/**'
+              - 'db/*/migrations/**'
+              - 'scripts/ci-go-packages.sh'
+              - '.golangci.yml'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - 'proto/paas/**'
+              - 'apps/**/go.mod'
+              - 'apps/**/go.sum'
+              # pkg/k3snode go:embeds these (cilium.yaml, install.sh, ...).
+              - 'pkg/k3snode/files/**'
+              # deploy/helmfile's tests regenerate the helmfiles from these manifests.
+              - 'deploy/dev/cluster/stack-values/releases*.tsv'
+              - 'deploy/helmfile/**'
+              # deploy/infra/vultr's tests render its shell, overlays and the dev stack's values.
+              - 'deploy/infra/vultr/**'
+              - 'deploy/infra/vultr-ha/**'
+              - 'deploy/dev/cluster/stack-values/**'
+              - '.github/workflows/ci.yml'
+            web:
+              - 'web/console/**'
+              - 'web/operator-console/**'
+              - 'web/packages/**'
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
+              - 'package.json'
+              - 'biome.json'
+              - '.github/workflows/ci.yml'
+            # TypeScript SDK (ADR-0152). sdk/testdata holds the golden fixtures shared with sdk/go.
+            sdk_typescript:
+              - 'sdk/typescript/**'
+              - 'sdk/testdata/**'
+              - 'proto/paas/**'
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
+              - 'package.json'
+              - '.github/workflows/ci.yml'
+            # Python SDK (ADR-0152). Generated code under sdk/python/src/paas is committed.
+            sdk_python:
+              - 'sdk/python/**'
+              - 'sdk/testdata/**'
+              - 'proto/paas/**'
+              - '.github/workflows/ci.yml'
+            proto:
+              - 'proto/paas/**'
+              - 'buf.yaml'
+              - 'buf.gen.yaml'
+            # Go code the Go E2E suite and the web console browser E2E harness
+            # depend on (`go list -deps -test ./e2e/...`, which includes
+            # e2e/devcluster): cmd/ and the services not listed here do not
+            # affect it.
+            e2e_go:
+              - 'e2e/**'
+              - 'db/**'
+              - 'pkg/**'
+              - 'apis/paas/**'
+              - 'cli/pkg/**'
+              - 'sdk/go/**'
+              - 'services/application/**'
+              - 'services/audit/**'
+              - 'services/build/**'
+              - 'services/config/**'
+              - 'services/database/**'
+              - 'services/function/**'
+              - 'services/iam/**'
+              - 'services/kv/**'
+              - 'services/workspace/**'
+              - 'services/metering/**'
+              - 'services/notification/**'
+              - 'services/orchestrator/**'
+              - 'services/organization/**'
+              - 'services/project/**'
+              - 'services/pubsub/**'
+              - 'services/registry/**'
+              - 'services/release/**'
+              - 'services/secret/**'
+              - 'services/routing/**'
+              - 'services/storage/**'
+              - 'services/workloadobs/**'
+              - 'proto/paas/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            # Docker-backed tests outside db/ and e2e/
+            # (`scripts/ci-go-packages.sh docker`).
+            # Their dependency closure is nearly the whole Go tree, so this
+            # lists the top-level trees rather than a minimal subset.
+            go_docker:
+              - 'apis/**'
+              - 'apps/**'
+              - 'cmd/**'
+              - 'db/**'
+              - 'pkg/**'
+              - 'proto/paas/**'
+              - 'sdk/go/**'
+              - 'services/**'
+              - 'scripts/ci-go-packages.sh'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            # The CRD schema suite of the go-envtest-crds job (apis/...).
+            go_envtest_crds:
+              - 'apis/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            # The envtest suites of the go-envtest job.
+            go_envtest:
+              - 'apis/**'
+              - 'db/**'
+              - 'deploy/cluster/admission/**'
+              - 'deploy/cluster/cilium/**'
+              - 'deploy/helm/workload-rbac/**'
+              - 'pkg/**'
+              - 'proto/paas/**'
+              - 'services/build/**'
+              - 'services/function/**'
+              - 'services/iam/**'
+              - 'services/orchestrator/**'
+              - 'services/routing/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            # Inputs of `make docs` (buf generate, the three *-docgen
+            # commands, generate-sdk-docs.sh): proto, cli/, cli-operator/,
+            # services/mcp-adapter/ and sdk/go/ are their only in-repo Go deps.
+            docs_drift:
+              - 'apis/**'
+              - 'proto/paas/**'
+              - 'buf.yaml'
+              - 'buf.gen.yaml'
+              - 'sdk/python/scripts/**'
+              - 'sdk/python/uv.lock'
+              - 'cli/**'
+              - 'cli-operator/**'
+              - 'pkg/auditarchive/**'
+              - 'services/mcp-adapter/**'
+              - 'sdk/go/**'
+              - 'web/packages/docs-content/**'
+              - 'scripts/generate-sdk-docs.sh'
+              # docs/guides/rpc-reference.md reads handler bodies and permission constants.
+              - 'scripts/gen-rpc-reference.py'
+              - 'docs/guides/rpc-reference.md'
+              # make docs-check scans every tracked *.md (links, anchors, inline-code repo paths, docs/README.md index coverage).
+              - 'scripts/check-docs-links.py'
+              - 'scripts/docs-links-baseline.txt'
+              - '**/*.md'
+              - 'services/**'
+              - 'pkg/**'
+              - 'Makefile'
+              - 'mk/codegen.mk'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            # db/... integration shards. Each lists the packages in that
+            # shard's `go list -deps -test` closure. db_common is what every
+            # shard shares (the db root package with its embedded migrations,
+            # the testcontainers helpers, and the Go module files).
+            db_repo:
+              - 'db/*.go'
+              - 'db/migrations/**'
+              - 'db/dbtest/**'
+              - 'db/internal/**'
+              - 'db/repo/**'
+              - 'pkg/dbconfig/**'
+              - 'pkg/dbmigrate/**'
+              - 'pkg/dbquery/**'
+              - 'pkg/etag/**'
+              - 'pkg/fieldmask/**'
+              - 'pkg/managedlabel/**'
+              - 'pkg/rbac/**'
+              - 'pkg/secretbox/**'
+              - 'pkg/secretref/**'
+              - 'proto/paas/api/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            db_auditch:
+              - 'db/audit/**'
+              - 'db/auditch/**'
+              - 'db/internal/**'
+              - 'pkg/dbconfig/**'
+              - 'pkg/dbmigrate/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+            helm:
+              - 'deploy/helm/**'
+              - '.github/workflows/ci.yml'
+            # Every db package except db/repo and db/auditch (see the
+            # "Select db shards" step), so any file under db/ triggers it.
+            db_other:
+              - 'db/**'
+              - 'scripts/ci-go-packages.sh'
+              - 'pkg/apipage/**'
+              - 'pkg/clusterarch/**'
+              - 'pkg/dbconfig/**'
+              - 'pkg/dbmigrate/**'
+              - 'pkg/dbquery/**'
+              - 'pkg/etag/**'
+              - 'pkg/fieldmask/**'
+              - 'pkg/managedlabel/**'
+              - 'pkg/rbac/**'
+              - 'pkg/secretbox/**'
+              - 'pkg/secretref/**'
+              - 'pkg/valkeykey/**'
+              - 'pkg/workloadid/**'
+              - 'proto/paas/api/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/workflows/ci.yml'
+      # Builds the go-integration matrix from the per-shard filters, so a
+      # shard whose packages did not change is not scheduled at all.
+      - name: Select db shards
+        id: db
+        env:
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ steps.filter.outputs.db_repo }}
+          AUDITCH: ${{ steps.filter.outputs.db_auditch }}
+          OTHER: ${{ steps.filter.outputs.db_other }}
+        run: |
+          [ "$EVENT" = push ] && REPO=true AUDITCH=true OTHER=true
+          entries=()
+          [ "$REPO" = true ] && entries+=('{"shard":"db/repo","key":"db-repo","pkgs":"./db/repo"}')
+          [ "$AUDITCH" = true ] && entries+=('{"shard":"db/auditch","key":"db-auditch","pkgs":"./db/auditch"}')
+          # "other" is every db package not in a dedicated shard, resolved by
+          # `go list` in the test job so a new db package is picked up
+          # without editing this list.
+          # The slowest packages of that remainder (each 4-7 minutes of
+          # testcontainers setup) get their own runners so the remainder
+          # stays under the job timeout. Keep in step with db_shard_re in
+          # scripts/ci-go-packages.sh; they share the db_other filter.
+          [ "$OTHER" = true ] && entries+=('{"shard":"db/projectrepo","key":"db-projectrepo","pkgs":"./db/projectrepo"}')
+          [ "$OTHER" = true ] && entries+=('{"shard":"db/auditchrepo + notificationrepo","key":"db-auditch-notification-repo","pkgs":"./db/auditchrepo ./db/notificationrepo"}')
+          [ "$OTHER" = true ] && entries+=('{"shard":"db (other)","key":"db-other","pkgs":"$(scripts/ci-go-packages.sh db-other)"}')
+          matrix="[$(IFS=,; echo "${entries[*]}")]"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "any=$([ ${#entries[@]} -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  # The path filters above are hand-maintained. This fails when a job's real
+  # `go list -deps -test` closure (including //go:embed files) contains a file
+  # that none of its filter globs match, i.e. when a PR touching that file
+  # would silently skip the job. Add the reported directories to the filter.
+  ci-filters:
+    name: CI path filters cover Go dependencies
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - run: go run ./scripts/check-ci-filters
+
+  # ADR-0143 decision 5: once a release (a `v*` tag) exists, a migration that shipped in it
+  # must never change. Before the first release the script passes. Runs on every PR (a few
+  # seconds), not behind a path filter, so a migration moved or renamed outside db/ is caught.
+  migrations-append-only:
+    name: Released migrations are append-only
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tags are needed to find the last release.
+          fetch-depth: 0
+      - run: scripts/check-migrations-append-only.sh
+
+  go-unit:
+    name: Go unit tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # setup-go's built-in cache is keyed on go.sum only and is never
+          # re-saved once it exists, so the first job to finish (the docs
+          # drift check, which compiles almost nothing) froze a ~136 MB
+          # cache with an empty build cache. Manage it explicitly below.
+          cache: false
+      # Build cache is restored on every run but saved only from main, so PR
+      # runs read main's cache without filling the repo's 10 GB cache quota.
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-unit-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-unit-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-unit-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      # The deploy/helm chart tests and deploy/dev/cluster/stack-values render
+      # wrapper charts, which need their upstream dependencies in charts/
+      # (not committed). helm is pinned (HELM_VERSION) rather than taking whatever
+      # ubuntu-latest ships, so these tests render with the version developers run locally.
+      - uses: azure/setup-helm@v4
+        with:
+          version: v${{ env.HELM_VERSION }}
+      - name: Fetch Helm chart dependencies
+        run: |
+          grep -rhoE 'repository: *https?://[^ ]+' deploy/helm/*/Chart.yaml \
+            | awk '{print $2}' | sort -u | while read -r url; do
+              helm repo add "repo-$(echo "$url" | md5sum | cut -c1-8)" "$url"
+            done
+          for chart in deploy/helm/*/; do
+            if grep -q '^dependencies:' "${chart}Chart.yaml"; then
+              helm dependency build "$chart"
+            fi
+          done
+      - run: go vet ./...
+      - run: go build ./...
+      # Everything that needs neither Docker nor envtest. db/, e2e/, the
+      # Docker-backed services and the envtest suites have their own jobs.
+      - run: go test $(scripts/ci-go-packages.sh unit)
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # Docker-backed tests outside db/ and e2e/: the cmd/ entrypoints and the
+  # services whose tests start testcontainers (pubsub, storage/seaweedfs,
+  # audit). Locally ~6 minutes, so they get their own runner. Package
+  # parallelism is capped because testcontainers' host ports are sometimes
+  # never forwarded when many containers start at once (AGENTS.md).
+  go-docker:
+    name: Go Docker-backed tests (cmd/, services, apps)
+    needs: changes
+    if: needs.changes.outputs.go_docker == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-docker-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-docker-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-docker-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - run: go test -p 3 $(scripts/ci-go-packages.sh docker)
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # Suites that run against a real kube-apiserver/etcd (envtest, no Docker).
+  # Without KUBEBUILDER_ASSETS they skip themselves and pass vacuously, which
+  # is why go-unit cannot cover them. Mirrors mk/test.mk (test-crds,
+  # test-admission, test-orchestrator, test-routing-controller).
+  go-envtest:
+    name: Go envtest suites (admission, build, orchestrator, routing)
+    needs: changes
+    if: needs.changes.outputs.go_envtest == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-envtest-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-envtest-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-envtest-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - name: Download envtest binaries
+        run: echo "KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@"${SETUP_ENVTEST_VERSION}" use -p path)" >> "$GITHUB_ENV"
+      # -p 1: each package starts its own kube-apiserver, and starting several
+      # at once timed out in waitForDefaultNamespace locally. ~3.5 minutes.
+      - run: go test -p 1 ./deploy/cluster/admission/... ./services/build/... ./services/orchestrator/...
+      # Certificate/IngressRoute are stand-in CRDs here (mk/test.mk).
+      - run: go test ./services/routing/ -run CustomDomainReconciler
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # The CRD schema suite (make test-crds). Every test starts its own
+  # kube-apiserver, so apis/... alone takes ~13 minutes locally and exceeds
+  # go test's default 10 minute timeout; it gets its own job and timeout.
+  go-envtest-crds:
+    name: Go envtest CRD schema suite (apis)
+    needs: changes
+    if: needs.changes.outputs.go_envtest_crds == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-envtest-crds-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-envtest-crds-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-envtest-crds-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - name: Download envtest binaries
+        run: echo "KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@"${SETUP_ENVTEST_VERSION}" use -p path)" >> "$GITHUB_ENV"
+      - run: go test -timeout 40m ./apis/...
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # Builds the web-console image (pnpm install + build inside Docker): ~6
+  # minutes locally, so it runs on main only and never delays a pull request.
+  go-web-console-image:
+    name: Go web-console image build test (main only)
+    needs: changes
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-web-console-image-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-web-console-image-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-web-console-image-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - run: go test $(scripts/ci-go-packages.sh web-console-image)
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # ADR-0144: the platform images are multi-arch. Every PR cross-compiles every
+  # command for arm64 (amd64 is compiled by go-unit) and checks one real
+  # manifest list per image kind statically. Nothing arm64 runs and nothing is
+  # pushed; the manual images-arm64.yml workflow starts the images.
+  images-multiarch:
+    name: Multi-arch images (cross-compile and static check)
+    needs: changes
+    if: needs.changes.outputs.images == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # The default docker driver of the runner cannot build a manifest list.
+      - uses: docker/setup-buildx-action@v3
+      - name: Cross-compile every command for arm64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath ./cmd/...
+      - name: Build multi-arch images of one service and the sidecar
+        run: |
+          make image-project-admin PLATFORMS=linux/amd64,linux/arm64
+          make image-registry-s3-credentials PLATFORMS=linux/amd64,linux/arm64
+      - name: Check the manifests and ELF headers
+        run: |
+          go run ./scripts/check-image-arch -binary /service tmp/oci/project-admin.tar
+          go run ./scripts/check-image-arch -binary /registry-s3-credentials tmp/oci/registry-s3-credentials.tar
+
+  # db/... is split into shards so the two heaviest packages (db/repo,
+  # db/auditch - each ~4 minutes of testcontainers-go setup/teardown) run on
+  # their own runner instead of contending for CPU with everything else.
+  # Measured before this split: the combined "go test ./db/... ./e2e/..."
+  # step alone took ~9m20s and was the critical path of the whole workflow.
+  go-integration:
+    name: Go integration tests (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.db_any == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.db_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-integration-${{ matrix.key }}-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-integration-${{ matrix.key }}-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-integration-${{ matrix.key }}-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      # testcontainers-go needs a reachable Docker daemon; GitHub-hosted
+      # ubuntu-latest runners already have one running, no service needed.
+      - run: go test ${{ matrix.pkgs }}
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  go-e2e:
+    name: Go E2E tests (e2e/...)
+    needs: changes
+    if: needs.changes.outputs.e2e_go == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-e2e-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-e2e-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-e2e-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      # Without it the Database, KV, Volume, Function and deletion flows skip themselves and pass vacuously.
+      - name: Download envtest binaries
+        run: echo "KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@"${SETUP_ENVTEST_VERSION}" use -p path)" >> "$GITHUB_ENV"
+      - run: go test -timeout 25m ./e2e/...
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # TypeScript SDK (ADR-0152): typecheck + unit tests with the golden fixtures. The Kind
+  # integration tests are skipped here (they need MINERVA_SDK_IT=1 and a running stack).
+  sdk-typescript:
+    name: TypeScript SDK typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.sdk_typescript == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @minerva/sdk typecheck
+      - run: pnpm --filter @minerva/sdk test
+
+  # Python SDK (ADR-0152): lint + mypy + unit tests with the golden fixtures. The Kind integration
+  # tests are skipped here (they need MINERVA_SDK_IT=1 and a running stack).
+  sdk-python:
+    name: Python SDK lint + typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.sdk_python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy src/minerva_sdk tests
+      - run: uv run pytest --cov=minerva_sdk --cov-branch
+
+  web-unit:
+    name: Web console unit tests + typecheck
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Biome lint + format check (biome.json); fix locally with `pnpm fmt:web`.
+      - run: pnpm lint:web
+      - run: pnpm --filter @minerva/web-console typecheck
+      - run: pnpm --filter @minerva/web-console test
+      - run: pnpm --filter @minerva/operator-console typecheck
+      - run: pnpm --filter @minerva/operator-console test
+      # Mock handlers are generated from the proto GenService list, so this
+      # also catches a proto change that breaks the generator (6a).
+      - run: pnpm --filter @minerva/mocks typecheck
+      - run: pnpm --filter @minerva/mocks test
+      # Production bundles must not contain MSW / mock IdP code.
+      - run: pnpm --filter @minerva/web-console build
+      - run: pnpm --filter @minerva/operator-console build
+      - run: pnpm --filter @minerva/mocks check:dist
+
+  # Backend-less UI tests (axe, keyboard, journeys) against the Vite dev servers
+  # in mock mode. No Go, Postgres or Hydra: runs on web changes only.
+  #
+  # The suite takes ~10 min on a free 16 GB machine and ~3x that on a 2 vCPU
+  # runner, so it is split into shards that each stay well under the timeout.
+  # Every shard is defined as "everything the others do not take" (a negated
+  # file pattern or --grep-invert), so a new spec or test lands in a shard by
+  # construction instead of being silently skipped. The web-ui-mock job below
+  # keeps the original check name and fails unless every shard passed.
+  web-ui-mock-shard:
+    name: Web console UI tests on mocks shard (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.web == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: visual-env
+            files: 'visual\.spec\.ts'
+            grep: 'Environment-scoped'
+            grep_invert: ''
+          - shard: visual-rest
+            files: 'visual\.spec\.ts'
+            grep: ''
+            grep_invert: 'Environment-scoped'
+          - shard: a11y-light
+            files: 'accessibility\.spec\.ts'
+            grep: 'light'
+            grep_invert: ''
+          - shard: a11y-dark
+            files: 'accessibility\.spec\.ts'
+            grep: ''
+            grep_invert: 'light'
+          - shard: rest
+            files: '^(?!.*(visual|accessibility)\.spec\.ts)'
+            grep: ''
+            grep_invert: ''
+    # The visual baselines (web/e2e/tests-mock/visual.spec.ts-snapshots) are
+    # rendered in this image, so the job runs in it too: host fonts differ.
+    # Keep the tag equal to @playwright/test in web/e2e/package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      # Chromium needs a real /dev/shm; the default 64MB makes pages stall in Docker.
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: web/e2e
+      - name: Run the shard
+        shell: bash
+        working-directory: web/e2e
+        env:
+          SHARD_FILES: ${{ matrix.files }}
+          SHARD_GREP: ${{ matrix.grep }}
+          SHARD_GREP_INVERT: ${{ matrix.grep_invert }}
+        run: |
+          args=("$SHARD_FILES")
+          if [ -n "$SHARD_GREP" ]; then args+=(--grep "$SHARD_GREP"); fi
+          if [ -n "$SHARD_GREP_INVERT" ]; then args+=(--grep-invert "$SHARD_GREP_INVERT"); fi
+          npx playwright test -c playwright.mock.config.ts "${args[@]}"
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-mock-test-results-${{ matrix.shard }}
+          path: web/e2e/test-results
+          retention-days: 7
+
+  # Keeps the original check name for the sharded job above.
+  web-ui-mock:
+    name: Web console UI tests on mocks (Playwright)
+    needs: [changes, web-ui-mock-shard]
+    if: always() && needs.changes.outputs.web == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        env:
+          SHARDS_RESULT: ${{ needs.web-ui-mock-shard.result }}
+        run: |
+          echo "shards: $SHARDS_RESULT"
+          test "$SHARDS_RESULT" = success
+
+  web-e2e:
+    name: Web console browser E2E (Playwright)
+    needs: changes
+    if: (needs.changes.outputs.e2e_go == 'true' || needs.changes.outputs.web == 'true') && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: web-e2e-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            web-e2e-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            web-e2e-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      # web/e2e is deliberately its own pnpm workspace root (web/e2e/pnpm-workspace.yaml),
+      # separate from the repo-root workspace (see web/e2e/README.md). Its Playwright
+      # harness builds web/console via pnpm from the repo root first, so both are installed.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: web/e2e
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/e2e/pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+        working-directory: web/e2e
+      - name: Install Playwright OS dependencies (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+        working-directory: web/e2e
+      - run: pnpm test
+        working-directory: web/e2e
+      # The visual baselines are chromium-linux renders, so the runner's own
+      # actual/diff images are the only trustworthy source for refreshing them.
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-test-results
+          path: web/e2e/test-results
+          retention-days: 7
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # OPS-10: every chart under deploy/helm must pass `helm lint` (the chart tests under
+  # deploy/helm run in go-unit; this catches template and Chart.yaml errors they do not render).
+  helm-lint:
+    name: helm lint
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+        with:
+          version: v${{ env.HELM_VERSION }}
+      - name: Lint every chart
+        run: |
+          fail=0
+          for c in deploy/helm/*/; do
+            [ -f "$c/Chart.yaml" ] || continue
+            helm lint "$c" || fail=1
+          done
+          exit $fail
+
+  # OPS-10: fail on a vulnerability the code actually reaches (govulncheck call-graph
+  # analysis, not every advisory on a required module). Fix by bumping the module, or Go in
+  # GO_VERSION (stdlib findings are fixed by a Go patch release).
+  govulncheck:
+    name: govulncheck
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - run: govulncheck ./...
+
+  # The module is lint- and format-clean, so every finding fails the job (no only-new-issues).
+  # Rule set and exclusions: .golangci.yml. Locally: `make lint PKG=./services/<svc>/...`.
+  golangci-lint:
+    name: golangci-lint
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    # Two lint runs (module + sdk/go) plus cache save; must exceed run.timeout in .golangci.yml.
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      # Same scheme as go-unit: restored on every run, saved only from main. The linter's own
+      # analysis cache rides along; the action's built-in cache is off (skip-cache) because it
+      # would also save from PR runs and eat the repo's cache quota.
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-lint-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-lint-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            go-lint-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          skip-cache: true
+      # sdk/go is its own module (go.work member), so the run above does not reach it.
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          skip-cache: true
+          working-directory: sdk/go
+          args: --config ${{ github.workspace }}/.golangci.yml
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          skip-cache: true
+          working-directory: apps/agent-orchestrator
+          args: --config ${{ github.workspace }}/.golangci.yml
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # Cheap checks that need no build and no path filter: workflow syntax (actionlint also runs
+  # shellcheck over `run:` blocks), go.mod/go.sum tidiness of every go.work module, and
+  # mise.toml agreeing with the versions pinned in this file.
+  hygiene:
+    name: Repo hygiene (actionlint, go mod tidy, tool versions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - run: ./scripts/check-tool-versions.sh
+      - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+      - run: actionlint
+      - name: go mod tidy is a no-op in every go.work module
+        run: |
+          for m in . proto/paas sdk/go apps/agent-orchestrator; do
+            (cd "$m" && go mod tidy -diff)
+          done
+
+  buf-lint:
+    name: buf lint
+    needs: changes
+    if: needs.changes.outputs.proto == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: ${{ env.BUF_VERSION }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - run: buf lint
+
+  buf-breaking:
+    name: buf breaking (against main)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.proto == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: ${{ env.BUF_VERSION }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      # Informational only while pre-release (AGENTS.md "Compatibility
+      # policy"): breaking proto changes are allowed. Step-level (not
+      # job-level) continue-on-error keeps the check green instead of red.
+      # Drop it when the first release is cut.
+      - run: buf breaking --against ".git#branch=origin/main"
+        continue-on-error: true
+
+  docs-drift:
+    name: Generated reference docs drift check
+    needs: changes
+    if: needs.changes.outputs.docs_drift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Cache is managed explicitly below (see go-unit).
+          cache: false
+      - name: Restore Go build cache
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: docs-drift-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            docs-drift-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
+            docs-drift-${{ runner.os }}-go${{ env.GO_VERSION }}-
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: ${{ env.BUF_VERSION }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Versions pinned to match this repo's own generated output
+      # (proto/paas/**/*.pb.go, web/packages/docs-content/generated/api).
+      - name: Resolve Go bin dir
+        id: go-bin
+        run: echo "dir=$(go env GOPATH)/bin" >> "$GITHUB_OUTPUT"
+      - name: Cache protoc plugins
+        id: protoc-plugins-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.go-bin.outputs.dir }}
+          key: protoc-plugins-${{ runner.os }}-go1.31.0-grpc1.3.0-connect2.2.0-doc1.5.1
+      - name: Install protoc plugins
+        if: steps.protoc-plugins-cache.outputs.cache-hit != 'true'
+        run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.31.0
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0
+          go install connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.2.0
+          go install github.com/pseudomuto/protoc-gen-doc/cmd/protoc-gen-doc@v1.5.1
+      - run: echo "${{ steps.go-bin.outputs.dir }}" >> "$GITHUB_PATH"
+      # buf.gen.yaml runs the Python SDK's plugins from sdk/python/.venv.
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+        working-directory: sdk/python
+      - run: make docs
+      - name: Fail if generated docs are stale
+        run: git diff --exit-code web/packages/docs-content/generated
+      - name: Fail if docs/guides/rpc-reference.md is stale
+        run: python3 scripts/gen-rpc-reference.py --check
+      - name: Fail on new broken Markdown links or stale repo paths
+        run: make docs-check
+      - name: Save Go build cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  licenses:
+    name: Dependency licenses + Apache/AGPL boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: ./scripts/check-license-boundary.sh
+      - run: ./scripts/check-licenses.sh
+      - run: python3 -I scripts/license_notices_test.py

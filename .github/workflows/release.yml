@@ -1,0 +1,54 @@
+name: Release
+
+# Publishes the CLIs when a version tag is pushed. The two CLIs are separate files
+# (docs/design/operator-cli-sdk-design.md section 11): minerva-<os>-<arch> for tenants,
+# minerva-operator-<os>-<arch> for operators.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.5"
+  # scripts/build-cli.sh builds 2 CLIs x 5 targets, one license notice file per CLI
+  # and checksums.txt.
+  EXPECTED_ARTIFACTS: "13"
+
+jobs:
+  release:
+    name: Build and publish CLIs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build the CLIs
+        run: scripts/build-cli.sh "$TAG"
+      - name: Check the artifacts
+        run: |
+          count=$(find dist -maxdepth 1 -type f | wc -l)
+          if [ "$count" -ne "$EXPECTED_ARTIFACTS" ]; then
+            echo "expected $EXPECTED_ARTIFACTS files in dist/, found $count" >&2
+            ls -la dist >&2
+            exit 1
+          fi
+          ls dist/minerva-operator-* >/dev/null
+      - name: Write the release notes
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$TAG" --jq .body > generated-notes.md
+          cat .github/release-notes-header.md generated-notes.md > release-notes.md
+      - name: Publish the release
+        run: |
+          flags=()
+          # v1.2.3-rc.1 and the like are pre-releases.
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md "${flags[@]}"

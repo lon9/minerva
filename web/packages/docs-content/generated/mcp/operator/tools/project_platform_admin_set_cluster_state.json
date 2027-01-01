@@ -1,0 +1,20 @@
+{
+  "name": "project_platform_admin_set_cluster_state",
+  "description": "Changes a workload cluster's state. ACTIVE clusters receive new Projects; DRAINING ones keep their Projects but get no new ones; STANDBY is a spare that never had any. Allowed changes are STANDBY to ACTIVE or DRAINING, ACTIVE to DRAINING and DRAINING to ACTIVE; asking for the current state does nothing. Becoming ACTIVE needs a current acceptance check, and the cluster must be in project-admin's cluster list (`default` always counts as in it), otherwise FAILED_PRECONDITION; this also refuses DRAINING to ACTIVE for a cluster that was taken out of the list. Changes where new Projects are placed, permanently for each Project placed. Audited. The caller must re-confirm the cluster_id.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "cluster_id": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "cluster_id"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

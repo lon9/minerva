@@ -1,0 +1,7 @@
+# Must equal registry-admin's token.service / token.realm.
+token:
+  service: minerva-registry
+  realm: https://registry.__PLATFORM_DOMAIN__/token
+# Workload nodes pull through Traefik, so no node address range reaches zot directly.
+networkPolicy:
+  pullClientCIDRs: []

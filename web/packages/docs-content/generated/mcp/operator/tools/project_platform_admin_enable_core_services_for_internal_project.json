@@ -1,0 +1,10 @@
+{
+  "name": "project_platform_admin_enable_core_services_for_internal_project",
+  "description": "Runs the same core-service enablement that CreateProject runs for a new Project, against the fixed internal Project, which is the only way it gets them. Takes no project_id. Idempotent: bindings that already exist count as success. Also callable by a trusted system service.",
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  },
+  "destructive": false,
+  "operator_only": true
+}

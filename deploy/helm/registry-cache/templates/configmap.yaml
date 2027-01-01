@@ -1,0 +1,40 @@
+{{- include "registry-cache.validate" . -}}
+{{- /* deleteUntagged false is required: without it the default GC removes untagged manifests (every image pulled by digest) and the next pull goes back to the upstream. credentialsFile keys carry no scheme: with one, zot finds no credentials and syncs anonymously (401). */ -}}
+{{- $config := dict
+  "distSpecVersion" "1.1.0"
+  "storage" (dict
+    "rootDirectory" "/var/lib/zot"
+    "gc" true
+    "retention" (dict "policies" (list (dict
+      "repositories" (list "**")
+      "deleteUntagged" false
+      "keepTags" (list (dict "patterns" (list ".*")))))))
+  "http" (dict
+    "address" "0.0.0.0"
+    "port" "5000"
+    "readTimeout" .Values.http.readTimeout
+    "writeTimeout" .Values.http.writeTimeout
+    "compat" (list "docker2s2")
+    "auth" (dict
+      "bearer" (dict
+        "realm" .Values.token.realm
+        "service" .Values.token.service
+        "cert" (printf "/etc/zot/token/%s" .Values.tokenCertSecretRef.key))))
+  "extensions" (dict "sync" (dict
+    "credentialsFile" (printf "/etc/zot/sync/%s" .Values.syncCredentialsSecretRef.key)
+    "registries" (list (dict
+      "urls" (list (printf "%s://%s" .Values.upstream.scheme .Values.upstream.host))
+      "onDemand" true
+      "maxRetries" 1
+      "retryDelay" "5s"
+      "content" (list (dict "prefix" "**"))))))
+  "log" (dict "level" "info") -}}
+# Bearer only, no accessControl: the kubelet's token access claim alone decides.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-cache-config
+  namespace: {{ .Release.Namespace }}
+data:
+  config.json: |
+    {{- $config | toPrettyJson | nindent 4 }}

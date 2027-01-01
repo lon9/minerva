@@ -1,0 +1,49 @@
+# Who may connect to Knative's own Pods. None of them authenticates a caller: the activator runs the
+# Function a request's headers name, whatever that Function's own route asks for, and the autoscaler
+# takes any Pod's word for the load. Tenants are kept out by their Environment's egress rules already;
+# these keep out every other Pod. The kubelet's probes come from the node, which Cilium always admits.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: knative-serving-internal
+  namespace: knative-serving
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    # The activator reports to the autoscaler, and the autoscaler probes through the activator.
+    - from:
+        - podSelector: {}
+---
+# The Function routes: Traefik sends to the activator while a Function has no Pod of its own.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: activator-from-traefik
+  namespace: knative-serving
+spec:
+  podSelector:
+    matchLabels: {app: activator}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+      ports:
+        - {protocol: TCP, port: 8012}
+        - {protocol: TCP, port: 8013}
+---
+# The kube-apiserver calls the webhook from a node's address, which no selector names. It answers
+# admission reviews only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: webhook-from-apiserver
+  namespace: knative-serving
+spec:
+  podSelector:
+    matchLabels: {app: webhook}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: 8443}

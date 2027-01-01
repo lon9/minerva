@@ -1,0 +1,54 @@
+{
+  "name": "manifest_platform_admin_create_common_template",
+  "description": "Registers a common manifest template, readable and applicable by every Project that uses the manifest service. Whoever applies it does so with their own permissions, so review what it creates. A common template must not contain secret values. The caller must re-confirm the name.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "description": {
+        "type": "string",
+        "description": "What the template creates and what has to be prepared first."
+      },
+      "manifest": {
+        "type": "string",
+        "description": "Multi-document YAML manifest."
+      },
+      "name": {
+        "type": "string",
+        "description": "Lowercase letters, digits and hyphens, unique among common templates."
+      },
+      "parameters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "default_value": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "PARAMETER_TYPE_UNSPECIFIED",
+                "PARAMETER_TYPE_STRING",
+                "PARAMETER_TYPE_INTEGER",
+                "PARAMETER_TYPE_BOOLEAN"
+              ]
+            }
+          }
+        },
+        "description": "Parameters the manifest refers to."
+      }
+    },
+    "required": [
+      "name",
+      "manifest"
+    ]
+  },
+  "destructive": true,
+  "operator_only": true
+}

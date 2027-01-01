@@ -1,0 +1,15 @@
+{
+  "name": "organization_get_organization",
+  "description": "Fetches a single Organization by organization_id. Returns an error if the caller is not a member or no such organization exists.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "organization_id": {
+        "type": "string",
+        "description": "Id of the Organization to fetch."
+      }
+    }
+  },
+  "destructive": false,
+  "operator_only": false
+}
