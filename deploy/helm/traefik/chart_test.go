@@ -8,6 +8,7 @@ package traefikchart
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -73,35 +75,66 @@ type object struct {
 	} `yaml:"spec"`
 }
 
+// tempRoot holds the chart copy for the whole test binary; TestMain removes it.
+var tempRoot string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "traefik-chart-")
+	if err != nil {
+		panic(err)
+	}
+	tempRoot = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// buildChartCopy copies the chart to tempRoot and builds its dependencies there, once. `helm
+// dependency build` creates and removes tmpcharts-<pid> inside the chart it is given, and other
+// packages' tests render deploy/helm/traefik at the same time: built in place, it makes their
+// `helm template` fail with "lstat .../tmpcharts-<pid>: no such file or directory".
+var buildChartCopy = sync.OnceValues(func() (string, error) {
+	dir := filepath.Join(tempRoot, "traefik")
+	if err := os.CopyFS(dir, os.DirFS(".")); err != nil {
+		return "", fmt.Errorf("copy the chart: %w", err)
+	}
+	if out, err := exec.Command("helm", "dependency", "build", dir).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("helm dependency build: %w\n%s", err, out)
+	}
+	return dir, nil
+})
+
+// chartDir is the chart to render: a private copy with its dependencies built.
+func chartDir(t *testing.T) string {
+	t.Helper()
+	dir, err := buildChartCopy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func render(t *testing.T, set ...string) []object {
 	t.Helper()
-	for _, args := range [][]string{
-		{"dependency", "build"},
-		append([]string{"template", "traefik", ".", "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true"}, set...),
-	} {
-		cmd := exec.Command("helm", args...)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("helm %s: %v\nstderr: %s", strings.Join(args, " "), err, stderr.String())
-		}
-		if args[0] != "template" {
-			continue
-		}
-		dec := yaml.NewDecoder(&stdout)
-		var objs []object
-		for {
-			var o object
-			if err := dec.Decode(&o); err != nil {
-				break
-			}
-			if o.Kind != "" {
-				objs = append(objs, o)
-			}
-		}
-		return objs
+	args := append([]string{"template", "traefik", chartDir(t), "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true"}, set...)
+	cmd := exec.Command("helm", args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("helm %s: %v\nstderr: %s", strings.Join(args, " "), err, stderr.String())
 	}
-	return nil
+	dec := yaml.NewDecoder(&stdout)
+	var objs []object
+	for {
+		var o object
+		if err := dec.Decode(&o); err != nil {
+			break
+		}
+		if o.Kind != "" {
+			objs = append(objs, o)
+		}
+	}
+	return objs
 }
 
 func find(t *testing.T, objs []object, kind, name string) object {
@@ -600,8 +633,7 @@ func TestWorkloadMTLSSecretsAreReadByTraefik(t *testing.T) {
 // TestWorkloadMTLSSecretsAreNotMountedAsFiles: a mounted copy would be a second source that
 // looks live but is never re-read.
 func TestWorkloadMTLSSecretsAreNotMountedAsFiles(t *testing.T) {
-	render(t) // runs helm dependency build
-	cmd := exec.Command("helm", "template", "traefik", ".", "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true")
+	cmd := exec.Command("helm", "template", "traefik", chartDir(t), "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -619,7 +651,7 @@ func TestWorkloadMTLSSecretsAreNotMountedAsFiles(t *testing.T) {
 func TestWebEntryPointTLSTerminationMustBeDeclared(t *testing.T) {
 	// Arrange
 	helm := func(set ...string) (string, error) {
-		args := append([]string{"template", "traefik", ".", "--namespace", "traefik"}, set...)
+		args := append([]string{"template", "traefik", chartDir(t), "--namespace", "traefik"}, set...)
 		cmd := exec.Command("helm", args...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -664,7 +696,7 @@ func TestExtraDynamicConfigIsAddedToTheConfigMap(t *testing.T) {
 func TestPublicDomainReplacesThePlaceholderHostsInTheDynamicConfig(t *testing.T) {
 	// Arrange
 	render := func(sets ...string) string {
-		args := []string{"template", "traefik", ".", "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true", "--show-only", "templates/dynamic-config.yaml"}
+		args := []string{"template", "traefik", chartDir(t), "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true", "--show-only", "templates/dynamic-config.yaml"}
 		for _, s := range sets {
 			args = append(args, "--set", s)
 		}
@@ -728,7 +760,7 @@ func TestStorageS3UpstreamIsOneValueForBothS3Routes(t *testing.T) {
 	const shared = "https://s3.storage.example:8333"
 	const own = "https://own.storage.example:8333"
 	render := func(sets ...string) string {
-		args := []string{"template", "traefik", ".", "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true", "--show-only", "templates/dynamic-config.yaml"}
+		args := []string{"template", "traefik", chartDir(t), "--namespace", "traefik", "--set", "webTLS.terminatedUpstream=true", "--show-only", "templates/dynamic-config.yaml"}
 		for _, s := range sets {
 			args = append(args, "--set", s)
 		}

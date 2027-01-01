@@ -532,7 +532,9 @@ func TestRunServesThenShutsDownCleanly(t *testing.T) {
 		"AUDIT_CLICKHOUSE_DSN":           ch.DSN(chdbtest.RuntimeUser, chdbtest.RuntimePassword),
 		"AUDIT_ADMIN_HTTP_ADDR":          addr,
 		"AUDIT_ADMIN_PLATFORM_HTTP_ADDR": platformAddr,
-		"AUDIT_ADMIN_SHUTDOWN_TIMEOUT":   "5s",
+		// More than 5s: http.Server.Shutdown waits that long before it closes a connection that
+		// never sent a request, and the polling client below can leave one behind.
+		"AUDIT_ADMIN_SHUTDOWN_TIMEOUT": "10s",
 		// The platform listener re-verifies the caller's token (ADR-0141); the JWKS is fetched
 		// lazily, so an unreachable URL is enough for a process nobody calls.
 		"AUDIT_ADMIN_JWKS_URL":     "http://127.0.0.1:1/jwks.json",
@@ -609,7 +611,7 @@ func TestRunServesThenShutsDownCleanly(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run = %v, want nil after a graceful shutdown", err)
 		}
-	case <-time.After(15 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("run did not return after shutdown was requested")
 	}
 	for _, secret := range []string{chdbtest.RuntimePassword + "@", "audit:audit@"} {
