@@ -16,7 +16,8 @@ plugins:
   # web/packages/api-client so sdk/typescript can be split out without the web workspace.
   - local: [npx, protoc-gen-es]
     out: sdk/typescript/src/gen
-    opt: target=ts
+    # import_extension: the SDK is published as ES modules, which Node resolves only with extensions.
+    opt: [target=ts, import_extension=js]
   # Generated code for the Python SDK (ADR-0152). Run `uv sync` in sdk/python first: it installs
   # the plugins used below. Messages and .pyi stubs use protoc's built-in generators through
   # sdk/python/scripts/protoc (grpcio-tools' protoc, so the gencode matches the protobuf runtime);

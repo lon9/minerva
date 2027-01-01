@@ -732,8 +732,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @minerva/sdk typecheck
-      - run: pnpm --filter @minerva/sdk test
+      - run: pnpm --filter minerva-paas-sdk typecheck
+      - run: pnpm --filter minerva-paas-sdk test
+      - run: pnpm --filter minerva-paas-sdk build
 
   # Python SDK (ADR-0152): lint + mypy + unit tests with the golden fixtures. The Kind integration
   # tests are skipped here (they need MINERVA_SDK_IT=1 and a running stack).
