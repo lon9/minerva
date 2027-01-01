@@ -21,13 +21,13 @@ plugins:
   # Generated code for the Python SDK (ADR-0152). Run `uv sync` in sdk/python first: it installs
   # the plugins used below. Messages and .pyi stubs use protoc's built-in generators through
   # sdk/python/scripts/protoc (grpcio-tools' protoc, so the gencode matches the protobuf runtime);
-  # services use protoc-gen-connect-python. Output goes to src/ so the generated top-level `paas`
-  # package resolves without rewriting imports; src/minerva_sdk is the hand-written code.
+  # services use protoc-gen-connect-python. Output goes inside the package the wheel installs, and
+  # the wrappers in sdk/python/scripts rewrite the generated `paas` imports to match (ADR-0192).
   - protoc_builtin: python
     protoc_path: sdk/python/scripts/protoc
-    out: sdk/python/src
+    out: sdk/python/src/minerva_paas/gen
   - protoc_builtin: pyi
     protoc_path: sdk/python/scripts/protoc
-    out: sdk/python/src
-  - local: sdk/python/.venv/bin/protoc-gen-connect-python
-    out: sdk/python/src
+    out: sdk/python/src/minerva_paas/gen
+  - local: sdk/python/scripts/protoc-gen-connect-python
+    out: sdk/python/src/minerva_paas/gen

@@ -197,4 +197,4 @@ minerva PaaS基盤のアーキテクチャ決定を記録する。詳細な設�
 | [0189](0189-agent-orchestrator-may-also-refactor-unasked.md) | agent-orchestratorは、設定すれば、頼まれていないリファクタリングも提案して行う | accepted | 2026-12-29 |
 | [0190](0190-agent-orchestrator-may-run-several-works-at-once.md) | agent-orchestratorは、設定した数まで仕事を同時に動かす | accepted | 2026-12-29 |
 | [0191](0191-applications-with-only-rwx-volumes-may-run-several-replicas.md) | ReadWriteManyのVolumeだけをマウントするApplicationは、複数のレプリカで動かせる | accepted | 2026-12-31 |
-| [0192](0192-publish-the-go-sdk-first-as-v0.md) | Go SDKを先に、v0.xとして公開する | proposed | 2027-01-01 |
+| [0192](0192-publish-the-sdks-as-v0.md) | Go・TypeScript・PythonのSDKをv0.xとして公開する | proposed | 2027-01-01 |

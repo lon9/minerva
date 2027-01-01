@@ -1,4 +1,4 @@
-"""Cross-language drift guard: every RPC of every paas service is wrapped under minerva_sdk/services,
+"""Cross-language drift guard: every RPC of every paas service is wrapped under minerva_paas/services,
 unless sdk/testdata/rpc-coverage.json excludes it with a reason (mirrors sdk/go/rpc_coverage_test.go
 and sdk/typescript/src/rpccoverage.test.ts)."""
 
@@ -12,8 +12,8 @@ from typing import Any
 
 from google.protobuf.descriptor import ServiceDescriptor
 
-import minerva_sdk.services as services
-import paas
+import minerva_paas.services as services
+from minerva_paas.gen import paas
 
 TESTDATA = Path(__file__).resolve().parents[2] / "testdata"
 FIXTURE: dict[str, dict[str, str]] = json.loads((TESTDATA / "rpc-coverage.json").read_text())
@@ -23,7 +23,7 @@ def all_services() -> list[ServiceDescriptor]:
     found: list[ServiceDescriptor] = []
     root = Path(next(iter(paas.__path__)))
     for path in sorted(root.rglob("*_pb2.py")):
-        module = ".".join(("paas", *path.relative_to(root).with_suffix("").parts))
+        module = ".".join((paas.__name__, *path.relative_to(root).with_suffix("").parts))
         descriptor: Any = importlib.import_module(module).DESCRIPTOR
         found.extend(descriptor.services_by_name.values())
     return found

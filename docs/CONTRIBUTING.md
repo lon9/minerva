@@ -354,7 +354,7 @@ Breaking changes are allowed pre-release, but the SDKs are call sites of the pro
 change a `proto/paas/**/*.proto` file that a user-facing service exposes, update in the same change:
 
 1. `buf generate` (regenerates Go, the web clients and every SDK's generated code; never edit generated files).
-2. `sdk/go/<service>` (the thin wrapper), then `sdk/typescript/src/services/<service>.ts`, and `sdk/python/src/minerva_sdk` (run `buf generate` after `uv sync` in `sdk/python`; the generated `sdk/python/src/paas` is checked in).
+2. `sdk/go/<service>` (the thin wrapper), then `sdk/typescript/src/services/<service>.ts`, and `sdk/python/src/minerva_paas` (run `buf generate` after `uv sync` in `sdk/python`; the generated `sdk/python/src/minerva_paas/gen` is checked in).
 3. Behaviour shared across languages (resolution order, token refresh, paging, polling) is defined by
    `docs/design/sdk-common-behavior.md` and the fixtures in `sdk/testdata/`. Change the doc and the fixture first,
    then make every language pass it. Do not change one language's behaviour alone.
@@ -365,12 +365,15 @@ change a `proto/paas/**/*.proto` file that a user-facing service exposes, update
    and `sdk/python/tests/test_rpccoverage.py`. Wrap it, or list it with a reason in `sdk/testdata/rpc-coverage.json`
    (TypeScript and Python) / the `notInSDK` maps in the Go test.
 
-### Releasing the Go SDK
+### Releasing the SDKs
 
-The Go SDK is two modules, `proto/paas` and `sdk/go`, released together under the same version
-([ADR-0192](adr/0192-publish-the-go-sdk-first-as-v0.md)). The tags are `proto/paas/vX.Y.Z` and
-`sdk/go/vX.Y.Z`; they do not start the CLI release (`v*`). A published version cannot be changed or
-reused, so run the check before tagging.
+Releases are manual. A published version cannot be changed or reused on the Go module proxy, npm or
+PyPI ([ADR-0192](adr/0192-publish-the-sdks-as-v0.md)).
+
+#### Go
+
+The Go SDK is two modules, `proto/paas` and `sdk/go`, released together under the same version.
+The tags are `proto/paas/vX.Y.Z` and `sdk/go/vX.Y.Z`; they do not start the CLI release (`v*`). Run the check before tagging.
 
 1. Set the `github.com/lon9/minerva/proto/paas` requirement to `vX.Y.Z` in `go.mod`, `sdk/go/go.mod`
    and `apps/agent-orchestrator/go.mod` (keep the `replace` lines), and run `go mod tidy` in each.
@@ -385,6 +388,17 @@ reused, so run the check before tagging.
    ```
 4. From an empty module, `go get github.com/lon9/minerva/sdk/go@vX.Y.Z`. Do not ask for a version
    before its tags are pushed: the public module proxy may cache the "not found".
+
+#### TypeScript and Python
+
+Both are `minerva-paas-sdk`, on npm and on PyPI. Set the version in `sdk/typescript/package.json` and
+`sdk/python/pyproject.toml` (then `uv lock`), merge, and publish from a clean checkout of `main` after
+the CI jobs for both SDKs' commands pass:
+
+```sh
+cd sdk/typescript && pnpm install --frozen-lockfile && pnpm test && pnpm publish --access public
+cd ../python && uv sync --frozen && uv run pytest && out=$(mktemp -d) && uv build --out-dir "$out" && uv publish "$out"/*
+```
 
 <!-- AUTO-GENERATED:env -->
 ## Environment variables

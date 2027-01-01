@@ -7,7 +7,7 @@
 `deploy/dev/cluster/stack.sh forward`（8000・4444）と `minerva auth login --profile kind` が済んでいるとき:
 
 ```sh
-MINERVA_SDK_IT=1 pnpm --filter @minerva/sdk test src/integration
+MINERVA_SDK_IT=1 pnpm --filter minerva-paas-sdk test src/integration
 ```
 
 `MINERVA_SDK_IT` が無いときはスキップされる。プロファイルは `MINERVA_SDK_IT_PROFILE`（既定 `kind`）で切り替える。

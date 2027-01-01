@@ -1,4 +1,11 @@
 #!/bin/sh
 # protoc compatible with the protobuf runtime pinned in pyproject.toml (grpcio-tools bundles one).
 # buf.gen.yaml points `protoc_path` here so generated code matches the runtime version.
-exec "$(dirname "$0")/../.venv/bin/python" -m grpc_tools.protoc "$@"
+# The outputs are then moved under minerva_paas.gen (rewrite_imports.py).
+dir=$(dirname "$0")
+"$dir/../.venv/bin/python" -m grpc_tools.protoc "$@" || exit
+for arg in "$@"; do
+  case $arg in
+    --python_out=* | --pyi_out=*) "$dir/../.venv/bin/python" "$dir/rewrite_imports.py" dir "${arg#*=}" || exit ;;
+  esac
+done

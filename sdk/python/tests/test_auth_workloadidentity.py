@@ -8,7 +8,7 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk.auth import ProjectedTokenNotRotatedError, WorkloadIdentity
+from minerva_paas.auth import ProjectedTokenNotRotatedError, WorkloadIdentity
 
 PATH = "/paas.iam.v1.IamWorkloadIdentityService/ExchangeWorkloadIdentityToken"
 

@@ -15,8 +15,8 @@ from urllib.parse import parse_qs
 import pytest
 from connectrpc.errors import ConnectError
 
-from minerva_sdk.auth import Credentials, Resolver, Store
-from minerva_sdk.auth.filelock import LOCK_SUFFIX, file_lock, retry_while_open
+from minerva_paas.auth import Credentials, Resolver, Store
+from minerva_paas.auth.filelock import LOCK_SUFFIX, file_lock, retry_while_open
 
 
 class RotatingEndpoint(ThreadingHTTPServer):
@@ -69,7 +69,7 @@ def endpoint() -> Iterator[RotatingEndpoint]:
 
 REFRESH = """
 import asyncio, sys
-from minerva_sdk.auth import Resolver, Store
+from minerva_paas.auth import Resolver, Store
 print(asyncio.run(Resolver(store=Store(sys.argv[1]), profile="p", token_url=sys.argv[2], env={}).token()))
 """
 

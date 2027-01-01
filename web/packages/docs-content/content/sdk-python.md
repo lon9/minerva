@@ -1,15 +1,15 @@
 # Python SDK guide
 
-`minerva-sdk` (`sdk/python`) for Python 3.12 and later. It is asyncio only and not published yet. Credential resolution order, paging and waiting behave the same as in the Go and TypeScript SDKs.
+`minerva-paas-sdk` (`sdk/python`, import name `minerva_paas`) for Python 3.12 and later. It is asyncio only and not on PyPI yet. Credential resolution order, paging and waiting behave the same as in the Go and TypeScript SDKs.
 
 ## Authentication
 
 `Resolver` looks for credentials in this order: an explicitly specified ServiceAccount, environment variables (`MINERVA_SERVICE_ACCOUNT_CLIENT_ID`/`_SECRET`), Workload Identity (inside a Function), a stored ServiceAccount, and a stored User `refresh_token`. Credentials are stored in `~/.config/minerva/credentials.json`, shared with the CLI (it must have mode `0600`).
 
 ```python
-from minerva_sdk import Client
-from minerva_sdk.auth import Resolver, Store
-from minerva_sdk.services import ProjectClient
+from minerva_paas import Client
+from minerva_paas.auth import Resolver, Store
+from minerva_paas.services import ProjectClient
 
 resolver = Resolver(
     store=Store(),

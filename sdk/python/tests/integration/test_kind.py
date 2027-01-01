@@ -14,12 +14,16 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from kind_profile import load_profile
 
-from minerva_sdk import Client
-from minerva_sdk.auth import Resolver, Store
-from minerva_sdk.services import ApplicationClient, ProjectClient
-from paas.application.v1.application_pb2 import ListApplicationsRequest
-from paas.project.v1.project_connect import ProjectServiceClient
-from paas.project.v1.project_pb2 import GetProjectRequest, ListEnvironmentsRequest, ListProjectsRequest
+from minerva_paas import Client
+from minerva_paas.auth import Resolver, Store
+from minerva_paas.gen.paas.application.v1.application_pb2 import ListApplicationsRequest
+from minerva_paas.gen.paas.project.v1.project_connect import ProjectServiceClient
+from minerva_paas.gen.paas.project.v1.project_pb2 import (
+    GetProjectRequest,
+    ListEnvironmentsRequest,
+    ListProjectsRequest,
+)
+from minerva_paas.services import ApplicationClient, ProjectClient
 
 pytestmark = pytest.mark.skipif(os.environ.get("MINERVA_SDK_IT") != "1", reason="set MINERVA_SDK_IT=1")
 

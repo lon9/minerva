@@ -6,8 +6,8 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk import Page, is_blocked, is_settled, paginate, poll_until
-from paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
+from minerva_paas import Page, is_blocked, is_settled, paginate, poll_until
+from minerva_paas.gen.paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
 
 
 async def test_poll_times_out_with_deadline_exceeded() -> None:

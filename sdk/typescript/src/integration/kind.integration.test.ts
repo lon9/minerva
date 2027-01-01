@@ -1,6 +1,6 @@
 // Integration test against the Kind dev stack (ADR-0152 Phase 4).
 //
-//   MINERVA_SDK_IT=1 pnpm --filter @minerva/sdk test src/integration
+//   MINERVA_SDK_IT=1 pnpm --filter minerva-paas-sdk test src/integration
 //
 // Needs the port-forwards from `deploy/dev/cluster/stack.sh forward` (8000, 4444) and a CLI login
 // for the `kind` profile (`minerva auth login --profile kind`). Without MINERVA_SDK_IT it is skipped.
