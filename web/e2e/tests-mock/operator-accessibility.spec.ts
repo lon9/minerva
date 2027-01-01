@@ -24,10 +24,13 @@ test("mobile: Operator Console pages have no horizontal overflow", async ({ page
 
   for (const { path, name } of OPERATOR_PAGES) {
     await gotoOperatorPage(page, path);
+    // Measuring a skeleton would pass without ever looking at the data.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator('.animate-pulse, [aria-busy="true"]')).toHaveCount(0);
     // The content scrolls inside <main>, so the document alone never shows its overflow.
     const overflow = await page.evaluate(() =>
       Math.max(...[document.documentElement, document.querySelector("main")].map((el) => (el ? el.scrollWidth - el.clientWidth : 0))),
     );
-    expect(overflow, `${name} scrolls horizontally by ${overflow}px`).toBeLessThanOrEqual(0);
+    expect.soft(overflow, `${name} scrolls horizontally by ${overflow}px`).toBeLessThanOrEqual(0);
   }
 });
