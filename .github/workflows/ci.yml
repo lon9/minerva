@@ -405,7 +405,7 @@ jobs:
       # runs read main's cache without filling the repo's 10 GB cache quota.
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -439,7 +439,7 @@ jobs:
       - run: go test $(scripts/ci-go-packages.sh unit)
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -466,7 +466,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -478,7 +478,7 @@ jobs:
       - run: go test -p 3 $(scripts/ci-go-packages.sh docker)
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -504,7 +504,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -522,7 +522,7 @@ jobs:
       - run: go test ./services/routing/ -run CustomDomainReconciler
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -547,7 +547,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -561,7 +561,7 @@ jobs:
       - run: go test -timeout 40m ./apis/...
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -585,7 +585,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -597,7 +597,7 @@ jobs:
       - run: go test $(scripts/ci-go-packages.sh web-console-image)
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -656,7 +656,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -670,7 +670,7 @@ jobs:
       - run: go test ${{ matrix.pkgs }}
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -692,7 +692,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -707,7 +707,7 @@ jobs:
       - run: go test -timeout 25m ./e2e/...
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -895,7 +895,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -919,7 +919,7 @@ jobs:
         working-directory: web/e2e
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/e2e/pnpm-lock.yaml') }}
@@ -944,7 +944,7 @@ jobs:
           retention-days: 7
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -1015,7 +1015,7 @@ jobs:
       # would also save from PR runs and eat the repo's cache quota.
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -1044,7 +1044,7 @@ jobs:
           args: --config ${{ github.workspace }}/.golangci.yml
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
@@ -1124,7 +1124,7 @@ jobs:
           cache: false
       - name: Restore Go build cache
         id: go-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -1152,7 +1152,7 @@ jobs:
         run: echo "dir=$(go env GOPATH)/bin" >> "$GITHUB_OUTPUT"
       - name: Cache protoc plugins
         id: protoc-plugins-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.go-bin.outputs.dir }}
           key: protoc-plugins-${{ runner.os }}-go1.31.0-grpc1.3.0-connect2.2.0-doc1.5.1
@@ -1177,7 +1177,7 @@ jobs:
         run: make docs-check
       - name: Save Go build cache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build
