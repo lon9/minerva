@@ -240,7 +240,10 @@ export default function OperatorDashboardFeature(): React.ReactElement {
           {unreachableClusterIds.length > 0 && (
             <div className="mt-2">
               {/* Lists every unreachable cluster, so it has to wrap on narrow screens. */}
-              <StatusBadge tone="warning" className="whitespace-normal [overflow-wrap:anywhere] [&>[aria-hidden]]:shrink-0">
+              <StatusBadge
+                tone="warning"
+                className="whitespace-normal [overflow-wrap:anywhere] [&>[aria-hidden]]:shrink-0"
+              >
                 {t("operatorDashboard.orphansNotChecked", { clusters: unreachableClusterIds.join(", ") })}
               </StatusBadge>
             </div>
