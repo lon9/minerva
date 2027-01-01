@@ -9,7 +9,7 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk.auth import Credentials, Store, default_credentials_path
+from minerva_paas.auth import Credentials, Store, default_credentials_path
 
 
 def test_default_path_honours_xdg_config_home() -> None:

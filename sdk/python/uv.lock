@@ -497,8 +497,8 @@ wheels = [
 ]
 
 [[package]]
-name = "minerva-sdk"
-version = "0.0.0"
+name = "minerva-paas-sdk"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "connect-python" },
@@ -523,7 +523,7 @@ dev = [
 requires-dist = [
     { name = "connect-python", specifier = "==0.9.0" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "protobuf", specifier = ">=5" },
+    { name = "protobuf", specifier = ">=7.35.1" },
 ]
 
 [package.metadata.requires-dev]

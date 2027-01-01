@@ -1,6 +1,6 @@
 import pytest
 
-from minerva_sdk.endpoint import ParsedEndpoint, parse_endpoint
+from minerva_paas.endpoint import ParsedEndpoint, parse_endpoint
 
 
 @pytest.mark.parametrize(

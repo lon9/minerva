@@ -12,8 +12,8 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk import Page, paginate, poll_until
-from minerva_sdk.auth import Resolver, ServiceAccountConfig, Store
+from minerva_paas import Page, paginate, poll_until
+from minerva_paas.auth import Resolver, ServiceAccountConfig, Store
 
 TESTDATA = Path(__file__).resolve().parents[2] / "testdata"
 

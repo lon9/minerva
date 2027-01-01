@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from minerva_sdk.auth import WorkloadIdentity
+from minerva_paas.auth import WorkloadIdentity
 
 FIXTURE = Path(__file__).resolve().parents[2] / "testdata" / "workloadidentity.json"
 CASES = [pytest.param(c, id=c["name"]) for c in json.loads(FIXTURE.read_text())["cases"]]

@@ -10,7 +10,14 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from test_services import make
 
-from minerva_sdk.services import (
+from minerva_paas.gen.paas.application.v1 import volume_pb2
+from minerva_paas.gen.paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
+from minerva_paas.gen.paas.database.v1 import database_pb2
+from minerva_paas.gen.paas.project.v1 import project_pb2
+from minerva_paas.gen.paas.pubsub.v1 import pubsub_pb2
+from minerva_paas.gen.paas.routing.v1 import routing_pb2
+from minerva_paas.gen.paas.storage.v1 import storage_pb2
+from minerva_paas.services import (
     ApplicationClient,
     DatabaseClient,
     ProjectClient,
@@ -18,13 +25,6 @@ from minerva_sdk.services import (
     RoutingClient,
     StorageClient,
 )
-from paas.application.v1 import volume_pb2
-from paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
-from paas.database.v1 import database_pb2
-from paas.project.v1 import project_pb2
-from paas.pubsub.v1 import pubsub_pb2
-from paas.routing.v1 import routing_pb2
-from paas.storage.v1 import storage_pb2
 
 CASES = [
     (

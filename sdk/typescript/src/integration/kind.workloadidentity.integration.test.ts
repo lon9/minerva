@@ -1,6 +1,6 @@
 // Workload Identity against the Kind dev stack (ADR-0152 Phase 4).
 //
-//   MINERVA_SDK_IT=1 pnpm --filter @minerva/sdk test src/integration/kind.workloadidentity
+//   MINERVA_SDK_IT=1 pnpm --filter minerva-paas-sdk test src/integration/kind.workloadidentity
 //
 // Deploys a Node Function, binds its ServiceAccount to a read-only Role, takes the projected token out
 // of the running Pod with kubectl and runs the SDK's WorkloadIdentity on the host against the real IAM

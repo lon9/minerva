@@ -12,11 +12,22 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-import minerva_sdk.services as services
-import paas.ai.v1.ai_connect as ai_connect
-import paas.ai.v1.ai_pb2 as ai_pb2
-from minerva_sdk import Client
-from minerva_sdk.services import (
+import minerva_paas.gen.paas.ai.v1.ai_connect as ai_connect
+import minerva_paas.gen.paas.ai.v1.ai_pb2 as ai_pb2
+import minerva_paas.services as services
+from minerva_paas import Client
+from minerva_paas.gen.paas.application.v1 import application_pb2, job_pb2
+from minerva_paas.gen.paas.build.v1 import build_pb2
+from minerva_paas.gen.paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
+from minerva_paas.gen.paas.database.v1 import database_pb2
+from minerva_paas.gen.paas.function.v1 import function_pb2
+from minerva_paas.gen.paas.iam.v1 import iam_authz_pb2
+from minerva_paas.gen.paas.kv.v1 import kv_pb2
+from minerva_paas.gen.paas.project.v1 import project_pb2
+from minerva_paas.gen.paas.pubsub.v1 import pubsub_pb2
+from minerva_paas.gen.paas.release.v1 import release_pb2
+from minerva_paas.gen.paas.workspace.v1 import workspace_pb2
+from minerva_paas.services import (
     ApplicationClient,
     BuildClient,
     DatabaseClient,
@@ -29,17 +40,6 @@ from minerva_sdk.services import (
     RetryOptions,
     WorkspaceClient,
 )
-from paas.application.v1 import application_pb2, job_pb2
-from paas.build.v1 import build_pb2
-from paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
-from paas.database.v1 import database_pb2
-from paas.function.v1 import function_pb2
-from paas.iam.v1 import iam_authz_pb2
-from paas.kv.v1 import kv_pb2
-from paas.project.v1 import project_pb2
-from paas.pubsub.v1 import pubsub_pb2
-from paas.release.v1 import release_pb2
-from paas.workspace.v1 import workspace_pb2
 
 Handler = Callable[[Any], Any]
 

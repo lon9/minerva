@@ -22,7 +22,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgerrcode v0.0.0-20220416144525-469b46aa5efa
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lon9/minerva/proto/paas v0.0.0-00010101000000-000000000000
+	github.com/lon9/minerva/proto/paas v0.1.0
 	github.com/lon9/minerva/sdk/go v0.0.0-00010101000000-000000000000
 	github.com/miekg/dns v1.1.73
 	github.com/moby/moby/api v1.56.1

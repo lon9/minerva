@@ -21,21 +21,21 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from kind_profile import load_profile
 
-from minerva_sdk import Client
-from minerva_sdk.auth import Resolver, Store, WorkloadIdentity
-from minerva_sdk.services import (
+from minerva_paas import Client
+from minerva_paas.auth import Resolver, Store, WorkloadIdentity
+from minerva_paas.gen.paas.common.v1 import status_pb2
+from minerva_paas.gen.paas.function.v1 import function_pb2
+from minerva_paas.gen.paas.iam.v1 import common_pb2, iam_admin_pb2
+from minerva_paas.gen.paas.organization.v1 import organization_pb2
+from minerva_paas.gen.paas.project.v1 import project_pb2
+from minerva_paas.gen.paas.secret.v1 import secret_pb2
+from minerva_paas.services import (
     FunctionClient,
     IamClient,
     OrganizationClient,
     ProjectClient,
     SecretClient,
 )
-from paas.common.v1 import status_pb2
-from paas.function.v1 import function_pb2
-from paas.iam.v1 import common_pb2, iam_admin_pb2
-from paas.organization.v1 import organization_pb2
-from paas.project.v1 import project_pb2
-from paas.secret.v1 import secret_pb2
 
 ENABLED = os.environ.get("MINERVA_SDK_IT") == "1"
 pytestmark = pytest.mark.skipif(not ENABLED, reason="set MINERVA_SDK_IT=1")

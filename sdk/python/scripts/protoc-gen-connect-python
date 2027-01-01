@@ -1,0 +1,4 @@
+#!/bin/sh
+# protoc-gen-connect-python with its imports moved under minerva_paas.gen (rewrite_imports.py).
+dir=$(dirname "$0")
+exec "$dir/../.venv/bin/python" "$dir/rewrite_imports.py" plugin "$dir/../.venv/bin/protoc-gen-connect-python"

@@ -11,10 +11,10 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk import Client
-from minerva_sdk.services import SecretClient
-from minerva_sdk.services.secret import MAX_SECRET_CACHE_ENTRIES
-from paas.secret.v1 import secret_pb2
+from minerva_paas import Client
+from minerva_paas.gen.paas.secret.v1 import secret_pb2
+from minerva_paas.services import SecretClient
+from minerva_paas.services.secret import MAX_SECRET_CACHE_ENTRIES
 
 FIXTURE = json.loads((Path(__file__).parents[2] / "testdata" / "secretcache.json").read_text())
 

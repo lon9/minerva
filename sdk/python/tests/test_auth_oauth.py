@@ -8,7 +8,7 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk.auth import (
+from minerva_paas.auth import (
     GATEWAY_AUDIENCE,
     DeviceFlowConfig,
     ServiceAccountConfig,
@@ -152,7 +152,7 @@ async def test_wait_for_device_login_polls_until_approved() -> None:
     async def sleep(s: float) -> None:
         slept.append(s)
 
-    from minerva_sdk.auth import DeviceAuthorization
+    from minerva_paas.auth import DeviceAuthorization
 
     auth = DeviceAuthorization("d", "U", "https://v", None, expires_at=1e12, interval=2.0)
     async with fake.client() as http:
@@ -163,7 +163,7 @@ async def test_wait_for_device_login_polls_until_approved() -> None:
 
 
 async def test_wait_for_device_login_fails_on_denial_and_expiry() -> None:
-    from minerva_sdk.auth import DeviceAuthorization
+    from minerva_paas.auth import DeviceAuthorization
 
     async def sleep(s: float) -> None:
         return

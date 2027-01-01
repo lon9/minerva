@@ -1,14 +1,18 @@
 [project]
-name = "minerva-sdk"
-version = "0.0.0"
-description = "Minerva SDK for Python (ADR-0152). Code under src/paas is produced by `buf generate`; do not edit it."
+name = "minerva-paas-sdk"
+version = "0.1.0"
+description = "Python SDK for the minerva PaaS. Pre-release: any 0.x version may contain breaking changes."
+readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
   "connect-python==0.9.0",
-  "protobuf>=5",
+  "protobuf>=7.35.1",
   "httpx>=0.27",
 ]
+
+[project.urls]
+Repository = "https://github.com/lon9/minerva"
 
 [dependency-groups]
 dev = ["uvicorn>=0.30", "grpcio-tools>=1.70", "protoc-gen-connect-python==0.9.0", "pytest>=8", "pytest-asyncio>=0.24", "pytest-cov>=5", "ruff>=0.8", "mypy>=1.13", "types-protobuf"]
@@ -18,7 +22,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/minerva_sdk"]
+packages = ["src/minerva_paas"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -27,7 +31,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
-extend-exclude = ["src/paas"]
+extend-exclude = ["src/minerva_paas/gen"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC"]
@@ -36,9 +40,12 @@ select = ["E", "F", "I", "B", "UP", "ASYNC"]
 "tests/*" = ["ASYNC240"]  # blocking tmp_path file setup is fine in tests
 
 [tool.ruff.lint.isort]
-known-first-party = ["minerva_sdk", "paas"]
+known-first-party = ["minerva_paas"]
 
 [tool.mypy]
 strict = true
-exclude = ["src/paas"]
+exclude = ["src/minerva_paas/gen"]
 mypy_path = "src"
+
+[tool.coverage.run]
+omit = ["*/minerva_paas/gen/*"]

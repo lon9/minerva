@@ -9,7 +9,7 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-from minerva_sdk.auth import Credentials, Resolver, Store
+from minerva_paas.auth import Credentials, Resolver, Store
 
 
 def refresh_client(calls: list[dict[str, str]], token: str = "new") -> httpx.AsyncClient:

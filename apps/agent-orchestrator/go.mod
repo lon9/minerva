@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/bmatcuk/doublestar/v4 v4.8.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lon9/minerva/proto/paas v0.0.0-00010101000000-000000000000
+	github.com/lon9/minerva/proto/paas v0.1.0
 	github.com/lon9/minerva/sdk/go v0.0.0-00010101000000-000000000000
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	golang.org/x/sys v0.50.0

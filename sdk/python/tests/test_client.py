@@ -9,13 +9,13 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from connectrpc.request import RequestContext
 
-from minerva_sdk import Client
-from paas.project.v1.project_connect import (
+from minerva_paas import Client
+from minerva_paas.gen.paas.project.v1.project_connect import (
     ProjectService,
     ProjectServiceASGIApplication,
     ProjectServiceClient,
 )
-from paas.project.v1.project_pb2 import GetProjectRequest, Project
+from minerva_paas.gen.paas.project.v1.project_pb2 import GetProjectRequest, Project
 
 
 class FakeProjects(ProjectService):

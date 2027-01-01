@@ -9,11 +9,11 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
-import minerva_sdk.follow
-import paas.build.v1.build_pb2 as build_pb2
-import paas.workloadobs.v1.workloadobs_pb2 as workloadobs_pb2
-from minerva_sdk.client import Client
-from minerva_sdk.services import BuildClient, WorkloadobsClient
+import minerva_paas.follow
+import minerva_paas.gen.paas.build.v1.build_pb2 as build_pb2
+import minerva_paas.gen.paas.workloadobs.v1.workloadobs_pb2 as workloadobs_pb2
+from minerva_paas.client import Client
+from minerva_paas.services import BuildClient, WorkloadobsClient
 
 CUT = ConnectError(Code.DEADLINE_EXCEEDED, "follow again")
 
@@ -45,7 +45,7 @@ class Streams:
 
 @pytest.fixture(autouse=True)
 def no_delay(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(minerva_sdk.follow, "RETRY_DELAY", 0.0)
+    monkeypatch.setattr(minerva_paas.follow, "RETRY_DELAY", 0.0)
 
 
 def chunk(content: str) -> build_pb2.FollowBuildLogsResponse:

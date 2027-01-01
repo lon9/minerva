@@ -9,12 +9,12 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 from test_services import make
 
-from minerva_sdk.services import ApplicationClient, DatabaseClient, KvClient, PubSubClient
-from paas.application.v1 import volume_pb2
-from paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
-from paas.database.v1 import database_pb2
-from paas.kv.v1 import kv_pb2
-from paas.pubsub.v1 import pubsub_pb2
+from minerva_paas.gen.paas.application.v1 import volume_pb2
+from minerva_paas.gen.paas.common.v1.status_pb2 import ResourcePhase, ResourceStatus
+from minerva_paas.gen.paas.database.v1 import database_pb2
+from minerva_paas.gen.paas.kv.v1 import kv_pb2
+from minerva_paas.gen.paas.pubsub.v1 import pubsub_pb2
+from minerva_paas.services import ApplicationClient, DatabaseClient, KvClient, PubSubClient
 
 CASES = [
     (ApplicationClient, "wait_volume_deleted", "get_volume", volume_pb2.GetVolumeRequest),

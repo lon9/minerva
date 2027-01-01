@@ -3,7 +3,7 @@ module github.com/lon9/minerva/sdk/go
 go 1.27.5
 
 require (
-	github.com/lon9/minerva/proto/paas v0.0.0-00010101000000-000000000000
+	github.com/lon9/minerva/proto/paas v0.1.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0

@@ -134,7 +134,7 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'package.json'
               - '.github/workflows/ci.yml'
-            # Python SDK (ADR-0152). Generated code under sdk/python/src/paas is committed.
+            # Python SDK (ADR-0152). Generated code under sdk/python/src/minerva_paas/gen is committed.
             sdk_python:
               - 'sdk/python/**'
               - 'sdk/testdata/**'
@@ -732,8 +732,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @minerva/sdk typecheck
-      - run: pnpm --filter @minerva/sdk test
+      - run: pnpm --filter minerva-paas-sdk typecheck
+      - run: pnpm --filter minerva-paas-sdk test
+      - run: pnpm --filter minerva-paas-sdk build
 
   # Python SDK (ADR-0152): lint + mypy + unit tests with the golden fixtures. The Kind integration
   # tests are skipped here (they need MINERVA_SDK_IT=1 and a running stack).
@@ -752,8 +753,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy src/minerva_sdk tests
-      - run: uv run pytest --cov=minerva_sdk --cov-branch
+      - run: uv run mypy src/minerva_paas tests
+      - run: uv run pytest --cov=minerva_paas --cov-branch
 
   web-unit:
     name: Web console unit tests + typecheck
