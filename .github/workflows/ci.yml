@@ -1025,18 +1025,18 @@ jobs:
           restore-keys: |
             go-lint-${{ runner.os }}-go${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}-
             go-lint-${{ runner.os }}-go${{ env.GO_VERSION }}-
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           skip-cache: true
       # sdk/go is its own module (go.work member), so the run above does not reach it.
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           skip-cache: true
           working-directory: sdk/go
           args: --config ${{ github.workspace }}/.golangci.yml
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           skip-cache: true
