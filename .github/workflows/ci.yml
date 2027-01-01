@@ -418,7 +418,7 @@ jobs:
       # wrapper charts, which need their upstream dependencies in charts/
       # (not committed). helm is pinned (HELM_VERSION) rather than taking whatever
       # ubuntu-latest ships, so these tests render with the version developers run locally.
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
           version: v${{ env.HELM_VERSION }}
       - name: Fetch Helm chart dependencies
@@ -961,7 +961,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
           version: v${{ env.HELM_VERSION }}
       - name: Lint every chart
