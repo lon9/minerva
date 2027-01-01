@@ -7,6 +7,7 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -229,6 +230,32 @@ func startHydra(t *testing.T, ctx context.Context, tokenHookURL, iamAdminBaseURL
 		}
 	})
 
+	for attempt := 1; ; attempt++ {
+		endpoints, err := tryStartHydra(t, ctx, dockerNet.Name, hydraDSN, tokenHookURL, iamAdminBaseURL, corsAllowedOrigin, pgContainer)
+		if err == nil {
+			return endpoints
+		}
+		if attempt == hydraStartAttempts || !errors.Is(err, errHydraStartRetryable) {
+			t.Fatalf("start hydra (attempt %d of %d): %v", attempt, hydraStartAttempts, err)
+		}
+		t.Logf("start hydra (attempt %d of %d), trying again: %v", attempt, hydraStartAttempts, err)
+	}
+}
+
+// hydraStartAttempts bounds startHydra's retries.
+const hydraStartAttempts = 3
+
+// errHydraStartRetryable marks a failed start that a new container on new ports can fix.
+var errHydraStartRetryable = errors.New("retryable")
+
+// tryStartHydra starts one Hydra server container on two newly reserved host ports. Two failures
+// come from the Docker host rather than from Hydra, and are returned as errHydraStartRetryable:
+// another container took a port between freePort and the start, and the forwarder behind
+// testcontainersHostAlias refuses the token hook's port. prober is a running container on
+// networkName with nc in its image.
+func tryStartHydra(t *testing.T, ctx context.Context, networkName, hydraDSN, tokenHookURL, iamAdminBaseURL, corsAllowedOrigin string, prober testcontainers.Container) (hydraEndpoints, error) {
+	t.Helper()
+
 	hydraPublicPort := freePort(t)
 	hydraAdminPort := freePort(t)
 	endpoints := hydraEndpoints{
@@ -239,6 +266,7 @@ func startHydra(t *testing.T, ctx context.Context, tokenHookURL, iamAdminBaseURL
 
 	configPath := writeHydraConfig(t, hydraDSN, endpoints.Issuer, iamAdminBaseURL, tokenHookURL, corsAllowedOrigin)
 
+	forwardedPorts := hostAccessPorts(t, tokenHookURL)
 	publicPort, publicBinding := hostPortBinding("4444/tcp", hydraPublicPort)
 	adminPort, adminBinding := hostPortBinding("4445/tcp", hydraAdminPort)
 
@@ -249,8 +277,8 @@ func startHydra(t *testing.T, ctx context.Context, tokenHookURL, iamAdminBaseURL
 		Files: []testcontainers.ContainerFile{
 			{HostFilePath: configPath, ContainerFilePath: "/etc/hydra/hydra.yml", FileMode: 0o644},
 		},
-		Networks:        []string{dockerNet.Name},
-		HostAccessPorts: hostAccessPorts(t, tokenHookURL),
+		Networks:        []string{networkName},
+		HostAccessPorts: forwardedPorts,
 		HostConfigModifier: func(hc *dockercontainer.HostConfig) {
 			hc.PortBindings = dockernetwork.PortMap{
 				publicPort: []dockernetwork.PortBinding{publicBinding},
@@ -275,7 +303,17 @@ func startHydra(t *testing.T, ctx context.Context, tokenHookURL, iamAdminBaseURL
 		Started:    true,
 	})
 	if err != nil {
-		t.Fatalf("start hydra: %v", err)
+		// The first is another container's port, the second a host process's.
+		if msg := err.Error(); strings.Contains(msg, "port is already allocated") || strings.Contains(msg, "address already in use") {
+			err = fmt.Errorf("%w: %w", errHydraStartRetryable, err)
+		}
+		return hydraEndpoints{}, errors.Join(err, testcontainers.TerminateContainer(hydraContainer))
+	}
+	for _, port := range forwardedPorts {
+		if err := probeHostAccessPort(ctx, prober, port); err != nil {
+			// Terminating Hydra's container also removes its forwarder.
+			return hydraEndpoints{}, errors.Join(fmt.Errorf("%w: %w", errHydraStartRetryable, err), testcontainers.TerminateContainer(hydraContainer))
+		}
 	}
 	t.Cleanup(func() {
 		if err := hydraContainer.Terminate(context.Background()); err != nil {
@@ -284,5 +322,19 @@ func startHydra(t *testing.T, ctx context.Context, tokenHookURL, iamAdminBaseURL
 	})
 
 	endpoints.Container = hydraContainer
-	return endpoints
+	return endpoints, nil
+}
+
+// probeHostAccessPort checks that the forwarder accepts a connection on port from inside the Docker
+// network. The forwarder accepts it whether or not the test process listens yet, so this can run
+// before the caller starts its server.
+func probeHostAccessPort(ctx context.Context, prober testcontainers.Container, port int) error {
+	code, _, err := prober.Exec(ctx, []string{"nc", "-z", "-w", "2", testcontainersHostAlias, strconv.Itoa(port)})
+	if err != nil {
+		return fmt.Errorf("probe %s:%d: %w", testcontainersHostAlias, port, err)
+	}
+	if code != 0 {
+		return fmt.Errorf("probe %s:%d: refused (nc exit code %d)", testcontainersHostAlias, port, code)
+	}
+	return nil
 }

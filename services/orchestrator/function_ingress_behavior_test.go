@@ -98,6 +98,24 @@ func TestFunctionIngress_RealTraefikNeverPassesACallerSuppliedPrincipal(t *testi
 	})
 }
 
+// imagePullAttempts bounds startContainer's retries.
+const imagePullAttempts = 3
+
+// startContainer starts a container, again when its image did not arrive. testcontainers does not
+// read the pull's progress stream for errors, so a pull the registry aborts halfway looks like a
+// success and only shows up as "No such image" when the container is created.
+func startContainer(ctx context.Context, t *testing.T, req testcontainers.GenericContainerRequest) (testcontainers.Container, error) {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		c, err := testcontainers.GenericContainer(ctx, req)
+		if err == nil || attempt == imagePullAttempts || !strings.Contains(err.Error(), "No such image") {
+			return c, err
+		}
+		t.Logf("image %s is missing after its pull, attempt %d of %d: %v", req.Image, attempt, imagePullAttempts, err)
+		time.Sleep(time.Duration(attempt) * 2 * time.Second)
+	}
+}
+
 // startFunctionIngressTraefik renders the Function's generated Middlewares (public chains for
 // PUBLIC and IAM mode, plus the internal route's chain) as a Traefik file-provider config and
 // returns the base URL of its only entryPoint. Routers match on Host: public.test, iam.test,
@@ -108,7 +126,7 @@ func startFunctionIngressTraefik(ctx context.Context, t *testing.T, fn *paasv1be
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = net.Remove(context.Background()) })
 
-	backend, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	backend, err := startContainer(ctx, t, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image: "traefik/whoami:v1.12.0", ExposedPorts: []string{"80/tcp"},
 			Networks: []string{net.Name}, NetworkAliases: map[string][]string{net.Name: {"fn-backend"}},
@@ -124,7 +142,7 @@ func startFunctionIngressTraefik(ctx context.Context, t *testing.T, fn *paasv1be
 	authConf := filepath.Join(dir, "default.conf")
 	require.NoError(t, os.WriteFile(authConf, []byte(fmt.Sprintf(
 		"server { listen 80; location / { add_header X-Minerva-Principal-Id %s always; return 200; } }\n", verifiedPrincipal)), 0o644))
-	auth, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	auth, err := startContainer(ctx, t, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image: "nginx:1.27-alpine", ExposedPorts: []string{"80/tcp"},
 			Networks: []string{net.Name}, NetworkAliases: map[string][]string{net.Name: {"fn-auth"}},
@@ -139,7 +157,7 @@ func startFunctionIngressTraefik(ctx context.Context, t *testing.T, fn *paasv1be
 	cfgPath := filepath.Join(dir, "function.yml")
 	require.NoError(t, os.WriteFile(cfgPath, functionTraefikFileConfig(t, fn, app), 0o644))
 
-	tr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	tr, err := startContainer(ctx, t, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        "traefik:v3.8.3",
 			Cmd:          []string{"--providers.file.directory=/etc/traefik/dynamic", "--entrypoints.web.address=:80"},
