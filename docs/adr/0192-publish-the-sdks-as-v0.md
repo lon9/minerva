@@ -1,7 +1,7 @@
 # ADR-0192: Go・TypeScript・PythonのSDKをv0.xとして公開する
 
 **Date**: 2027-01-01
-**Status**: proposed
+**Status**: accepted
 **Deciders**: lon9
 
 ## Context
