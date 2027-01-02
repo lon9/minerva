@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -76,6 +77,32 @@ func TestHydraTrust_Trust(t *testing.T) {
 
 		require.ErrorContains(t, err, "409")
 	})
+}
+
+// Hydra answers 409 to all but one of the requests that bring the same new key at once
+// (e2e: TestHydraTrust_RealHydraAcceptsConcurrentFirstGrantsOfAKey).
+func TestHydraTrust_TrustKey_RetriesOnceAfterAConflict(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		bodies = append(bodies, string(b))
+		if len(bodies) == 1 {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"grant-2"}`))
+	}))
+	defer srv.Close()
+	tr := NewHydraTrust(srv.Client(), srv.URL, nil)
+
+	id, err := tr.TrustKey(context.Background(), "i", "s", json.RawMessage(`{"kid":"k"}`))
+
+	require.NoError(t, err)
+	assert.Equal(t, "grant-2", id)
+	require.Len(t, bodies, 2)
+	assert.Equal(t, bodies[0], bodies[1], "the retry must send the same grant")
 }
 
 func TestHydraTrust_Trust_RegistersOneGrantPerSigningKey(t *testing.T) {
