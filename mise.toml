@@ -23,7 +23,9 @@ actionlint = "1.7.7"
 kind = "0.33.0"
 air = "1.67.4"
 "aqua:mattn/goreman" = "0.3.19"
-traefik = "3.1.7"
+# The Traefik that the pinned chart runs (TRAEFIK_CHART_VERSION in deploy/dev/cluster/versions.env):
+# deploy/dev/traefik/local uses the same middleware fields as production, which older ones reject.
+traefik = "3.8.3"
 uv = "0.12.3"
 # Same minor as the kind node image (kindest/node:v1.37).
 kubectl = "1.37.3"

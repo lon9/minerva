@@ -421,10 +421,13 @@ if registry_admin_reachable; then
 	# Needed as soon as REGISTRY_ADMIN_KUBELET_ENABLED is set below (config.go
 	# requires the token URL with the client id/secret).
 	set_env_default REGISTRY_ADMIN_HYDRA_TOKEN_URL "http://localhost:4444/oauth2/token"
+	# --service-group: registry-admin grants its roles to the group when a Project enables it (ADR-0098);
+	# without one that fails, and so does enabling build, which depends on registry.
 	# Host must be "registry-operator.localtest.me": deploy/dev/traefik/local/service-operator-routers.yml.
 	op trusted-system-services register \
 		--service-account="$registry_sa_id" \
 		--service-name=registry \
+		--service-group=registry \
 		--operator-endpoint=registry-operator.localtest.me:8001
 	registry_bootstrapped=true
 

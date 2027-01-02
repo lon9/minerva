@@ -79,7 +79,15 @@ func (t *HydraTrust) Trust(ctx context.Context, issuer, subject string) (string,
 	return created[0], nil
 }
 
+// errTrustConflict is Hydra's 409 to a trust request.
+var errTrustConflict = errors.New("workloadidentity: trust request: unexpected status 409")
+
 // TrustKey registers one grant for (issuer, subject) verified by jwk.
+//
+// Hydra stores the issuer's key with its first grant: it looks the key up and adds it when it is
+// missing. Of several requests that bring the same new key at once (the first bindings of a cluster,
+// or after its key rotated) one adds it and the others get 409, although their grants are new. The
+// key exists by then, so one retry registers them. A grant that really exists answers 409 again.
 func (t *HydraTrust) TrustKey(ctx context.Context, issuer, subject string, jwk json.RawMessage) (string, error) {
 	payload, err := json.Marshal(map[string]any{
 		"issuer":            issuer,
@@ -92,6 +100,14 @@ func (t *HydraTrust) TrustKey(ctx context.Context, issuer, subject string, jwk j
 	if err != nil {
 		return "", fmt.Errorf("workloadidentity: marshal trust request: %w", err)
 	}
+	id, err := t.postGrant(ctx, payload)
+	if errors.Is(err, errTrustConflict) {
+		id, err = t.postGrant(ctx, payload)
+	}
+	return id, err
+}
+
+func (t *HydraTrust) postGrant(ctx context.Context, payload []byte) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.adminURL+trustIssuersPath, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("workloadidentity: build trust request: %w", err)
@@ -104,6 +120,9 @@ func (t *HydraTrust) TrustKey(ctx context.Context, issuer, subject string, jwk j
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode == http.StatusConflict {
+			return "", errTrustConflict
+		}
 		return "", fmt.Errorf("workloadidentity: trust request: unexpected status %d", resp.StatusCode)
 	}
 	var out struct {

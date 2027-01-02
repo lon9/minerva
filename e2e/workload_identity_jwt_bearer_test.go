@@ -404,3 +404,39 @@ func mustRSAKey(t *testing.T) *rsa.PrivateKey {
 	}
 	return k
 }
+
+// TestHydraTrust_RealHydraAcceptsConcurrentFirstGrantsOfAKey registers the first grants of a new
+// issuer key at the same time, as the first bindings of a workload cluster may be. Hydra adds the
+// key with the first grant and answers 409 to the requests that lost that race.
+func TestHydraTrust_RealHydraAcceptsConcurrentFirstGrantsOfAKey(t *testing.T) {
+	ctx := context.Background()
+	hydra := startHydra(t, ctx, hydraTokenHookURL(freePort(t)), "http://127.0.0.1:1", "")
+	trust := workloadidentity.NewHydraTrust(http.DefaultClient, hydra.AdminBaseURL, nil)
+
+	// Several keys, because one round could serialise by chance.
+	const rounds, subjects = 5, 4
+	for round := range rounds {
+		key := rsaPublicJWKWithKID(t, &mustRSAKey(t).PublicKey, fmt.Sprintf("concurrent-%d", round))
+		errs := make([]error, subjects)
+		var wg sync.WaitGroup
+		for i := range subjects {
+			wg.Go(func() {
+				_, errs[i] = trust.TrustKey(ctx, e2eWorkloadIssuer, fmt.Sprintf("system:serviceaccount:env-%d:app-%d", round, i), key)
+			})
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("round %d subject %d: %v", round, i, err)
+			}
+		}
+	}
+
+	grants, err := trust.ListGrants(ctx, e2eWorkloadIssuer)
+	if err != nil {
+		t.Fatalf("list grants: %v", err)
+	}
+	if len(grants) != rounds*subjects {
+		t.Errorf("grants = %d, want %d", len(grants), rounds*subjects)
+	}
+}
