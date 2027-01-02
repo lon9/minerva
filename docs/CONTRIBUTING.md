@@ -18,7 +18,7 @@ git clone https://github.com/lon9/minerva.git && cd minerva
 - Docker (for `db/...`/`e2e/...` tests and local Postgres/Valkey/Hydra - see AGENTS.md's
   Docker/WSL2 caveat if you're on WSL2)
 - [`goreman`](https://github.com/mattn/goreman), [`air`](https://github.com/air-verse/air), and
-  [`traefik`](https://github.com/traefik/traefik) v3.1.x on `PATH` - only needed for the full
+  [`traefik`](https://github.com/traefik/traefik) v3.8.x on `PATH` - only needed for the full
   local stack (`make dev`), not for `go build`/`go test` alone
 - [`golangci-lint`](https://golangci-lint.run/) v2 - for `make lint` / `make fmt-check` (rule set in
   `.golangci.yml`; CI pins v2.15.0)
